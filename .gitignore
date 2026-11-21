@@ -1,0 +1,51 @@
+# Build outputs, dependencies, and packages
+/build/
+/out/
+/dist/
+/artifacts/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+*.o
+*.obj
+*.exe
+*.ipk
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+
+# Hardware test output and device data
+*.log
+*.log.*
+*.nv12
+*.yuv
+*.h264
+*.h265
+*.pcm
+*.pcap
+*.pcapng
+tv-identity.json
+config.local.json
+/local/
+
+# Credentials and local tooling state
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+id_rsa*
+id_ed25519*
+/.aws/
+/.ssh/
+/.codex/
+/.agents/
+.vscode/*.local.json
+
+# Editor and OS metadata
+.DS_Store
+Thumbs.db
+*.swp

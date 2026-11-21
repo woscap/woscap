@@ -1,0 +1,10 @@
+{
+  "name": "TV Stream development",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-vscode.cmake-tools", "ms-vscode.cpptools", "openai.chatgpt"]
+    }
+  }
+}

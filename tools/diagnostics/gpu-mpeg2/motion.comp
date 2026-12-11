@@ -1,0 +1,142 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+// One invocation per 16x16 macroblock: coarse search at 1/8 size, refinement
+// at 1/4 size, then full-size steps of 2, 1 and 1/2 pixel.
+layout(local_size_x = 4, local_size_y = 4) in;
+layout(constant_id = 0) const int COARSE = 4;  // +/- 8-pixel steps
+layout(constant_id = 1) const int MIDDLE = 2;  // +/- 4-pixel steps
+layout(constant_id = 2) const int HALF_PEL = 1;
+layout(binding = 0) uniform sampler2D cur8;
+layout(binding = 1) uniform sampler2D ref8;
+layout(binding = 2) uniform sampler2D cur4;
+layout(binding = 3) uniform sampler2D ref4;
+layout(binding = 4) uniform sampler2D cur;
+layout(binding = 5) uniform sampler2D ref;
+// Half-pel vector packed as two 16-bit values; 0x7fff7fff marks intra.
+layout(binding = 6, std430) writeonly buffer Vectors { int vectors[]; };
+// refresh is 1 + the macroblock row to code without motion, or 0. Rows above it
+// were refreshed by earlier pictures and may only use that part of the reference,
+// including the interpolation filter's margin, so decoding errors cannot return.
+layout(push_constant) uniform Push { int force_intra; int qscale; int pitch; int refresh; } push;
+
+#define V f16vec4
+#define F float16_t
+const F K = F(255);
+
+F sad4(V a, V b) { V d = abs(a - b); return d.x + d.y + d.z + d.w; }
+V small(sampler2D s, vec2 p, vec2 scale) { return V(textureGather(s, (p + 1.0) * scale)) * K; }
+
+V block[16];
+
+F full_cost(ivec2 origin, ivec2 mv)
+{
+    const vec2 scale = 1.0 / vec2(1920, 1088);
+    F sum = F(0);
+    for (int i = 0; i < 16; ++i)
+        sum += sad4(block[i], V(textureGather(ref, (vec2(origin + mv + 4 * ivec2(i & 3, i >> 2)) + 1.0) * scale)) * K);
+    return sum;
+}
+
+// Two pixels from each sampled quad, at half-pel positions.
+F half_cost(ivec2 origin, ivec2 mv2)
+{
+    const vec2 scale = 1.0 / vec2(1920, 1088);
+    F sum = F(0);
+    for (int i = 0; i < 16; ++i) {
+        vec2 p = vec2(origin + 4 * ivec2(i & 3, i >> 2)) + 0.5 * vec2(mv2) + 0.5;
+        sum += abs(block[i].w - F(textureLod(ref, p * scale, 0).r) * K);
+        sum += abs(block[i].y - F(textureLod(ref, (p + 1.0) * scale, 0).r) * K);
+    }
+    return sum;
+}
+
+// Cost of a bit relative to pixel error. It doubles every 6 QP, or coding noise
+// in the reference would make good matches look bad. 4 at QP 24.
+F lambda() { return F(push.qscale == 0 ? 4.0 : exp2(float(push.qscale - 12) / 6.0)); }
+
+F penalty(ivec2 d) { return F(2) * F(abs(d.x) + abs(d.y)); }
+
+void main()
+{
+    ivec2 mb = ivec2(gl_GlobalInvocationID.xy);
+    if (mb.x >= 120 || mb.y >= 68)
+        return;
+    const int index = mb.y * 120 + mb.x;
+    const ivec2 origin = mb * 16;
+    const vec2 cur_scale = 1.0 / vec2(1920, 1080);
+    F mean = F(0);
+    for (int i = 0; i < 16; ++i) {
+        block[i] = V(textureGather(cur, (vec2(origin + 4 * ivec2(i & 3, i >> 2)) + 1.0) * cur_scale)) * K;
+        mean += dot(block[i], V(0.015625));
+    }
+    if (push.force_intra != 0 || mb.y + 1 == push.refresh) {
+        vectors[index] = 0x7fff7fff;
+        return;
+    }
+    const ivec2 low = -origin;
+    ivec2 high = ivec2(1904, 1072) - origin;
+    if (mb.y + 1 < push.refresh)
+        high.y = max((push.refresh - 1) * 16 - 19 - origin.y, low.y);
+    const F bits = lambda(), vector_cost = F(6) * bits;
+    ivec2 best = ivec2(0);
+    F best_cost = full_cost(origin, best);
+    // Fewer than 1.5 levels of mean difference: keep the zero vector.
+    if (best_cost > F(96)) {
+        const vec2 s8 = 1.0 / vec2(240, 135), s4 = 1.0 / vec2(480, 270);
+        V c[4];
+        vec2 p = vec2(mb * 2 - 1);
+        for (int i = 0; i < 4; ++i)
+            c[i] = small(cur8, p + 2.0 * vec2(i & 1, i >> 1), s8);
+        ivec2 mv = ivec2(0);
+        F cost = F(30000);
+        for (int y = -COARSE; y <= COARSE; ++y)
+            for (int x = -COARSE; x <= COARSE; ++x) {
+                F sum = penalty(ivec2(x, y));
+                for (int i = 0; i < 4; ++i)
+                    sum += sad4(c[i], small(ref8, p + vec2(x, y) + 2.0 * vec2(i & 1, i >> 1), s8));
+                if (sum < cost) { cost = sum; mv = ivec2(x, y); }
+            }
+        const ivec2 center = mv * 2;
+        p = vec2(mb * 4);
+        for (int i = 0; i < 4; ++i)
+            c[i] = small(cur4, p + 2.0 * vec2(i & 1, i >> 1), s4);
+        cost = F(30000);
+        for (int y = -MIDDLE; y <= MIDDLE; ++y)
+            for (int x = -MIDDLE; x <= MIDDLE; ++x) {
+                F sum = penalty(ivec2(x, y));
+                for (int i = 0; i < 4; ++i)
+                    sum += sad4(c[i], small(ref4, p + vec2(center + ivec2(x, y)) + 2.0 * vec2(i & 1, i >> 1), s4));
+                if (sum < cost) { cost = sum; mv = center + ivec2(x, y); }
+            }
+        mv = clamp(mv * 4, low, high);
+        cost = full_cost(origin, mv) + vector_cost;
+        if (cost < best_cost) { best_cost = cost; best = mv; }
+        for (int step_size = 2; step_size > 0; step_size >>= 1) {
+            const ivec2 middle = best;
+            for (int n = 0; n < 9; ++n) {
+                if (n == 4)
+                    continue;
+                ivec2 candidate = clamp(middle + step_size * ivec2(n % 3 - 1, n / 3 - 1), low, high);
+                F sum = full_cost(origin, candidate) + vector_cost;
+                if (sum < best_cost) { best_cost = sum; best = candidate; }
+            }
+        }
+    }
+    ivec2 best2 = best * 2;
+    if (HALF_PEL != 0 && best_cost > F(96)) {
+        const ivec2 middle = best2;
+        F cost = half_cost(origin, middle);
+        for (int n = 0; n < 9; ++n) {
+            if (n == 4)
+                continue;
+            ivec2 candidate = clamp(middle + ivec2(n % 3 - 1, n / 3 - 1), low * 2, high * 2);
+            F sum = half_cost(origin, candidate) + bits;
+            if (sum < cost) { cost = sum; best2 = candidate; }
+        }
+    }
+    F activity = F(0);
+    for (int i = 0; i < 16; ++i)
+        activity += sad4(block[i], V(mean));
+    const bool intra = best_cost > activity + F(32) * bits;
+    vectors[index] = intra ? 0x7fff7fff : (best2.x & 0xffff) | (best2.y << 16);
+}

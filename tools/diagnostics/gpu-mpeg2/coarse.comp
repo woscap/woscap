@@ -1,0 +1,54 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+// Coarse motion at 1/8 size, around zero and around the vector from wide.comp. One
+// search serves the four macroblocks of a 32x32 area, which is what its 4x4 window covers.
+layout(local_size_x = 4, local_size_y = 4) in;
+layout(constant_id = 0) const int RANGE = 3;      // +/- 8-pixel steps around zero
+layout(constant_id = 1) const int WIDE_RANGE = 3; // the same around the wide vector; -1 turns it off
+// mediump samplers return 16 bits per channel, which Mali-G57 samples at full rate.
+layout(binding = 0) uniform mediump sampler2D cur8;
+layout(binding = 1) uniform mediump sampler2D ref8;
+layout(binding = 2, std430) writeonly buffer Coarse { int coarse[]; };  // two 16-bit values
+layout(binding = 3, std430) readonly buffer Wide { int wide[]; };
+
+#define V f16vec4
+#define F float16_t
+V load(mediump sampler2D s, vec2 p) { return V(textureGather(s, (p + 1.0) * (1.0 / vec2(240, 135)))) * F(255); }
+// Sums in pairs: Arm's FP16 units work on two halves of a 32-bit register.
+F sum4(V v) { const f16vec2 p = v.xy + v.zw; return p.x + p.y; }
+F sad4(V a, V b) { return sum4(abs(a - b)); }
+
+ivec2 best = ivec2(0);
+F cost = F(30000);
+vec2 p;
+V a, b, c, d;
+
+// Distance is charged from the centre. Charging it from zero made low-contrast
+// areas lose a fast pan.
+void search(ivec2 centre, int range)
+{
+    for (int y = -range; y <= range; ++y)
+        for (int x = -range; x <= range; ++x) {
+            const vec2 q = p + vec2(centre + ivec2(x, y));
+            const F sum = F(2 * (abs(x) + abs(y))) + sad4(a, load(ref8, q)) + sad4(b, load(ref8, q + vec2(2, 0)))
+                        + sad4(c, load(ref8, q + vec2(0, 2))) + sad4(d, load(ref8, q + 2.0));
+            if (sum < cost) { cost = sum; best = centre + ivec2(x, y); }
+        }
+}
+
+void main()
+{
+    const ivec2 area = ivec2(gl_GlobalInvocationID.xy);
+    if (area.x >= 60 || area.y >= 34)
+        return;
+    p = vec2(area * 4);
+    a = load(cur8, p);
+    b = load(cur8, p + vec2(2, 0));
+    c = load(cur8, p + vec2(0, 2));
+    d = load(cur8, p + 2.0);
+    search(ivec2(0), RANGE);
+    const int v = wide[(area.y >> 1) * 30 + (area.x >> 1)];
+    if (WIDE_RANGE >= 0 && v != 0)
+        search(2 * ivec2((v << 16) >> 16, v >> 16), WIDE_RANGE);
+    coarse[area.y * 60 + area.x] = (best.x & 0xffff) | (best.y << 16);
+}

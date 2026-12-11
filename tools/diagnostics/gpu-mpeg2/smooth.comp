@@ -1,0 +1,170 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+// Second look at the vectors from search.comp. Each macroblock compares its own
+// vector with its neighbours', now counting the bits each would cost, since H.264
+// codes the difference from the median of the left, top and top right vectors.
+// The final pass also decides which macroblocks to code without motion.
+// One workgroup per macroblock, one invocation per 4x4 block.
+layout(local_size_x = 16) in;
+layout(constant_id = 0) const int BIT_COST = 4;  // eighths of the cost for half the pixels
+layout(constant_id = 1) const int REFINE = 1;    // then try whole pixels around the winner
+layout(constant_id = 2) const int FINAL = 0;     // choose between motion, intra prediction and grey
+layout(constant_id = 3) const int INTRA_BITS = 12;
+layout(constant_id = 4) const int PASSES = 8;
+layout(constant_id = 5) const int HALF = 0;      // vectors can be odd: compare interpolated pixels
+layout(constant_id = 6) const int GATHERS = 2;   // 1 or 2: compare 4 or 8 pixels of each 4x4 block
+layout(constant_id = 7) const int CANDIDATES = 8; // 8 or 4 vectors
+// mediump samplers return 16 bits per channel, which Mali-G57 samples at full rate.
+layout(binding = 0) uniform mediump sampler2D cur;
+layout(binding = 1) uniform mediump sampler2D ref;
+layout(binding = 2, std430) readonly buffer Found { int found[]; };
+layout(binding = 3, std430) writeonly buffer Vectors { int vectors[]; };
+// refresh is 1 + the macroblock row to code without motion, or 0. Rows above it
+// were refreshed by earlier pictures and may only use that part of the reference,
+// including the interpolation filter's margin, so decoding errors cannot return.
+layout(push_constant) uniform Push { int force_intra; int qp; int pitch; int refresh; } push;
+
+#define V f16vec4
+#define F float16_t
+const F K = F(255);
+// INTRA plus 0, 1 or 2 is vertical, horizontal or DC prediction.
+const int NONE = 0x7fff7fff, INTRA = 0x7fff7ff8;
+// SLICES must match gpu-encoder.h. Slice i starts at macroblock row i * 68 / SLICES, as
+// in encoder_finish; prediction never crosses into the slice above.
+const int SLICES = 6;
+bool slice_top(int y) { return y == 0 || ((y + 1) * SLICES - 1) / 68 != (y * SLICES - 1) / 68; }
+const vec2 REF = 1.0 / vec2(1920, 1088);
+// Vectors are floats in half pixels; see search.comp.
+vec2 at, base;
+V top, bottom;
+
+// Sums in pairs: Arm's FP16 units work on two halves of a 32-bit register.
+F sum4(V v) { const f16vec2 p = v.xy + v.zw; return p.x + p.y; }
+
+// Adds four costs over the subgroup with two 16-bit fields per word, which halves the
+// cross-lane steps (CLPER runs at quarter rate on Mali-G57). Costs are rounded to 1/SCALE;
+// 16 invocations of at most 65535 / 16 / SCALE each cannot carry into the next field.
+vec4 add4(vec4 c, float scale)
+{
+    const uvec4 q = uvec4(c * scale + 0.5);
+    const uvec2 s = subgroupAdd(uvec2(q.x | q.y << 16, q.z | q.w << 16));
+    return vec4(s.x & 0xffffu, s.x >> 16, s.y & 0xffffu, s.y >> 16) / scale;
+}
+
+vec2 unpack(int v) { return v >= INTRA && v <= NONE ? vec2(0) : vec2((v << 16) >> 16, v >> 16); }
+
+// Scaled to half the pixels of this 4x4 block.
+float cost(vec2 mv)
+{
+    const vec2 p = base + mv * (0.5 * REF);
+    if (HALF != 0 && fract(0.5 * mv) != vec2(0)) {
+        const V a = V(textureLod(ref, p + vec2(-0.5, 0.5) * REF, 0).r, textureLod(ref, p + vec2(0.5, -0.5) * REF, 0).r,
+                      textureLod(ref, p + vec2(1.5, 2.5) * REF, 0).r, textureLod(ref, p + vec2(2.5, 1.5) * REF, 0).r) * K;
+        return 2.0 * float(sum4(abs(V(top.x, top.z, bottom.x, bottom.z) - a)));
+    }
+    const V a = abs(top - V(textureGather(ref, p)) * K);
+    if (GATHERS == 1)
+        return 2.0 * float(sum4(a));
+    return float(sum4(a + abs(bottom - V(textureGather(ref, p + 2.0 * REF)) * K)));
+}
+
+vec2 median(vec2 a, vec2 b, vec2 c) { return max(min(a, b), min(max(a, b), c)); }
+
+// Colour of a macroblock in the intra passes of h264.glsl. The left neighbour is one
+// pass earlier and the top neighbour two, so some modes are not possible in passes 0 and 1.
+int intra_pass(ivec2 mb) { return (mb.x + 2 * mb.y) & (PASSES - 1); }
+
+// Cost and mode of the best intra prediction, estimated from source pixels.
+vec2 intra_cost(ivec2 mb, int id, float bits)
+{
+    const vec2 CUR = 1.0 / vec2(1920, 1080);
+    const ivec2 origin = mb * 16;
+    const int order = intra_pass(mb);
+    const bool left = mb.x > 0 && order >= 1, above = !slice_top(mb.y) && order >= 2;
+    // Row above this block's columns and column left of its rows.
+    const V a = V(textureGather(cur, vec2(at.x, origin.y) * CUR).wz, textureGather(cur, vec2(at.x + 2.0, origin.y) * CUR).wz) * K;
+    const V l = V(textureGather(cur, vec2(origin.x, at.y) * CUR).wx, textureGather(cur, vec2(origin.x, at.y + 2.0) * CUR).wx) * K;
+    const vec2 sums = subgroupAdd(vec2(id < 4 ? float(dot(a, V(1))) : 0.0, (id & 3) == 0 ? float(dot(l, V(1))) : 0.0));
+    const F mean = F(left && above ? (sums.x + sums.y) / 32.0 : above ? sums.x / 16.0 : left ? sums.y / 16.0 : 128.0);
+    const vec3 costs = subgroupAdd(vec3(dot(abs(top - a.xyyx) + abs(bottom - a.zwwz), V(1)),
+                                        dot(abs(top - l.yyxx) + abs(bottom - l.wwzz), V(1)),
+                                        dot(abs(top - V(mean)) + abs(bottom - V(mean)), V(1))));
+    vec2 best = vec2(1e9, 0);
+    if (above)
+        best = vec2(costs.x, 0);
+    if (left && costs.y < best.x)
+        best = vec2(costs.y, 1);
+    if (order >= 2 && costs.z < best.x)
+        best = vec2(costs.z, 2);
+    return vec2(best.x + float(INTRA_BITS) * bits, best.y);
+}
+
+vec2 predicted, mv;
+float bits, least;
+
+// Two to the power of half the vector's approximate length in bits.
+float spread(vec2 v) { const vec2 d = abs(v - predicted) * 4.0 + 1.0; return d.x * d.y; }
+
+// Candidates stay in separate variables: an indexed array would live in memory.
+void try_four(vec2 a, vec2 b, vec2 c, vec2 d)
+{
+    const vec4 sums = add4(vec4(cost(a), cost(b), cost(c), cost(d)), 2.0)
+                    + bits * log2(vec4(spread(a), spread(b), spread(c), spread(d)));
+    const float lowest = min(min(sums.x, sums.y), min(sums.z, sums.w));
+    if (lowest < least) {
+        least = lowest;
+        mv = lowest == sums.x ? a : lowest == sums.y ? b : lowest == sums.z ? c : d;
+    }
+}
+
+void main()
+{
+    const ivec2 mb = ivec2(gl_WorkGroupID.xy), origin = mb * 16;
+    const int id = int(gl_LocalInvocationIndex), index = mb.y * 120 + mb.x, own = found[index];
+    if (own == NONE && FINAL == 0) {
+        if (id == 0)
+            vectors[index] = own;
+        return;
+    }
+    const bool has_top = !slice_top(mb.y);
+    const vec2 l = mb.x > 0 ? unpack(found[index - 1]) : vec2(0);
+    const vec2 t = has_top ? unpack(found[index - 120]) : l;
+    const vec2 c = !has_top ? l : unpack(found[index - 120 + (mb.x < 119 ? 1 : -1)]);
+    const vec2 r = mb.x < 119 ? unpack(found[index + 1]) : l;
+    const vec2 b = mb.y < 67 ? unpack(found[index + 120]) : t;
+    predicted = median(l, t, c);
+    at = vec2(origin + 4 * ivec2(id & 3, id >> 2)) + 1.0;
+    base = at * REF;
+    top = V(textureGather(cur, at * (1.0 / vec2(1920, 1080)))) * K;
+    bottom = V(textureGather(cur, (at + 2.0) * (1.0 / vec2(1920, 1080)))) * K;
+    bits = 2.0 * float(BIT_COST) / 8.0 * exp2(float(push.qp - 12) / 6.0);
+    least = 1e9;
+    mv = unpack(own);
+    try_four(mv, predicted, l, t);
+    if (CANDIDATES == 8)
+        try_four(c, r, b, vec2(0));
+    if (REFINE != 0) {
+        const vec2 m = mv;
+        try_four(m - vec2(2, 0), m + vec2(2, 0), m - vec2(0, 2), m + vec2(0, 2));
+        if (REFINE > 1)
+            try_four(m - 2.0, m + vec2(2, -2), m + vec2(-2, 2), m + 2.0);
+    }
+    if (FINAL != 0 && mb.y + 1 < push.refresh)
+        mv.y = min(mv.y, float(2 * ((push.refresh - 1) * 16 - 19 - origin.y)));
+    const ivec2 whole = ivec2(mv);
+    int result = (whole.x & 0xffff) | (whole.y << 16);
+    if (FINAL != 0) {
+        if (own == NONE)
+            least = 1e9;
+        const float bit = 0.5 * exp2(float(push.qp - 12) / 6.0);
+        const float mean = subgroupAdd(float(dot(top + bottom, V(1)))) / 128.0;
+        const float grey = subgroupAdd(float(dot(abs(top - V(mean)) + abs(bottom - V(mean)), V(1)))) + 128.0 * bit;
+        const vec2 intra = intra_cost(mb, id, bit);
+        if (intra.x < least) { least = intra.x; result = INTRA | int(intra.y); }
+        if (grey < least)
+            result = NONE;
+    }
+    if (id == 0)
+        vectors[index] = result;
+}

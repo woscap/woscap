@@ -1,0 +1,35 @@
+#version 450
+// One invocation covers 8x8 luma pixels: four quarter-size texels, one eighth-size.
+// Every fourth also writes a sixteenth-size texel.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D luma;
+layout(binding = 1, r8) uniform writeonly image2D quarter;
+layout(binding = 2, r8) uniform writeonly image2D eighth;
+layout(binding = 3, r8) uniform writeonly image2D sixteenth;
+shared float means[64];
+void main()
+{
+    // 135 eighth-size rows are an odd number, so the last one is repeated.
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy), q = ivec2(p.x, min(p.y, 134));
+    const vec2 scale = 1.0 / vec2(1920, 1080);
+    float total = 0;
+    for (int j = 0; j < 2; ++j)
+        for (int i = 0; i < 2; ++i) {
+            // Each bilinear sample at a pixel corner averages 2x2 pixels.
+            vec2 o = vec2(q * 8 + ivec2(i, j) * 4);
+            float v = 0.25 * (textureLod(luma, (o + vec2(1, 1)) * scale, 0).r +
+                              textureLod(luma, (o + vec2(3, 1)) * scale, 0).r +
+                              textureLod(luma, (o + vec2(1, 3)) * scale, 0).r +
+                              textureLod(luma, (o + vec2(3, 3)) * scale, 0).r);
+            if (p.y < 135)
+                imageStore(quarter, p * 2 + ivec2(i, j), vec4(v));
+            total += v;
+        }
+    if (p.y < 135)
+        imageStore(eighth, p, vec4(total * 0.25));
+    const uint id = gl_LocalInvocationIndex;
+    means[id] = total * 0.25;
+    barrier();
+    if ((p.x & 1) == 0 && (p.y & 1) == 0 && p.y < 136)
+        imageStore(sixteenth, p >> 1, vec4(0.25 * (means[id] + means[id + 1] + means[id + 8] + means[id + 9])));
+}

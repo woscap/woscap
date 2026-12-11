@@ -1,0 +1,38 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+// Widest motion search, at 1/16 size, for fast camera pans. One search serves a
+// 64x64 area. coarse.comp then looks around its result and around zero.
+layout(local_size_x = 4, local_size_y = 4) in;
+layout(constant_id = 0) const int RANGE_X = 14;  // +/- 16-pixel steps
+layout(constant_id = 1) const int RANGE_Y = 6;
+layout(constant_id = 2) const int STEP_COST = 1; // per step, in quarters of a level summed over 16 texels
+// mediump samplers return 16 bits per channel, which Mali-G57 samples at full rate.
+layout(binding = 0) uniform mediump sampler2D cur16;
+layout(binding = 1) uniform mediump sampler2D ref16;
+layout(binding = 2, std430) writeonly buffer Wide { int wide[]; };  // two 16-bit values
+
+#define V f16vec4
+#define F float16_t
+V load(mediump sampler2D s, vec2 p) { return V(textureGather(s, (p + 1.0) * (1.0 / vec2(120, 68)))) * F(255); }
+// Sums in pairs: Arm's FP16 units work on two halves of a 32-bit register.
+F sum4(V v) { const f16vec2 p = v.xy + v.zw; return p.x + p.y; }
+F sad4(V a, V b) { return sum4(abs(a - b)); }
+
+void main()
+{
+    const ivec2 area = ivec2(gl_GlobalInvocationID.xy);
+    if (area.x >= 30 || area.y >= 17)
+        return;
+    const vec2 p = vec2(area * 4);
+    const V a = load(cur16, p), b = load(cur16, p + vec2(2, 0)), c = load(cur16, p + vec2(0, 2)), d = load(cur16, p + 2.0);
+    ivec2 best = ivec2(0);
+    F cost = F(30000);
+    for (int y = -RANGE_Y; y <= RANGE_Y; ++y)
+        for (int x = -RANGE_X; x <= RANGE_X; ++x) {
+            const vec2 q = p + vec2(x, y);
+            const F sum = F(0.25 * float(STEP_COST * (abs(x) + abs(y)))) + sad4(a, load(ref16, q)) + sad4(b, load(ref16, q + vec2(2, 0)))
+                        + sad4(c, load(ref16, q + vec2(0, 2))) + sad4(d, load(ref16, q + 2.0));
+            if (sum < cost) { cost = sum; best = ivec2(x, y); }
+        }
+    wide[area.y * 30 + area.x] = (best.x & 0xffff) | (best.y << 16);
+}

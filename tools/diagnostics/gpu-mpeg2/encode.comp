@@ -1,0 +1,216 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+// One invocation per 8x8 block: motion-compensated prediction, forward DCT,
+// MPEG-2 style quantization with flat matrices, then reconstruction.
+layout(local_size_x = 4, local_size_y = 4) in;
+layout(constant_id = 0) const int CHROMA = 0;        // Cb above Cr in one plane
+layout(constant_id = 1) const int BUFFER_OUTPUT = 0; // write a linear plane as a buffer
+// Diagnostic mask: 1 prediction, 2 forward transform, 4 quantization,
+// 8 inverse transform, 16 level output. 32 fetches the prediction twice
+// instead of keeping it in registers. 64 writes levels as they are produced,
+// including for blocks that turn out empty. 128 skips the transform when the
+// residual energy proves that every inter level is zero.
+layout(constant_id = 2) const int WORK = 63;
+layout(binding = 0) uniform sampler2D cur;
+layout(binding = 1) uniform sampler2D ref;
+layout(binding = 2, r8) uniform writeonly image2D recon;
+layout(binding = 3, std430) writeonly buffer Plane { uvec2 plane[]; };
+layout(binding = 4, std430) readonly buffer Vectors { int vectors[]; };
+layout(binding = 5, std430) writeonly buffer Levels { uvec4 levels[]; };
+layout(binding = 6, std430) writeonly buffer Coded { uint coded[]; };
+layout(push_constant) uniform Push { int force_intra; int qscale; int pitch; } push;
+
+#define V f16vec4
+#define F float16_t
+
+void forward(inout V a[8])
+{
+    V s0 = a[0] + a[7], s1 = a[1] + a[6], s2 = a[2] + a[5], s3 = a[3] + a[4];
+    V d0 = a[0] - a[7], d1 = a[1] - a[6], d2 = a[2] - a[5], d3 = a[3] - a[4];
+    V e0 = s0 + s3, e1 = s1 + s2, e2 = s1 - s2, e3 = s0 - s3;
+    a[0] = (e0 + e1) * F(0.353553);
+    a[4] = (e0 - e1) * F(0.353553);
+    a[2] = e3 * F(0.461940) + e2 * F(0.191342);
+    a[6] = e3 * F(0.191342) - e2 * F(0.461940);
+    a[1] = d0 * F(0.490393) + d1 * F(0.415735) + d2 * F(0.277785) + d3 * F(0.097545);
+    a[3] = d0 * F(0.415735) - d1 * F(0.097545) - d2 * F(0.490393) - d3 * F(0.277785);
+    a[5] = d0 * F(0.277785) - d1 * F(0.490393) + d2 * F(0.097545) + d3 * F(0.415735);
+    a[7] = d0 * F(0.097545) - d1 * F(0.277785) + d2 * F(0.415735) - d3 * F(0.490393);
+}
+
+void inverse8(inout V a[8])
+{
+    V e0 = (a[0] + a[4]) * F(0.353553), e1 = (a[0] - a[4]) * F(0.353553);
+    V e2 = a[2] * F(0.461940) + a[6] * F(0.191342), e3 = a[2] * F(0.191342) - a[6] * F(0.461940);
+    V s0 = e0 + e2, s1 = e1 + e3, s2 = e1 - e3, s3 = e0 - e2;
+    V d0 = a[1] * F(0.490393) + a[3] * F(0.415735) + a[5] * F(0.277785) + a[7] * F(0.097545);
+    V d1 = a[1] * F(0.415735) - a[3] * F(0.097545) - a[5] * F(0.490393) - a[7] * F(0.277785);
+    V d2 = a[1] * F(0.277785) - a[3] * F(0.490393) + a[5] * F(0.097545) + a[7] * F(0.415735);
+    V d3 = a[1] * F(0.097545) - a[3] * F(0.277785) + a[5] * F(0.415735) - a[7] * F(0.490393);
+    a[0] = s0 + d0; a[7] = s0 - d0; a[1] = s1 + d1; a[6] = s1 - d1;
+    a[2] = s2 + d2; a[5] = s2 - d2; a[3] = s3 + d3; a[4] = s3 - d3;
+}
+
+// l and r hold the left and right halves of each row.
+void transpose8(inout V l[8], inout V r[8])
+{
+    f16mat4 a = transpose(f16mat4(l[0], l[1], l[2], l[3])), b = transpose(f16mat4(r[0], r[1], r[2], r[3]));
+    f16mat4 c = transpose(f16mat4(l[4], l[5], l[6], l[7])), d = transpose(f16mat4(r[4], r[5], r[6], r[7]));
+    for (int i = 0; i < 4; ++i) {
+        l[i] = a[i]; r[i] = c[i]; l[i + 4] = b[i]; r[i + 4] = d[i];
+    }
+}
+
+// FETCH selects how the prediction is read: 0 writes vector components in a
+// loop, 1 does the same through a function's out parameters, 2 is written out.
+#ifndef FETCH
+#define FETCH 2
+#endif
+#define SAMPLE(x, y) F(textureLod(ref, (ref_origin + vec2(x, y)) * ref_scale, 0).r)
+#if FETCH == 1
+void predict(vec2 ref_origin, vec2 ref_scale, int y, out V pl, out V pr)
+{
+    for (int x = 0; x < 4; ++x) { pl[x] = SAMPLE(x, y); pr[x] = SAMPLE(x + 4, y); }
+}
+#define PREDICT(y) predict(ref_origin, ref_scale, y, pl, pr)
+#elif FETCH == 0
+#define PREDICT(y) for (int x = 0; x < 4; ++x) { pl[x] = SAMPLE(x, y); pr[x] = SAMPLE(x + 4, y); }
+#else
+#define PREDICT(y) pl = V(SAMPLE(0, y), SAMPLE(1, y), SAMPLE(2, y), SAMPLE(3, y)); \
+                   pr = V(SAMPLE(4, y), SAMPLE(5, y), SAMPLE(6, y), SAMPLE(7, y))
+#endif
+
+void main()
+{
+    const ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = CHROMA != 0 ? ivec2(120, 136) : ivec2(240, 136);
+    if (block.x >= size.x || block.y >= size.y)
+        return;
+    const int component = CHROMA != 0 ? block.y / 68 : 0;
+    const ivec2 local_block = ivec2(block.x, block.y - component * 68);
+    const ivec2 mb = CHROMA != 0 ? local_block : block / 2;
+    const ivec2 pixel = local_block * 8;
+    const int packed_mv = vectors[mb.y * 120 + mb.x];
+    const bool intra = packed_mv == 0x7fff7fff;
+    ivec2 mv = ivec2((packed_mv << 16) >> 16, packed_mv >> 16);
+    if (CHROMA != 0)
+        mv /= 2; // MPEG-2 halves 4:2:0 vectors towards zero
+    const vec2 cur_scale = CHROMA != 0 ? 1.0 / vec2(960, 540) : 1.0 / vec2(1920, 1080);
+    const vec2 ref_scale = CHROMA != 0 ? 1.0 / vec2(960, 1088) : 1.0 / vec2(1920, 1088);
+    const vec2 ref_origin = vec2(pixel + ivec2(0, component * 544)) + 0.5 * vec2(mv) + 0.5;
+
+    V l[8], r[8];
+    uvec2 prediction[8];
+    for (int y = 0; y < 8; y += 2)
+        for (int x = 0; x < 8; x += 4) {
+            vec2 p = vec2(pixel + ivec2(x, y)) + 1.0;
+            vec4 a, b;
+            if (component == 0) {
+                a = textureGather(cur, p * cur_scale, 0);
+                b = textureGather(cur, (p + vec2(2, 0)) * cur_scale, 0);
+            } else {
+                a = textureGather(cur, p * cur_scale, 1);
+                b = textureGather(cur, (p + vec2(2, 0)) * cur_scale, 1);
+            }
+            V top = V(a.w, a.z, b.w, b.z) * F(255), bottom = V(a.x, a.y, b.x, b.y) * F(255);
+            if (x == 0) { l[y] = top; l[y + 1] = bottom; } else { r[y] = top; r[y + 1] = bottom; }
+        }
+    for (int y = 0; y < 8; ++y) {
+        V pl = V(128), pr = V(128);
+        if (!intra && (WORK & 1) != 0) {
+            PREDICT(y);
+            pl = floor(pl * F(255) + F(0.5));
+            pr = floor(pr * F(255) + F(0.5));
+        }
+        if ((WORK & 32) == 0)
+            prediction[y] = uvec2(packUnorm4x8(vec4(pl) / 255.0), packUnorm4x8(vec4(pr) / 255.0));
+        l[y] -= pl;
+        r[y] -= pr;
+    }
+    bool transform = true;
+    if ((WORK & 128) != 0 && !intra) {
+        // The DCT is orthonormal: no coefficient exceeds the residual's norm.
+        // Scaled down so the sum stays within FP16 range.
+        F energy = F(0);
+        for (int i = 0; i < 8; ++i) {
+            V a = l[i] * F(0.125), b = r[i] * F(0.125);
+            energy += dot(a, a) + dot(b, b);
+        }
+        transform = float(energy) * 64.0 >= 0.98 * float(push.qscale * push.qscale);
+    }
+    if (transform && (WORK & 2) != 0) {
+        forward(l);
+        forward(r);
+        transpose8(l, r);
+        forward(l);
+        forward(r);
+    }
+
+    const F q = F(push.qscale), reciprocal = F(1.0 / float(push.qscale));
+    const F rounding = intra ? F(0.375) : F(0);
+    const F offset = intra ? F(0) : F(0.5);
+    uint any_level = 0;
+    const int base = (CHROMA != 0 ? 32640 : 0) + block.y * size.x + block.x;
+    uvec4 packed_levels[4];
+    uvec2 pair = uvec2(0);
+    if ((WORK & 4) == 0) {
+        V any_value = V(0);
+        for (int i = 0; i < 8; ++i)
+            any_value += abs(l[i]) + abs(r[i]);
+        any_level = dot(any_value, V(1)) > F(64) ? 1 : 0;
+    } else if (transform) for (int i = 0; i < 8; ++i) {
+        V la = min(floor(abs(l[i]) * reciprocal + rounding), V(127));
+        V lb = min(floor(abs(r[i]) * reciprocal + rounding), V(127));
+        V sa = sign(l[i]), sb = sign(r[i]);
+        uvec2 w = uvec2(packSnorm4x8(vec4(sa * la) / 127.0), packSnorm4x8(vec4(sb * lb) / 127.0));
+        any_level |= w.x | w.y;
+        if ((WORK & 64) != 0) {
+            if ((i & 1) == 0) pair = w; else levels[base * 4 + (i >> 1)] = uvec4(pair, w);
+        } else {
+            if ((i & 1) == 0) packed_levels[i >> 1].xy = w; else packed_levels[i >> 1].zw = w;
+        }
+        l[i] = sa * (la + offset * min(la, V(1))) * q;
+        r[i] = sb * (lb + offset * min(lb, V(1))) * q;
+    }
+    coded[base] = any_level;
+    if (any_level != 0) {
+        if ((WORK & 80) == 16)
+            for (int i = 0; i < 4; ++i)
+                levels[base * 4 + i] = packed_levels[i];
+        if ((WORK & 8) != 0) {
+            inverse8(l);
+            inverse8(r);
+            transpose8(l, r);
+            inverse8(l);
+            inverse8(r);
+        }
+    }
+    const ivec2 target = pixel + ivec2(0, component * 544);
+    for (int y = 0; y < 8; ++y) {
+        uvec2 w;
+        if ((WORK & 32) == 0) {
+            w = prediction[y];
+        } else {
+            V pl = V(128), pr = V(128);
+            if (!intra) {
+                PREDICT(y);
+                pl = floor(pl * F(255) + F(0.5));
+                pr = floor(pr * F(255) + F(0.5));
+            }
+            w = uvec2(packUnorm4x8(vec4(pl) / 255.0), packUnorm4x8(vec4(pr) / 255.0));
+        }
+        if (any_level != 0) {
+            w = uvec2(packUnorm4x8(unpackUnorm4x8(w.x) + vec4(l[y]) / 255.0),
+                      packUnorm4x8(unpackUnorm4x8(w.y) + vec4(r[y]) / 255.0));
+        }
+        if (BUFFER_OUTPUT != 0) {
+            plane[((target.y + y) * push.pitch + target.x) >> 3] = w;
+        } else {
+            vec4 a = unpackUnorm4x8(w.x), b = unpackUnorm4x8(w.y);
+            for (int x = 0; x < 4; ++x) {
+                imageStore(recon, target + ivec2(x, y), vec4(a[x]));
+                imageStore(recon, target + ivec2(x + 4, y), vec4(b[x]));
+            }
+        }
+    }
+}

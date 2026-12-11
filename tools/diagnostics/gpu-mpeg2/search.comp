@@ -1,0 +1,149 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_clustered : require
+// Motion for one 16x16 macroblock per workgroup: search around the coarse vectors
+// of this and two neighbouring areas at 1/4 size, then refine at full size in
+// steps of 2, 1 and 1/2 pixel. Each of the 16 invocations compares its own 4x4
+// block for every candidate and the subgroup adds up the costs. One invocation
+// per macroblock ran out of registers and was slower.
+layout(local_size_x = 16) in;
+layout(constant_id = 0) const int ONE = 1;         // 1-pixel step
+layout(constant_id = 1) const int NEIGHBOURS = 1;
+layout(constant_id = 2) const int TWO = 1;         // 2-pixel step
+layout(constant_id = 3) const int HALF = 1;        // 1/2-pixel step
+layout(constant_id = 4) const int HALF_PIXELS = 2; // pixels compared per 4x4 block: 1 or 2
+layout(constant_id = 5) const int CENTRED = 1;     // charge distance from the coarse vector, not from zero
+// mediump samplers return 16 bits per channel, which Mali-G57 samples at full rate.
+layout(binding = 0) uniform mediump sampler2D cur4;
+layout(binding = 1) uniform mediump sampler2D ref4;
+layout(binding = 2) uniform mediump sampler2D cur;
+layout(binding = 3) uniform mediump sampler2D ref;
+layout(binding = 4, std430) readonly buffer Coarse { int coarse[]; };
+// Half-pel vector packed as two 16-bit values, or 0x7fff7fff where motion is not allowed.
+layout(binding = 5, std430) writeonly buffer Vectors { int vectors[]; };
+// refresh is 1 + the macroblock row to code without motion, or 0.
+layout(push_constant) uniform Push { int force_intra; int qp; int pitch; int refresh; } push;
+
+#define V f16vec4
+#define F float16_t
+const F K = F(255);
+const vec2 REF = 1.0 / vec2(1920, 1088), QUARTER = 1.0 / vec2(480, 270);
+
+// Vectors are floats in whole pixels. They may point outside the picture: H.264
+// repeats its edge pixels and so does the sampler. Arithmetic limits this shader,
+// so positions are one multiply-add from the block's own.
+vec2 base;
+V block;
+
+// Sums in pairs: Arm's FP16 units work on two halves of a 32-bit register.
+F sum4(V v) { const f16vec2 p = v.xy + v.zw; return p.x + p.y; }
+F sad4(V a, V b) { return sum4(abs(a - b)); }
+
+// Adds four costs over the subgroup with two 16-bit fields per word, which halves the
+// cross-lane steps (CLPER runs at quarter rate on Mali-G57). Costs are rounded to 1/SCALE;
+// 16 invocations of at most 65535 / 16 / SCALE each cannot carry into the next field.
+vec4 add4(vec4 c, float scale)
+{
+    const uvec4 q = uvec4(c * scale + 0.5);
+    const uvec2 s = subgroupAdd(uvec2(q.x | q.y << 16, q.z | q.w << 16));
+    return vec4(s.x & 0xffffu, s.x >> 16, s.y & 0xffffu, s.y >> 16) / scale;
+}
+
+F full(vec2 mv) { return sad4(block, V(textureGather(ref, base + mv * REF)) * K); }
+
+F half_pel(vec2 mv)
+{
+    const vec2 p = base + (mv - 0.5) * REF;
+    const F sum = abs(block.w - F(textureLod(ref, p, 0).r) * K);
+    if (HALF_PIXELS == 2)
+        return sum + abs(block.y - F(textureLod(ref, p + REF, 0).r) * K);
+    return sum * F(2);
+}
+
+vec2 coarse_vector(ivec2 area)
+{
+    const int v = coarse[area.y * 60 + area.x];
+    return 2.0 * vec2((v << 16) >> 16, v >> 16);
+}
+
+float best_cost;
+vec2 best;
+
+void pick(vec4 sums, vec2 a, vec2 b, vec2 c, vec2 d)
+{
+    const float least = min(min(sums.x, sums.y), min(sums.z, sums.w));
+    if (least < best_cost) {
+        best_cost = least;
+        best = least == sums.x ? a : least == sums.y ? b : least == sums.z ? c : d;
+    }
+}
+
+// Tries the eight positions around the best vector.
+#define EIGHT(cost, size, extra) { \
+    const vec2 m = best; \
+    const vec2 p0 = m + vec2(-size, -size), p1 = m + vec2(0, -size), p2 = m + vec2(size, -size), p3 = m + vec2(-size, 0); \
+    const vec2 p4 = m + vec2(size, 0), p5 = m + vec2(-size, size), p6 = m + vec2(0, size), p7 = m + vec2(size, size); \
+    const vec4 a = add4(vec4(cost(p0), cost(p1), cost(p2), cost(p3)), 4.0) + extra; \
+    const vec4 b = add4(vec4(cost(p4), cost(p5), cost(p6), cost(p7)), 4.0) + extra; \
+    pick(a, p0, p1, p2, p3); \
+    pick(b, p4, p5, p6, p7); }
+
+// 25 positions around the area's own vector, two neighbours' vectors and zero.
+vec2 middle_candidate(vec2 own, vec2 a, vec2 b, float i)
+{
+    const float row = floor(i * 0.2 + 0.01);
+    return i < 24.5 ? own + vec2(i - 5.0 * row - 2.0, row - 2.0) : i < 25.5 ? a : i < 26.5 ? b : vec2(0);
+}
+
+void main()
+{
+    const ivec2 mb = ivec2(gl_WorkGroupID.xy);
+    const int id = int(gl_LocalInvocationIndex), index = mb.y * 120 + mb.x;
+    if (push.force_intra != 0 || mb.y + 1 == push.refresh) {
+        if (id == 0)
+            vectors[index] = 0x7fff7fff;
+        return;
+    }
+    const vec2 at = vec2(mb * 16 + 4 * ivec2(id & 3, id >> 2)) + 1.0;
+    base = at * REF;
+    block = V(textureGather(cur, at * (1.0 / vec2(1920, 1080)))) * K;
+    // Cost of a bit relative to pixel error. It doubles every 6 QP, or coding
+    // noise in the reference would make good matches look bad. 4 at QP 24.
+    const float bits = exp2(float(push.qp - 12) / 6.0), vector_cost = 6.0 * bits;
+    best = vec2(0);
+    best_cost = subgroupAdd(float(full(best)));
+    // Fewer than 1.5 levels of mean difference: keep the zero vector.
+    if (best_cost > 96.0) {
+        const vec2 base4 = (vec2(mb * 4 + 2 * ivec2(id & 1, (id >> 1) & 1)) + 1.0) * QUARTER;
+        const V small = V(textureGather(cur4, base4)) * K;
+        const ivec2 area = mb >> 1, side = (mb & 1) * 2 - 1;
+        const vec2 own = coarse_vector(area);
+        const vec2 a4 = NEIGHBOURS != 0 ? coarse_vector(ivec2(clamp(area.x + side.x, 0, 59), area.y)) : own;
+        const vec2 b4 = NEIGHBOURS != 0 ? coarse_vector(ivec2(area.x, clamp(area.y + side.y, 0, 33))) : own;
+        // Each group of four invocations tries seven of the 28 candidates.
+        float i = float((id >> 2) * 7), least = 1e9, found = 0.0;
+        for (int k = 0; k < 7; ++k, i += 1.0) {
+            const vec2 mv = middle_candidate(own, a4, b4, i);
+            const float sum = subgroupClusteredAdd(float(sad4(small, V(textureGather(ref4, base4 + mv * QUARTER)) * K)), 4)
+                            + (CENTRED != 0 ? 2.0 * dot(abs(mv - (i < 24.5 ? own : mv)), vec2(1)) : 2.0 * (abs(mv.x) + abs(mv.y)));
+            if (sum < least) { least = sum; found = i; }
+        }
+        const uint winner = subgroupMin((uint(least * 16.0) << 8) | uint(found));
+        const vec2 mv = 4.0 * middle_candidate(own, a4, b4, float(winner & 255u));
+        const float cost = subgroupAdd(float(full(mv))) + vector_cost;
+        if (cost < best_cost) { best_cost = cost; best = mv; }
+        if (TWO != 0)
+            EIGHT(full, 2.0, vector_cost)
+        if (ONE != 0)
+            EIGHT(full, 1.0, vector_cost)
+        if (HALF != 0 && best_cost > 96.0) {
+            best_cost = subgroupAdd(float(half_pel(best)));
+            EIGHT(half_pel, 0.5, bits)
+        }
+    }
+    if (id == 0) {
+        const ivec2 packed_best = ivec2(best * 2.0);
+        vectors[index] = (packed_best.x & 0xffff) | (packed_best.y << 16);
+    }
+}

@@ -373,6 +373,21 @@ Update 2026-12-10: the skips that followed were in the encoder, not in capture; 
     `h264-chroma` (80), `h264-intra` (64), `coarse` (20). These are the next targets.
   - `wide` and `coarse` are texture-bound; the rest are arithmetic-bound, except
     `pyramid` and `intra`, which are load/store-bound.
+- **Spill removal (later the same day, from the Codex agent's `build/gpu-opt/codex-regs.diff`,
+  now applied to `h264.glsl` and `coarse.comp`):**
+  - malioc: stack 0 in luma, chroma, intra and coarse (was 128/80/64/20 bytes); coarse 64 → 32
+    registers; luma arithmetic cycles -41%.
+  - PC: byte-identical output to the previous build on four clips.
+  - B5: FFmpeg decodes exactly on four clips.
+  - B5 live-like timing (`build/gpu-motion/tv.sh`, 300 pictures, 40 Mbps, two passes each)
+    against the previous build, per-stage p50 ms:
+    - luma 2.30 → 1.96, chroma 1.83 → 1.40, intra 3.4 → 2.6
+    - GPU total p50/p95: game1 14.5/15.5 → 13.5/13.9; game2 14.9/15.8 → 14.1/14.4
+  - The faster build stays below the `saving` threshold, so it also keeps the full
+    `smooth2` pass (3.6 ms) that the slower builds cut to about 3.0. That pass shows as
+    slower but gives better motion (mean QP 22.6 against 22.8).
+  - Alternative from the Claude agent, also clean but costlier per malioc:
+    `build/gpu-opt/claude-regs.diff`.
 - **No Mali emulator exists.** QEMU can run the ARM CPU code but not the GPU; use
   malioc for per-shader cost and the B5 for exactness and timing.
 - **Dropped after reading Arm, Mesa and LG sources:** second queue, indirect dispatch,

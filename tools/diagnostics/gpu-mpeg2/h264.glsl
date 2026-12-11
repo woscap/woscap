@@ -29,8 +29,8 @@ bool slice_top(int y) { return y == 0 || ((y + 1) * SLICES - 1) / 68 != (y * SLI
 bool is_intra(int v) { return (v & ~3) == INTRA; }
 #if CHROMA == 2
 layout(constant_id = 1) const int PASSES = 8;
-layout(binding = 0) uniform sampler2D cur;
-layout(binding = 1) uniform sampler2D cur_chroma;
+layout(binding = 0) uniform mediump sampler2D cur;
+layout(binding = 1) uniform mediump sampler2D cur_chroma;
 layout(binding = 2, std430) readonly buffer Vectors { int vectors[]; };
 layout(binding = 3, std430) buffer Plane { uint plane[]; };
 layout(binding = 4, std430) writeonly buffer Levels { uvec4 levels[]; };
@@ -41,8 +41,12 @@ layout(push_constant) uniform Push {
     vec4 scale; ivec4 dequant; vec4 chroma_scale; ivec4 chroma_dequant;
 } push;
 #else
-layout(binding = 0) uniform sampler2D cur;
+layout(binding = 0) uniform mediump sampler2D cur;
+#if CHROMA == 0
+layout(binding = 1) uniform mediump sampler2D ref;
+#else
 layout(binding = 1) uniform sampler2D ref;
+#endif
 layout(binding = 2, std430) readonly buffer Vectors { int vectors[]; };
 layout(binding = 3, std430) writeonly buffer Plane { uint plane[]; };
 // Levels in zigzag order. Only blocks flagged in masks are written.
@@ -83,14 +87,20 @@ void inverse4(inout I a[4])
     a[3] = e0 - e3;
 }
 
+I quantize_row(I r, F rounding, f16vec4 scale)
+{
+    const I level = I(min(floor(f16vec4(abs(r)) * scale + rounding), f16vec4(127)));
+    return mix(level, -level, lessThan(r, I(0)));
+}
+
 // r is indexed by horizontal frequency; components are vertical frequencies.
 void quantize(inout I r[4], F rounding, vec4 factors)
 {
     const f16vec3 s = f16vec3(factors.xyz);
-    for (int u = 0; u < 4; ++u) {
-        const f16vec4 scale = (u & 1) == 0 ? s.xzxz : s.zyzy;
-        r[u] = I(min(floor(f16vec4(abs(r[u])) * scale + rounding), f16vec4(127))) * sign(r[u]);
-    }
+    r[0] = quantize_row(r[0], rounding, s.xzxz);
+    r[1] = quantize_row(r[1], rounding, s.zyzy);
+    r[2] = quantize_row(r[2], rounding, s.xzxz);
+    r[3] = quantize_row(r[3], rounding, s.zyzy);
 }
 
 void dequantize(inout I r[4], ivec4 factors)
@@ -110,13 +120,15 @@ uvec4 zigzag(I c[4])
                  pack(I(c[1].z, c[0].w, c[1].w, c[2].z)), pack(I(c[3].y, c[3].z, c[2].w, c[3].w)));
 }
 
-// Bit i is set when zigzag position i holds a nonzero level.
+// Map the four frequency columns to bits in the same order as zigzag().
 uint positions(I c[4])
 {
-    const bvec4 a = notEqual(I(c[0].x, c[1].x, c[0].y, c[0].z), I(0)), b = notEqual(I(c[1].y, c[2].x, c[3].x, c[2].y), I(0));
-    const bvec4 d = notEqual(I(c[1].z, c[0].w, c[1].w, c[2].z), I(0)), e = notEqual(I(c[3].y, c[3].z, c[2].w, c[3].w), I(0));
-    const vec4 w = vec4(1, 2, 4, 8);
-    return uint(dot(vec4(a), w) + 16.0 * dot(vec4(b), w) + 256.0 * dot(vec4(d), w) + 4096.0 * dot(vec4(e), w));
+    const u16vec4 a = mix(u16vec4(0), u16vec4(1, 4, 8, 512), notEqual(c[0], I(0)));
+    const u16vec4 b = mix(u16vec4(0), u16vec4(2, 16, 256, 1024), notEqual(c[1], I(0)));
+    const u16vec4 d = mix(u16vec4(0), u16vec4(32, 128, 2048, 16384), notEqual(c[2], I(0)));
+    const u16vec4 e = mix(u16vec4(0), u16vec4(64, 4096, 8192, 32768), notEqual(c[3], I(0)));
+    const u16vec4 set = a | b | d | e;
+    return uint(set.x | set.y | set.z | set.w);
 }
 
 // How much a block's levels are worth, as in x264: 9 for anything above 1, less
@@ -136,7 +148,52 @@ int worth(I c[4], uint set)
     return score;
 }
 
-#define PIXELS(v) I((v) * 255.0 + 0.5)
+I rebuild_row(I p, I r)
+{
+    return clamp(p + ((r + I(32)) >> I(6)), I(0), I(255));
+}
+
+void add_residual(inout I p[4], I r[4])
+{
+    p[0] = rebuild_row(p[0], r[0]);
+    p[1] = rebuild_row(p[1], r[1]);
+    p[2] = rebuild_row(p[2], r[2]);
+    p[3] = rebuild_row(p[3], r[3]);
+}
+
+uint pack_pixels(I p)
+{
+    const uvec4 b = uvec4(p);
+    return b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);
+}
+
+I unpack_pixels(uint p) { return I((uvec4(p) >> uvec4(0, 8, 16, 24)) & 255u); }
+
+#if CHROMA == 1
+int select_dc2(ivec4 q, int id)
+{
+    const ivec2 pair = (id & 2) == 0 ? q.xy : q.zw;
+    return (id & 1) == 0 ? pair.x : pair.y;
+}
+
+int inverse_dc2(ivec4 q, int id)
+{
+    const ivec2 pair = (id & 1) == 0 ? q.xz + q.yw : q.xz - q.yw;
+    return (id & 2) == 0 ? pair.x + pair.y : pair.x - pair.y;
+}
+#elif CHROMA == 2
+int hadamard_dc2(int v, int id)
+{
+    int other = subgroupShuffleXor(v, 1u);
+    v = (id & 1) != 0 ? other - v : v + other;
+    other = subgroupShuffleXor(v, 2u);
+    return (id & 2) != 0 ? other - v : v + other;
+}
+#endif
+
+// A gather returns unfiltered 8-bit UNORM texels. FP16 conversion error
+// stays below half a byte after scaling, so rounding recovers each texel.
+#define PIXELS(v) I(f16vec4(v) * F(255) + F(0.5))
 
 #if CHROMA == 0
 const vec2 CUR_SCALE = 1.0 / vec2(1920, 1080), REF_SCALE = 1.0 / vec2(1920, 1088);
@@ -162,55 +219,61 @@ void load_rows(ivec2 p, out I top, out I bottom)
     bottom = I(a.xy, b.xy);
 }
 
-I vertical(I a, I b, I c, I d, I e, I f)
+I vertical(I a, I b, I c, I d, I e, I f, int shift, int rounding)
 {
-    return clamp((a + f - int16_t(5) * (b + e) + int16_t(20) * (c + d) + I(16)) >> I(5), I(0), I(255));
+    // Horizontal intermediates are in [-2550, 10710], so pair sums fit in
+    // signed 16 bits. Widen before the vertical multiply.
+    const ivec4 sum = ivec4(a + f) - 5 * ivec4(b + e) + 20 * ivec4(c + d);
+    return I(clamp((sum + rounding) >> shift, 0, 255));
 }
 
-I vertical_wide(I a, I b, I c, I d, I e, I f)
+void prediction_rows(ivec2 at, bool fx, out I a, out I b)
 {
-    const ivec4 sum = ivec4(a) + ivec4(f) - 5 * (ivec4(b) + ivec4(e)) + 20 * (ivec4(c) + ivec4(d));
-    return I(clamp((sum + 512) >> 10, 0, 255));
+    if (fx)
+        filter_rows(at, a, b);
+    else
+        load_rows(at, a, b);
 }
 
-void predict(ivec2 pixel, ivec2 mv, out I p[4])
+uvec4 predict(ivec2 pixel, ivec2 mv)
 {
     const ivec2 at = pixel + (mv >> 1);
     const bool fx = (mv.x & 1) != 0, fy = (mv.y & 1) != 0;
+    I a, b, c, d;
     if (!fy) {
-        if (!fx) {
-            load_rows(at, p[0], p[1]);
-            load_rows(at + ivec2(0, 2), p[2], p[3]);
-        } else {
-            filter_rows(at, p[0], p[1]);
-            filter_rows(at + ivec2(0, 2), p[2], p[3]);
-            for (int i = 0; i < 4; ++i)
-                p[i] = clamp((p[i] + I(16)) >> I(5), I(0), I(255));
+        prediction_rows(at, fx, a, b);
+        prediction_rows(at + ivec2(0, 2), fx, c, d);
+        if (fx) {
+            a = clamp((a + I(16)) >> I(5), I(0), I(255));
+            b = clamp((b + I(16)) >> I(5), I(0), I(255));
+            c = clamp((c + I(16)) >> I(5), I(0), I(255));
+            d = clamp((d + I(16)) >> I(5), I(0), I(255));
         }
-    } else {
-        I a, b, c, d, e, f, g, h, i, unused;
-        if (!fx) {
-            load_rows(at - ivec2(0, 2), a, b);
-            load_rows(at, c, d);
-            load_rows(at + ivec2(0, 2), e, f);
-            load_rows(at + ivec2(0, 4), g, h);
-            load_rows(at + ivec2(0, 6), i, unused);
-            p[0] = vertical(a, b, c, d, e, f);
-            p[1] = vertical(b, c, d, e, f, g);
-            p[2] = vertical(c, d, e, f, g, h);
-            p[3] = vertical(d, e, f, g, h, i);
-        } else {
-            filter_rows(at - ivec2(0, 2), a, b);
-            filter_rows(at, c, d);
-            filter_rows(at + ivec2(0, 2), e, f);
-            filter_rows(at + ivec2(0, 4), g, h);
-            filter_rows(at + ivec2(0, 6), i, unused);
-            p[0] = vertical_wide(a, b, c, d, e, f);
-            p[1] = vertical_wide(b, c, d, e, f, g);
-            p[2] = vertical_wide(c, d, e, f, g, h);
-            p[3] = vertical_wide(d, e, f, g, h, i);
-        }
+        return uvec4(pack_pixels(a), pack_pixels(b), pack_pixels(c), pack_pixels(d));
     }
+
+    // Prime the six-row window, then produce two rows per new gather pair.
+    // At y = 4, a through f hold rows -2 through 3.
+    const int shift = fx ? 10 : 5, rounding = fx ? 512 : 16;
+    a = b = c = d = I(0);
+    I e = I(0), f = I(0);
+    uvec4 result = uvec4(0);
+    for (int y = -2; y <= 6; y += 2) {
+        I g, h;
+        prediction_rows(at + ivec2(0, y), fx, g, h);
+        if (y >= 4) {
+            const I top = vertical(a, b, c, d, e, f, shift, rounding);
+            const I bottom = vertical(b, c, d, e, f, g, shift, rounding);
+            result = uvec4(result.zw, pack_pixels(top), pack_pixels(bottom));
+        }
+        a = c;
+        b = d;
+        c = e;
+        d = f;
+        e = g;
+        f = h;
+    }
+    return result;
 }
 
 void main()
@@ -220,21 +283,17 @@ void main()
     if (is_intra(v))
         return;
     const bool inter = v != 0x7fff7fff;
-    I p[4];
-    if (inter)
-        predict(pixel, ivec2((v << 16) >> 16, v >> 16), p);
-    else
-        p[0] = p[1] = p[2] = p[3] = I(128);
+    uvec4 p = inter ? predict(pixel, ivec2((v << 16) >> 16, v >> 16)) : uvec4(0x80808080u);
 
     const vec2 at = vec2(pixel) + 1.0;
     const I a = PIXELS(textureGather(cur, at * CUR_SCALE)), b = PIXELS(textureGather(cur, (at + vec2(2, 0)) * CUR_SCALE));
     const I c = PIXELS(textureGather(cur, (at + vec2(0, 2)) * CUR_SCALE));
     const I d = PIXELS(textureGather(cur, (at + vec2(2, 2)) * CUR_SCALE));
     I r[4];
-    r[0] = I(a.wz, b.wz) - p[0];
-    r[1] = I(a.xy, b.xy) - p[1];
-    r[2] = I(c.wz, d.wz) - p[2];
-    r[3] = I(c.xy, d.xy) - p[3];
+    r[0] = I(a.wz, b.wz) - unpack_pixels(p.x);
+    r[1] = I(a.xy, b.xy) - unpack_pixels(p.y);
+    r[2] = I(c.wz, d.wz) - unpack_pixels(p.z);
+    r[3] = I(c.xy, d.xy) - unpack_pixels(p.w);
     forward4(r);
     transpose4(r);
     forward4(r);
@@ -244,9 +303,11 @@ void main()
     // Drop scattered small levels: they cost more bits than they improve.
     if (DECIMATE != 0 && inter) {
         const int score = coded ? worth(r, positions(r)) : 0, part = (block.x >> 1 & 1) + (block.y & 2);
-        const ivec4 sums = subgroupAdd(ivec4(equal(ivec4(part), ivec4(0, 1, 2, 3))) * score);
-        const ivec4 kept = ivec4(greaterThanEqual(sums, ivec4(4))) * sums;
-        coded = coded && kept[part] > 0 && kept.x + kept.y + kept.z + kept.w >= 6;
+        // Four scores of at most 9 per partition fit in each 6-bit field.
+        const uint sums = subgroupAdd(uint(score) << (6 * part));
+        const uvec4 scores = (uvec4(sums) >> uvec4(0, 6, 12, 18)) & 63u;
+        const uvec4 kept = uvec4(greaterThanEqual(scores, uvec4(4))) * scores;
+        coded = coded && ((sums >> (6 * part)) & 63u) >= 4u && kept.x + kept.y + kept.z + kept.w >= 6u;
     }
     if (coded) {
         levels[block.y * 480 + block.x] = zigzag(r);
@@ -254,11 +315,16 @@ void main()
         inverse4(r);
         transpose4(r);
         inverse4(r);
-        for (int i = 0; i < 4; ++i)
-            p[i] = clamp(p[i] + ((r[i] + I(32)) >> I(6)), I(0), I(255));
+        p.x = pack_pixels(rebuild_row(unpack_pixels(p.x), r[0]));
+        p.y = pack_pixels(rebuild_row(unpack_pixels(p.y), r[1]));
+        p.z = pack_pixels(rebuild_row(unpack_pixels(p.z), r[2]));
+        p.w = pack_pixels(rebuild_row(unpack_pixels(p.w), r[3]));
     }
-    for (int y = 0; y < 4; ++y)
-        plane[((pixel.y + y) * push.pitch + pixel.x) >> 2] = packUnorm4x8(vec4(p[y]) / 255.0);
+    const int dst = pixel.y * push.pitch + pixel.x;
+    plane[dst >> 2] = p.x;
+    plane[(dst + push.pitch) >> 2] = p.y;
+    plane[(dst + 2 * push.pitch) >> 2] = p.z;
+    plane[(dst + 3 * push.pitch) >> 2] = p.w;
     const uint mask = subgroupOr(coded ? 1u << gl_LocalInvocationIndex : 0u);
     if (gl_LocalInvocationIndex == 0)
         masks[index] = mask;
@@ -326,36 +392,40 @@ void main()
     const ivec4 y = ivec4(w.x + w.y + w.z + w.w, w.x - w.y + w.z - w.w, w.x + w.y - w.z - w.w, w.x - w.y - w.z + w.w);
     const F rounding = inter ? F(0.166667) : F(0.333333);
     const ivec4 q = ivec4(min(floor(vec4(abs(y)) * push.scale.x * 0.5 + float(rounding)), vec4(127))) * sign(y);
-    const ivec4 f = ivec4(q.x + q.y + q.z + q.w, q.x - q.y + q.z - q.w, q.x + q.y - q.z - q.w, q.x - q.y - q.z + q.w);
+    const int rebuilt_dc = inverse_dc2(q, id);
 
     r[0].x = int16_t(0);
     quantize(r, rounding, push.scale);
     bool ac = (r[0] | r[1] | r[2] | r[3]) != I(0);
     if (DECIMATE != 0 && inter) {
         const int score = ac ? worth(r, positions(r) >> 1) : 0, part = id >> 2;
-        const ivec4 sums = subgroupAdd(ivec4(equal(ivec4(part), ivec4(0, 1, 2, 3))) * score);
-        if (sums[part] < 7) {
+        const uint sums = subgroupAdd(uint(score) << (6 * part));
+        if (((sums >> (6 * part)) & 63u) < 7u) {
             ac = false;
             r[0] = r[1] = r[2] = r[3] = I(0);
         }
     }
-    const int own = q[id & 3];
+    const int own = select_dc2(q, id);
     if (ac || own != 0) {
         r[0].x = int16_t(own);
         levels[push.base + (block.y * 240 + block.x) * 2 + component] = zigzag(r);
     }
-    if (ac || f[id & 3] != 0) {
+    if (ac || rebuilt_dc != 0) {
         dequantize(r, push.dequant);
-        r[0].x = int16_t((f[id & 3] * push.dequant.x) >> 1);
+        r[0].x = int16_t((rebuilt_dc * push.dequant.x) >> 1);
         inverse4(r);
         transpose4(r);
         inverse4(r);
-        for (int i = 0; i < 4; ++i)
-            p[i] = clamp(p[i] + ((r[i] + I(32)) >> I(6)), I(0), I(255));
+        add_residual(p, r);
     }
     const bool used = !is_intra(v);
-    for (int i = 0; i < 4 && used; ++i)
-        plane[((pixel.y + component * 544 + i) * push.pitch + pixel.x) >> 2] = packUnorm4x8(vec4(p[i]) / 255.0);
+    if (used) {
+        const int dst = (pixel.y + component * 544) * push.pitch + pixel.x;
+        plane[dst >> 2] = pack_pixels(p[0]);
+        plane[(dst + push.pitch) >> 2] = pack_pixels(p[1]);
+        plane[(dst + 2 * push.pitch) >> 2] = pack_pixels(p[2]);
+        plane[(dst + 3 * push.pitch) >> 2] = pack_pixels(p[3]);
+    }
     // Per macroblock: bits 0-7 flag AC and bits 8-15 DC, Cb blocks first.
     const uint flags = used ? (ac ? 1u : 0u) | (own != 0 ? 256u : 0u) : 0u;
     const uint mask = subgroupOr(flags << ((id & 7) + (id >> 3) * 16));
@@ -388,8 +458,7 @@ void rebuild(inout I p[4], inout I r[4])
     inverse4(r);
     transpose4(r);
     inverse4(r);
-    for (int i = 0; i < 4; ++i)
-        p[i] = clamp(p[i] + ((r[i] + I(32)) >> I(6)), I(0), I(255));
+    add_residual(p, r);
 }
 
 void main()
@@ -416,8 +485,10 @@ void main()
         }
         const int sum = subgroupAdd((block.y == 0 ? total(a) : 0) + (block.x == 0 ? total(l) : 0));
         const int16_t mean = int16_t(left && above ? (sum + 16) >> 5 : left || above ? (sum + 8) >> 4 : 128);
-        for (int i = 0; i < 4; ++i)
-            p[i] = mode == 0 ? a : I(mode == 1 ? l[i] : mean);
+        p[0] = mode == 0 ? a : I(mode == 1 ? l.x : mean);
+        p[1] = mode == 0 ? a : I(mode == 1 ? l.y : mean);
+        p[2] = mode == 0 ? a : I(mode == 1 ? l.z : mean);
+        p[3] = mode == 0 ? a : I(mode == 1 ? l.w : mean);
         const vec2 at = vec2(pixel) + 1.0, S = 1.0 / vec2(1920, 1080);
         const I e = PIXELS(textureGather(cur, at * S)), f = PIXELS(textureGather(cur, (at + vec2(2, 0)) * S));
         const I g = PIXELS(textureGather(cur, (at + vec2(0, 2)) * S)), h = PIXELS(textureGather(cur, (at + vec2(2, 2)) * S));
@@ -447,8 +518,11 @@ void main()
         dequantize(r, push.dequant);
         r[0].x = int16_t((rebuilt * push.dequant.x + 2) >> 2);
         rebuild(p, r);
-        for (int y = 0; y < 4; ++y)
-            plane[((pixel.y + y) * push.pitch + pixel.x) >> 2] = packUnorm4x8(vec4(p[y]) / 255.0);
+        const int dst = pixel.y * push.pitch + pixel.x;
+        plane[dst >> 2] = pack_pixels(p[0]);
+        plane[(dst + push.pitch) >> 2] = pack_pixels(p[1]);
+        plane[(dst + 2 * push.pitch) >> 2] = pack_pixels(p[2]);
+        plane[(dst + 3 * push.pitch) >> 2] = pack_pixels(p[3]);
         const uint mask = subgroupOr(ac ? 1u << id : 0u);
         if (id == 0)
             masks[index] = mask;
@@ -471,8 +545,10 @@ void main()
         const bool use_above = above && (block.x >= block.y || !left), use_left = left && (block.y >= block.x || !above);
         const int sum = (use_above ? total(a) : 0) + (use_left ? total(l) : 0);
         const int16_t mean = int16_t(use_above && use_left ? (sum + 4) >> 3 : use_above || use_left ? (sum + 2) >> 2 : 128);
-        for (int i = 0; i < 4; ++i)
-            p[i] = mode == 0 ? a : I(mode == 1 ? l[i] : mean);
+        p[0] = mode == 0 ? a : I(mode == 1 ? l.x : mean);
+        p[1] = mode == 0 ? a : I(mode == 1 ? l.y : mean);
+        p[2] = mode == 0 ? a : I(mode == 1 ? l.z : mean);
+        p[3] = mode == 0 ? a : I(mode == 1 ? l.w : mean);
         const vec2 at = vec2(pixel) + 1.0, S = 1.0 / vec2(960, 540);
         const vec4 e0 = textureGather(cur_chroma, at * S, 0), e1 = textureGather(cur_chroma, at * S, 1);
         const vec4 f0 = textureGather(cur_chroma, (at + vec2(2, 0)) * S, 0), f1 = textureGather(cur_chroma, (at + vec2(2, 0)) * S, 1);
@@ -487,17 +563,13 @@ void main()
         forward4(r);
         transpose4(r);
         forward4(r);
-        dc[id] = int(r[0].x);
-        barrier();
-        const int first = id & 12;
-        const ivec4 w = ivec4(dc[first], dc[first + 1], dc[first + 2], dc[first + 3]);
-        const ivec4 y = ivec4(w.x + w.y + w.z + w.w, w.x - w.y + w.z - w.w, w.x + w.y - w.z - w.w, w.x - w.y - w.z + w.w);
-        const ivec4 q = ivec4(min(floor(vec4(abs(y)) * push.chroma_scale.x * 0.5 + 0.333333), vec4(127))) * sign(y);
-        const ivec4 d = ivec4(q.x + q.y + q.z + q.w, q.x - q.y + q.z - q.w, q.x + q.y - q.z - q.w, q.x - q.y - q.z + q.w);
+        const int transformed_dc = hadamard_dc2(int(r[0].x), id);
+        const float magnitude = float(abs(transformed_dc)) * push.chroma_scale.x * 0.5;
+        const int own = int(min(floor(magnitude + 0.333333), 127.0)) * sign(transformed_dc);
+        const int rebuilt_dc = hadamard_dc2(own, id);
         r[0].x = int16_t(0);
         quantize(r, F(0.333333), push.chroma_scale);
         const bool ac = (r[0] | r[1] | r[2] | r[3]) != I(0);
-        const int own = q[id & 3];
         const uint flags = (ac ? 1u : 0u) | (own != 0 ? 256u : 0u);
         const uint mask = subgroupOr(flags << (id & 7));
         if (id == 0)
@@ -507,10 +579,15 @@ void main()
             levels[push.base + ((pixel.y >> 2) * 240 + (pixel.x >> 2)) * 2 + component] = zigzag(r);
         }
         dequantize(r, push.chroma_dequant);
-        r[0].x = int16_t((d[id & 3] * push.chroma_dequant.x) >> 1);
+        r[0].x = int16_t((rebuilt_dc * push.chroma_dequant.x) >> 1);
         rebuild(p, r);
-        for (int i = 0; i < 4 && id < 8; ++i)
-            chroma[(offset + (pixel.y + i) * push.chroma_pitch + pixel.x) >> 2] = packUnorm4x8(vec4(p[i]) / 255.0);
+        if (id < 8) {
+            const int dst = offset + pixel.y * push.chroma_pitch + pixel.x;
+            chroma[dst >> 2] = pack_pixels(p[0]);
+            chroma[(dst + push.chroma_pitch) >> 2] = pack_pixels(p[1]);
+            chroma[(dst + 2 * push.chroma_pitch) >> 2] = pack_pixels(p[2]);
+            chroma[(dst + 3 * push.chroma_pitch) >> 2] = pack_pixels(p[3]);
+        }
     }
 }
 #endif

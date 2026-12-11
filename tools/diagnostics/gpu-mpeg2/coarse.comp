@@ -18,22 +18,38 @@ V load(mediump sampler2D s, vec2 p) { return V(textureGather(s, (p + 1.0) * (1.0
 F sum4(V v) { const f16vec2 p = v.xy + v.zw; return p.x + p.y; }
 F sad4(V a, V b) { return sum4(abs(a - b)); }
 
-ivec2 best = ivec2(0);
+int best = 0;
 F cost = F(30000);
-vec2 p;
+ivec2 p;
 V a, b, c, d;
 
 // Distance is charged from the centre. Charging it from zero made low-contrast
 // areas lose a fast pan.
 void search(ivec2 centre, int range)
 {
-    for (int y = -range; y <= range; ++y)
-        for (int x = -range; x <= range; ++x) {
-            const vec2 q = p + vec2(centre + ivec2(x, y));
-            const F sum = F(2 * (abs(x) + abs(y))) + sad4(a, load(ref8, q)) + sad4(b, load(ref8, q + vec2(2, 0)))
-                        + sad4(c, load(ref8, q + vec2(0, 2))) + sad4(d, load(ref8, q + 2.0));
-            if (sum < cost) { cost = sum; best = centre + ivec2(x, y); }
+    for (int x = -range, y = -range; y <= range;) {
+        const vec2 q = vec2(p + centre + ivec2(x, y));
+        // Preserve the raster and FP16 sum order while keeping only one
+        // reference gather live at a time.
+        F sum = F(2 * (abs(x) + abs(y)));
+        V first = a, second = b, third = c, fourth = d;
+        for (int tile = 0; tile < 4; ++tile) {
+            sum += sad4(first, load(ref8, q + vec2((tile & 1) * 2, tile & 2)));
+            first = second;
+            second = third;
+            third = fourth;
         }
+        if (sum < cost) {
+            const ivec2 mv = centre + ivec2(x, y);
+            cost = sum;
+            best = (mv.x & 0xffff) | (mv.y << 16);
+        }
+        ++x;
+        if (x > range) {
+            x = -range;
+            ++y;
+        }
+    }
 }
 
 void main()
@@ -41,14 +57,22 @@ void main()
     const ivec2 area = ivec2(gl_GlobalInvocationID.xy);
     if (area.x >= 60 || area.y >= 34)
         return;
-    p = vec2(area * 4);
-    a = load(cur8, p);
-    b = load(cur8, p + vec2(2, 0));
-    c = load(cur8, p + vec2(0, 2));
-    d = load(cur8, p + 2.0);
-    search(ivec2(0), RANGE);
-    const int v = wide[(area.y >> 1) * 30 + (area.x >> 1)];
-    if (WIDE_RANGE >= 0 && v != 0)
-        search(2 * ivec2((v << 16) >> 16, v >> 16), WIDE_RANGE);
-    coarse[area.y * 60 + area.x] = (best.x & 0xffff) | (best.y << 16);
+    p = area * 4;
+    a = load(cur8, vec2(p));
+    b = load(cur8, vec2(p) + vec2(2, 0));
+    c = load(cur8, vec2(p) + vec2(0, 2));
+    d = load(cur8, vec2(p) + 2.0);
+    ivec2 centre = ivec2(0);
+    int range = RANGE;
+    for (int pass = 0; pass < 2; ++pass) {
+        search(centre, range);
+        if (WIDE_RANGE < 0 || pass != 0)
+            break;
+        const int v = wide[(area.y >> 1) * 30 + (area.x >> 1)];
+        if (v == 0)
+            break;
+        centre = 2 * ivec2((v << 16) >> 16, v >> 16);
+        range = WIDE_RANGE;
+    }
+    coarse[area.y * 60 + area.x] = best;
 }

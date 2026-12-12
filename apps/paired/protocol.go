@@ -30,17 +30,28 @@ const (
 type request struct {
 	Op         string `json:"op"`
 	Codec      string `json:"codec,omitempty"`
+	Source     string `json:"source,omitempty"`
 	Input      int    `json:"input,omitempty"`
+	DX         int    `json:"dx,omitempty"`
+	DY         int    `json:"dy,omitempty"`
+	Click      bool   `json:"click,omitempty"`
+	Button     string `json:"button,omitempty"`
 	Quality    int    `json:"quality,omitempty"`
 	Bitrate    int    `json:"bitrate,omitempty"`
 	Audio      bool   `json:"audio,omitempty"`
 	On         bool   `json:"on,omitempty"`
 	Transport  string `json:"transport,omitempty"`
+	GPUSlices  bool   `json:"gpuSlices,omitempty"`
 	GPUOptions string `json:"gpuOptions,omitempty"`
 	X264Direct bool   `json:"x264Direct,omitempty"`
 	TileMotion bool   `json:"tileMotion,omitempty"`
 	Session    []byte `json:"session,omitempty"`
 	Message    []byte `json:"message,omitempty"`
+
+	// Absolute pointer target in the TV's 1920x1080 UI coordinates.
+	Absolute bool `json:"absolute,omitempty"`
+	X        int  `json:"x,omitempty"`
+	Y        int  `json:"y,omitempty"`
 }
 
 type response struct {

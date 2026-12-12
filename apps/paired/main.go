@@ -94,6 +94,16 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Println("Paired.")
 		return nil
+	case "browser":
+		if buildRole != "desktop" || len(args) < 2 {
+			return errors.New("usage: tv-stream-connect browser TV_IP [--port PORT]")
+		}
+		return runBrowserBridge(ctx, args[1], args[2:])
+	case "pointer-stream":
+		if buildRole != "desktop" || len(args) != 2 {
+			return errors.New("usage: tv-stream-connect pointer-stream TV_IP")
+		}
+		return runPointerStream(ctx, args[1])
 	case "known":
 		if buildRole != "desktop" || len(args) != 1 {
 			return errors.New("list saved pairings from the desktop client")

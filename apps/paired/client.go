@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -219,6 +220,90 @@ func readResponse(conn io.Reader) (response, error) {
 	return reply, err
 }
 
+func runPointerStream(ctx context.Context, ip string) error {
+	dir, err := clientDirectory()
+	if err != nil {
+		return err
+	}
+	id, err := loadIdentity(dir)
+	if err != nil {
+		return err
+	}
+	tv, err := loadTV(dir, ip)
+	if err != nil {
+		return err
+	}
+	conn, _, err := connectTV(ctx, id, tv)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := sendJSON(conn, request{Op: "pointer-stream"}); err != nil {
+		return err
+	}
+	if _, err := readResponse(conn); err != nil {
+		return err
+	}
+	// Read moves from the desktop on stdin. Send an empty keep-alive while
+	// the mouse is still so the TV keeps the stream open.
+	lines := make(chan []byte)
+	readErr := make(chan error, 1)
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+		scanner.Buffer(make([]byte, 256), 4096)
+		for scanner.Scan() {
+			lines <- append([]byte(nil), scanner.Bytes()...)
+		}
+		readErr <- scanner.Err()
+	}()
+	// TVSTREAM_STATUS_FD names a pipe from the desktop for pointer state.
+	var status *os.File
+	if fd, err := strconv.Atoi(os.Getenv("TVSTREAM_STATUS_FD")); err == nil && fd > 2 {
+		status = os.NewFile(uintptr(fd), "pointer status")
+		defer status.Close()
+	}
+	lastState := ""
+	keepAlive := time.NewTicker(pointerStreamKeepAlive)
+	defer keepAlive.Stop()
+	for {
+		var move request
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-readErr:
+			return err
+		case line := <-lines:
+			if err := json.Unmarshal(line, &move); err != nil {
+				return err
+			}
+			keepAlive.Reset(pointerStreamKeepAlive)
+		case <-keepAlive.C:
+		}
+		move.Op = "pointer"
+		conn.SetDeadline(time.Now().Add(controlWait))
+		if err := sendJSON(conn, move); err != nil {
+			return err
+		}
+		reply, err := readResponse(conn)
+		if err != nil {
+			return err
+		}
+		// Report HDMI and TV UI changes to the desktop, one line each.
+		var state struct {
+			HDMI bool `json:"hdmi"`
+		}
+		if status != nil && json.Unmarshal(reply.Data, &state) == nil && (lastState == "" || state.HDMI != (lastState == "hdmi")) {
+			lastState = "ui"
+			if state.HDMI {
+				lastState = "hdmi"
+			}
+			if _, err := fmt.Fprintln(status, lastState); err != nil {
+				status = nil
+			}
+		}
+	}
+}
+
 func pairTV(ctx context.Context, ip, phrase string) error {
 	if net.ParseIP(ip).To4() == nil {
 		return errors.New("enter the TV IPv4 address")
@@ -348,6 +433,8 @@ func parseSenderArgs(args []string) (request, error) {
 		switch key {
 		case "--codec":
 			req.Codec = value
+		case "--source":
+			req.Source = value
 		case "--resolution": // The codec describes the resolution in paired mode.
 		case "--input", "--quality", "--bitrate":
 			n, err := strconv.Atoi(value)
@@ -373,6 +460,11 @@ func parseSenderArgs(args []string) (request, error) {
 				return req, errors.New("Select HDMI 1 through HDMI 4.")
 			}
 			req.Op, req.Input = "set-hdmi", port
+		case "--button":
+			if !remoteButtons[value] {
+				return req, fmt.Errorf("unknown remote button %s", value)
+			}
+			req.Op, req.Button = "button", value
 		default:
 			return req, fmt.Errorf("unknown option %s", key)
 		}
@@ -406,6 +498,9 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 		}
 	}
 	if req.Op == "start" {
+		if req.Source == "" {
+			req.Source = os.Getenv("TVSTREAM_CAPTURE_SOURCE")
+		}
 		req.Session = make([]byte, 16)
 		if _, err := rand.Read(req.Session); err != nil {
 			return err
@@ -413,11 +508,15 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 		switch req.Codec {
 		case "h264-gpu-60":
 			req.GPUOptions = os.Getenv("H264_GPU_PARAMS")
+			req.GPUSlices = os.Getenv("TVSTREAM_H264_SLICES") == "1"
 		case "h264-software", "h264-software-60":
 			req.Transport = os.Getenv("X264_TRANSPORT")
 			req.X264Direct = os.Getenv("X264_DIRECT") == "1"
 		case "mjpeg", "mjpeg-adaptive", "mjpeg-optimized", "mjpeg-tiles", "mjpeg-tiles-adaptive":
 			req.TileMotion = os.Getenv("JPEG_TILE_MOTION") == "1"
+		}
+		if err := validateCaptureSource(req); err != nil {
+			return err
 		}
 	}
 	conn, address, err := connectTV(ctx, id, tv)
@@ -438,13 +537,20 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := sendJSON(conn, req); err != nil {
+	wireRequest := req
+	if req.Op == "start" && (req.Source == "auto" || req.Source == "ui") {
+		wireRequest.Op = "start-capture"
+	}
+	if err := sendJSON(conn, wireRequest); err != nil {
 		conn.Close()
 		return err
 	}
 	reply, err := readResponse(conn)
 	conn.Close()
 	if err != nil {
+		if wireRequest.Op == "start-capture" && err.Error() == "unknown TV Stream operation" {
+			return errors.New("Update the TV Stream app on the TV to use Auto or TV UI capture.")
+		}
 		if (req.Op == "hdmi-status" || req.Op == "set-hdmi") && err.Error() == "unknown TV Stream operation" {
 			return errors.New("Update the app on the TV to TV Stream 0.2.5 or later for HDMI remote control.")
 		}
@@ -602,7 +708,7 @@ func play(ctx context.Context, id identity, pinned []byte, ip string, port int, 
 		if i == 1 && !audio {
 			break
 		}
-		udp[i], err = net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: playbackPort + i})
+		udp[i], err = playbackConn(i, playbackPort+i)
 		if err != nil {
 			return err
 		}
@@ -654,6 +760,44 @@ func play(ctx context.Context, id identity, pinned []byte, ip string, port int, 
 			_, _ = udp[track].Write(data)
 		}
 	}
+}
+
+// playbackConn returns the loopback socket that sends a track (0 video,
+// 1 audio) to the local player. The desktop app creates these sockets and
+// passes them as the descriptors listed in TVSTREAM_MEDIA_FDS. It accepts
+// media only from their source ports, which no other process can bind. When
+// the variable is unset, for example when testing with another player, a new
+// loopback socket is opened instead.
+func playbackConn(track, port int) (*net.UDPConn, error) {
+	list := os.Getenv("TVSTREAM_MEDIA_FDS")
+	if list == "" {
+		return net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	}
+	fields := strings.Split(list, ",")
+	if len(fields) != 2 {
+		return nil, errors.New("TVSTREAM_MEDIA_FDS must list two descriptors")
+	}
+	fd, err := strconv.Atoi(fields[track])
+	if err != nil || fd < 3 {
+		return nil, errors.New("invalid descriptor in TVSTREAM_MEDIA_FDS")
+	}
+	file := os.NewFile(uintptr(fd), "media")
+	if file == nil {
+		return nil, errors.New("invalid descriptor in TVSTREAM_MEDIA_FDS")
+	}
+	conn, err := net.FileConn(file)
+	file.Close()
+	if err != nil {
+		return nil, fmt.Errorf("media descriptor %d: %w", fd, err)
+	}
+	udp, ok := conn.(*net.UDPConn)
+	local, _ := conn.LocalAddr().(*net.UDPAddr)
+	remote, _ := conn.RemoteAddr().(*net.UDPAddr)
+	if !ok || local == nil || remote == nil || !local.IP.IsLoopback() || !remote.IP.IsLoopback() || remote.Port != port {
+		conn.Close()
+		return nil, fmt.Errorf("media descriptor %d is not a loopback UDP socket connected to port %d", fd, port)
+	}
+	return udp, nil
 }
 
 var hdmiName = regexp.MustCompile(`(?i)^(?:com\.webos\.app\.hdmi|HDMI_?)([1-4])$`)

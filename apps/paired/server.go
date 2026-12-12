@@ -65,6 +65,15 @@ type controller struct {
 	workerDone    chan error
 	workerOwner   string
 	workerSession []byte
+	pointerMu     sync.Mutex
+	pointerSocket *net.UnixConn
+	pointer       pointerState
+	// Whether an HDMI input is in front, for the pointer stream. HDMI capture
+	// does not show the webOS UI, so the pointer does nothing there.
+	pointerHDMI     bool
+	pointerApp      string
+	pointerChecked  time.Time
+	pointerChecking bool
 }
 
 func writeResponse(conn net.Conn, reply response, err error) error {
@@ -344,6 +353,34 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 		_ = writeResponse(conn, response{}, errors.New("computer is not paired"))
 		return
 	}
+	if req.Op == "pointer-stream" {
+		if err := c.openPointerSocket(ctx); err != nil {
+			_ = writeResponse(conn, response{}, err)
+			return
+		}
+		_ = writeResponse(conn, response{}, nil)
+		for {
+			// The client sends a keep-alive while the mouse is still.
+			conn.SetDeadline(time.Now().Add(pointerStreamIdle))
+			var move request
+			if readJSON(conn, &move) != nil || move.Op != "pointer" {
+				return
+			}
+			conn.SetDeadline(time.Now().Add(controlWait))
+			hdmi := c.pointerForeground(ctx)
+			var err error
+			moves := move.Absolute || move.Click || move.DX != 0 || move.DY != 0
+			if move.Button != "" || (moves && !hdmi) {
+				err = c.sendPointer(move)
+			}
+			// Tell the desktop whether the pointer applies to the picture.
+			state := json.RawMessage(`{"hdmi":false}`)
+			if hdmi {
+				state = json.RawMessage(`{"hdmi":true}`)
+			}
+			_ = writeResponse(conn, response{Data: state}, err)
+		}
+	}
 	var result response
 	var err error
 	switch req.Op {
@@ -357,14 +394,29 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 		result.Data, err = hdmiStatus(ctx)
 	case "set-hdmi":
 		err = switchHDMI(ctx, req.Input)
+	case "button":
+		err = c.pressButton(ctx, req.Button)
 	case "panel":
 		method := "turnOffScreen"
 		if req.On {
 			method = "turnOnScreen"
 		}
 		_, err = luna(ctx, "com.webos.service.tvpower/power/"+method, nil)
-	case "start":
-		result, err = c.startWorker(ctx, who, req)
+	case "start", "start-capture":
+		// The TV runs one stream at a time. A new start from any paired
+		// computer replaces the running stream, including one whose desktop
+		// closed or lost the connection without stopping it.
+		if err = c.stopRunningStream(ctx, who); err == nil {
+			result, err = c.startWorker(ctx, who, req)
+		}
+		// Starting playback is an explicit user action. Wake the display so
+		// the TV UI and its pointer are visible even if the panel was idle.
+		// A failed wake must not prevent streaming.
+		if err == nil && req.Op == "start-capture" {
+			if _, wakeErr := luna(ctx, "com.webos.service.tvpower/power/turnOnScreen", nil); wakeErr != nil {
+				log.Printf("could not wake TV display before playback: %v", wakeErr)
+			}
+		}
 	case "stop":
 		err = c.stopWorker(ctx, who, req.Session)
 	case "logs":
@@ -373,6 +425,116 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 		err = errors.New("unknown TV Stream operation")
 	}
 	_ = writeResponse(conn, result, err)
+}
+
+func (c *controller) openPointerSocket(ctx context.Context) error {
+	c.pointerMu.Lock()
+	defer c.pointerMu.Unlock()
+	if c.pointerSocket != nil {
+		return nil
+	}
+	data, err := luna(ctx, "com.webos.service.networkinput/getPointerInputSocket", nil)
+	if err != nil {
+		return err
+	}
+	var reply struct {
+		SocketPath string `json:"socketPath"`
+	}
+	if err := json.Unmarshal(data, &reply); err != nil || reply.SocketPath == "" {
+		return errors.New("TV did not provide a pointer input socket")
+	}
+	address := &net.UnixAddr{Name: reply.SocketPath, Net: "unix"}
+	socket, err := net.DialUnix("unix", nil, address)
+	if err != nil {
+		return fmt.Errorf("connect to TV pointer input: %w", err)
+	}
+	c.pointerSocket = socket
+	// The position is unknown until the next absolute move pins the cursor.
+	c.pointer = pointerState{}
+	app, port, err := foregroundApp(ctx)
+	c.pointerHDMI, c.pointerApp, c.pointerChecked = err == nil && port > 0, app, time.Now()
+	return nil
+}
+
+// pointerForeground reports whether an HDMI input was in front at the last
+// check, and starts a new check when that is more than a second old. When the
+// app in front changes, the cursor is pinned again: webOS may have moved or
+// hidden it, for example after a key on the TV's own remote.
+func (c *controller) pointerForeground(ctx context.Context) bool {
+	c.pointerMu.Lock()
+	defer c.pointerMu.Unlock()
+	if !c.pointerChecking && time.Since(c.pointerChecked) > pointerForegroundCheck {
+		c.pointerChecking = true
+		go func() {
+			app, port, err := foregroundApp(ctx)
+			c.pointerMu.Lock()
+			defer c.pointerMu.Unlock()
+			if err == nil {
+				if app != c.pointerApp {
+					c.pointer.known = false
+				}
+				c.pointerHDMI, c.pointerApp = port > 0, app
+			}
+			c.pointerChecked, c.pointerChecking = time.Now(), false
+		}()
+	}
+	return c.pointerHDMI
+}
+
+func (c *controller) sendPointer(move request) error {
+	command := "type:click\n\n"
+	if move.Button != "" {
+		if !remoteButtons[move.Button] {
+			return errors.New("unknown remote button")
+		}
+		command = "type:button\nname:" + move.Button + "\n\n"
+	} else if !move.Click {
+		command = fmt.Sprintf("type:move\ndx:%d\ndy:%d\ndown:0\n\n", move.DX, move.DY)
+	}
+	c.pointerMu.Lock()
+	defer c.pointerMu.Unlock()
+	if c.pointerSocket == nil {
+		return errors.New("TV pointer socket is closed")
+	}
+	if move.Absolute {
+		return c.movePointerTo(move.X, move.Y)
+	}
+	if !move.Click && move.Button == "" {
+		c.pointer.known = false // A relative move with webOS acceleration.
+	}
+	if err := c.writePointerMessage(command); err != nil {
+		return err
+	}
+	if move.Button != "" && c.pointer.known {
+		c.pointer.x, c.pointer.y = pointerCentreX, pointerCentreY
+		c.pointer.afterButton = true
+	}
+	return nil
+}
+
+// writePointerMessage sends one length-prefixed message. The caller holds
+// pointerMu and has checked that the socket is open.
+func (c *controller) writePointerMessage(command string) error {
+	payload := []byte(command)
+	frame := append([]byte{byte(len(payload) >> 24), byte(len(payload) >> 16), byte(len(payload) >> 8), byte(len(payload))}, payload...)
+	_ = c.pointerSocket.SetWriteDeadline(time.Now().Add(time.Second))
+	if err := writePointerFrame(c.pointerSocket, frame); err != nil {
+		c.pointerSocket.Close()
+		c.pointerSocket = nil
+		return fmt.Errorf("send TV pointer input: %w", err)
+	}
+	return nil
+}
+
+func writePointerFrame(socket *net.UnixConn, frame []byte) error {
+	for len(frame) > 0 {
+		n, err := socket.Write(frame)
+		if err != nil {
+			return err
+		}
+		frame = frame[n:]
+	}
+	return nil
 }
 
 func runServer(ctx context.Context, dir, assets, listen string) error {
@@ -434,6 +596,7 @@ func runServer(ctx context.Context, dir, assets, listen string) error {
 		}
 	}()
 	defer c.stopWorker(context.Background(), "", nil)
+	go c.restartWhenReplaced(ctx)
 	slots := make(chan struct{}, 16)
 	var perAddrMu sync.Mutex
 	perAddr := map[string]int{}
@@ -485,7 +648,7 @@ func luna(ctx context.Context, method string, params any) (json.RawMessage, erro
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(callCtx, "luna-send", "-n", "1", "-w", "5000", "luna://"+method, string(data))
+	cmd := exec.CommandContext(callCtx, lunaSendExecutable(), "-n", "1", "-w", "5000", "luna://"+method, string(data))
 	// The webOS CLI stops waiting for replies when its interactive stdin closes.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -506,11 +669,26 @@ func luna(ctx context.Context, method string, params any) (json.RawMessage, erro
 	return out, nil
 }
 
+// webOS app services can run with a minimal PATH that omits /usr/bin, even
+// though luna-send is installed there on the TV. Prefer PATH for development
+// and tests, then check the standard system locations used by webOS.
+func lunaSendExecutable() string {
+	if path, err := exec.LookPath("luna-send"); err == nil {
+		return path
+	}
+	for _, path := range []string{"/usr/bin/luna-send", "/usr/sbin/luna-send", "/bin/luna-send"} {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0 {
+			return path
+		}
+	}
+	return "luna-send"
+}
+
 func (c *controller) startWorker(ctx context.Context, who string, req request) (response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.worker != nil {
-		return response{}, errors.New("capture is already active")
+		return response{}, errors.New("Another stream started at the same time. Try again.")
 	}
 	if len(req.Session) != 16 {
 		return response{}, errors.New("invalid stream session ID")
@@ -595,6 +773,22 @@ func (c *controller) startWorker(ctx context.Context, who string, req request) (
 	return response{}, errors.New("streaming process did not open its listener")
 }
 
+func (c *controller) stopRunningStream(ctx context.Context, who string) error {
+	c.mu.Lock()
+	running, owner := c.worker != nil, c.workerOwner
+	c.mu.Unlock()
+	if !running {
+		return nil
+	}
+	if owner == who {
+		log.Print("Replacing the running stream with a new one from the same computer.")
+	} else {
+		log.Print("Replacing another computer's running stream with a new one.")
+	}
+	// An empty owner skips the ownership check in stopWorker.
+	return c.stopWorker(ctx, "", nil)
+}
+
 func (c *controller) stopWorker(ctx context.Context, who string, session []byte) error {
 	c.mu.Lock()
 	cmd, done, owner := c.worker, c.workerDone, c.workerOwner
@@ -625,21 +819,29 @@ func (c *controller) stopWorker(ctx context.Context, who string, session []byte)
 }
 
 func foregroundHDMI(ctx context.Context) (int, error) {
+	_, port, err := foregroundApp(ctx)
+	return port, err
+}
+
+// foregroundApp returns the app in front, and its HDMI port when it is an HDMI
+// input (0 otherwise).
+func foregroundApp(ctx context.Context) (string, int, error) {
 	out, err := luna(ctx, "com.webos.applicationManager/getForegroundAppInfo", nil)
 	if err != nil {
-		return 0, fmt.Errorf("Could not determine the current TV input: %w", err)
+		return "", 0, fmt.Errorf("Could not determine the current TV input: %w", err)
 	}
 	var info struct {
 		AppID string `json:"appId"`
 	}
 	if err := json.Unmarshal(out, &info); err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	match := hdmiName.FindStringSubmatch(info.AppID)
 	if len(match) == 0 {
-		return 0, nil
+		return info.AppID, 0, nil
 	}
-	return strconv.Atoi(match[1])
+	port, err := strconv.Atoi(match[1])
+	return info.AppID, port, err
 }
 
 const hdmiUnavailable = "No current HDMI input to capture."

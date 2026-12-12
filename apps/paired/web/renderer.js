@@ -1,0 +1,408 @@
+// WebGL2 picture output for the worker: optional deblocking, then scaling
+// to the canvas. The shaders are the desktop client's (apps/desktop/shaders)
+// in GLSL ES 3.00. WebGL's framebuffer origin is bottom-left while textures
+// keep the picture's top row first, so only the final pass flips.
+
+const VERTEX = `#version 300 es
+void main() {
+  // One triangle that covers the viewport; no vertex buffers.
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const HEADER = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D source_image;
+out vec4 output_color;
+`;
+
+// apps/desktop/shaders/deblock.frag: work in source pixels and touch only
+// the two pixels on either side of an 8x8 boundary, favouring 16x16 edges.
+const DEBLOCK = HEADER + `
+vec3 correction(ivec2 p, ivec2 axis, int coordinate, int extent) {
+  int phase = coordinate & 7;
+  if (phase >= 2 && phase < 6) return vec3(0);
+  int distance = phase < 2 ? phase : 7 - phase;
+  int edge = coordinate + (phase < 2 ? -distance : distance + 1);
+  if (edge < 3 || edge + 2 >= extent) return vec3(0);
+  ivec2 step_to_edge = phase < 2 ? -axis : axis;
+  ivec2 a = p + distance * step_to_edge;
+  vec3 a0 = texelFetch(source_image, a, 0).rgb;
+  vec3 a1 = texelFetch(source_image, a - step_to_edge, 0).rgb;
+  vec3 b0 = texelFetch(source_image, a + step_to_edge, 0).rgb;
+  vec3 b1 = texelFetch(source_image, a + 2 * step_to_edge, 0).rgb;
+  vec3 variation = max(abs(a0 - a1), abs(b0 - b1)) * 255.0;
+  vec3 jump = abs(b0 - a0) * 255.0;
+  float activity = max(variation.r, max(variation.g, variation.b));
+  float contrast = max(jump.r, max(jump.g, jump.b));
+  float weight = (1.0 - smoothstep(3.0, 11.0, activity)) * (1.0 - smoothstep(9.0, 24.0, contrast));
+  if ((edge & 15) != 0) weight *= 0.7;
+  vec3 delta = (3.0 * (b0 - a0) + a1 - b1) * 0.125;
+  if (distance == 1) delta *= 0.35;
+  return weight * clamp(delta, vec3(-4.0 / 255.0), vec3(4.0 / 255.0));
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); // offscreen pass: texture orientation
+  ivec2 size = textureSize(source_image, 0);
+  vec4 c = texelFetch(source_image, p, 0);
+  vec3 d = correction(p, ivec2(1, 0), p.x, size.x) + correction(p, ivec2(0, 1), p.y, size.y);
+  output_color = vec4(c.rgb + clamp(d, vec3(-5.0 / 255.0), vec3(5.0 / 255.0)), 1.0);
+}`;
+
+// YUV to RGB, into the source texture. Software-decoded frames arrive as
+// I420 (or NV12) in CPU memory; uploading those planes and converting here
+// avoids Chrome's slow CPU conversion inside texSubImage2D(VideoFrame).
+const YUV = HEADER + `
+uniform sampler2D plane_y;
+uniform sampler2D plane_u;
+uniform sampler2D plane_v;
+uniform int nv12;
+uniform vec3 range;   // luma offset, luma scale, chroma scale
+uniform vec4 matrix;  // Cr to R, Cb to G, Cr to G, Cb to B
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); // offscreen pass: texture orientation
+  float y = (texelFetch(plane_y, p, 0).r - range.x) * range.y;
+  vec2 uv = (vec2(p) + 0.5) / vec2(textureSize(plane_y, 0));
+  vec2 c = nv12 == 1 ? texture(plane_u, uv).rg : vec2(texture(plane_u, uv).r, texture(plane_v, uv).r);
+  c = (c - 128.0 / 255.0) * range.z;
+  vec3 rgb = vec3(y + matrix.x * c.y, y - matrix.y * c.x - matrix.z * c.y, y + matrix.w * c.x);
+  output_color = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+}`;
+
+const MATRICES = {
+  bt709: [1.5748, 0.1873, 0.4681, 1.8556],
+  smpte170m: [1.402, 0.344136, 0.714136, 1.772],
+  bt470bg: [1.402, 0.344136, 0.714136, 1.772],
+  "bt2020-ncl": [1.4746, 0.16455, 0.57135, 1.8814],
+};
+
+// apps/desktop/shaders/upscale.frag without FSR: 0 copy, 1 bicubic,
+// 2 bicubic with anti-ringing.
+const SCALE = HEADER + `
+uniform vec2 output_size;
+uniform int mode;
+vec4 cubic_weights(float t) {
+  return vec4(-t + 2.0 * t * t - t * t * t, 2.0 - 5.0 * t * t + 3.0 * t * t * t,
+              t + 4.0 * t * t - 3.0 * t * t * t, -t * t + t * t * t) * 0.5;
+}
+vec3 bicubic(vec2 position, ivec2 size, bool anti_ringing) {
+  ivec2 origin = ivec2(floor(position));
+  vec4 wx = cubic_weights(fract(position.x));
+  vec4 wy = cubic_weights(fract(position.y));
+  vec3 result = vec3(0.0), local_min = vec3(1.0), local_max = vec3(0.0);
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      ivec2 p = clamp(origin + ivec2(x - 1, y - 1), ivec2(0), size - 1);
+      vec3 s = texelFetch(source_image, p, 0).rgb;
+      result += s * wx[x] * wy[y];
+      if (anti_ringing && x >= 1 && x <= 2 && y >= 1 && y <= 2) {
+        local_min = min(local_min, s);
+        local_max = max(local_max, s);
+      }
+    }
+  }
+  // Keep the cubic's negative lobes from overshooting the nearest texels.
+  return anti_ringing ? clamp(result, local_min, local_max) : clamp(result, 0.0, 1.0);
+}
+void main() {
+  ivec2 size = textureSize(source_image, 0);
+  vec2 frag = vec2(gl_FragCoord.x, output_size.y - gl_FragCoord.y);
+  if (mode == 0) {
+    output_color = vec4(texelFetch(source_image, ivec2(frag * vec2(size) / output_size), 0).rgb, 1.0);
+  } else {
+    output_color = vec4(bicubic(frag / output_size * vec2(size) - 0.5, size, mode == 2), 1.0);
+  }
+}`;
+
+async function fetchText(name) {
+  const reply = await fetch(`fsr/${name}`);
+  if (!reply.ok) throw new Error(`could not load ${name}`);
+  return reply.text();
+}
+
+// FSR 1 EASU from AMD's headers. WebGL2 has no textureGather, so gather is
+// four texel fetches with the same component order (x: 0,1  y: 1,1
+// z: 1,0  w: 0,0), and the two GLSL bit-field helpers that need ES 3.1
+// take the portable forms from the same header's HLSL path.
+export async function fsrSource(load = fetchText) {
+  let [a, fsr] = await Promise.all([load("ffx_a.h"), load("ffx_fsr1.h")]);
+  const replace = (from, to) => {
+    if (!a.includes(from)) throw new Error("unexpected ffx_a.h");
+    a = a.replace(from, to);
+  };
+  replace(" AU1 ABfe(AU1 src,AU1 off,AU1 bits){return bitfieldExtract(src,ASU1(off),ASU1(bits));}",
+    " AU1 ABfe(AU1 src,AU1 off,AU1 bits){AU1 mask=(1u<<bits)-1u;return (src>>off)&mask;}");
+  replace(" AU1 ABfiM(AU1 src,AU1 ins,AU1 bits){return bitfieldInsert(src,ins,0,ASU1(bits));}",
+    " AU1 ABfiM(AU1 src,AU1 ins,AU1 bits){AU1 mask=(1u<<bits)-1u;return (ins&mask)|(src&(~mask));}");
+  // GLSL ES has no implicit int to uint conversion: the setup functions
+  // zero their uint constants with plain 0.
+  const zeroed = /(con\d?\[\d\](?:=con\d?\[\d\])*)=0;/g;
+  if (!zeroed.test(fsr)) throw new Error("unexpected ffx_fsr1.h");
+  fsr = fsr.replace(zeroed, "$1=0u;");
+  return HEADER + `
+uniform vec2 output_size;
+#define A_GPU 1
+#define A_GLSL 1
+#define A_SKIP_EXT 1
+${a}
+#define FSR_EASU_F 1
+vec4 gather(vec2 p, int c) {
+  ivec2 size = textureSize(source_image, 0);
+  ivec2 i = ivec2(floor(p * vec2(size) - 0.5));
+  ivec2 hi = size - 1;
+  return vec4(texelFetch(source_image, clamp(i + ivec2(0, 1), ivec2(0), hi), 0)[c],
+              texelFetch(source_image, clamp(i + ivec2(1, 1), ivec2(0), hi), 0)[c],
+              texelFetch(source_image, clamp(i + ivec2(1, 0), ivec2(0), hi), 0)[c],
+              texelFetch(source_image, clamp(i, ivec2(0), hi), 0)[c]);
+}
+AF4 FsrEasuRF(AF2 p) { return gather(p, 0); }
+AF4 FsrEasuGF(AF2 p) { return gather(p, 1); }
+AF4 FsrEasuBF(AF2 p) { return gather(p, 2); }
+${fsr}
+void main() {
+  ivec2 size = textureSize(source_image, 0);
+  uvec4 con0, con1, con2, con3;
+  FsrEasuCon(con0, con1, con2, con3, float(size.x), float(size.y), float(size.x), float(size.y),
+             output_size.x, output_size.y);
+  vec3 color;
+  FsrEasuF(color, uvec2(uint(gl_FragCoord.x), uint(output_size.y - gl_FragCoord.y)), con0, con1, con2, con3);
+  output_color = vec4(color, 1.0);
+}`;
+}
+
+export class GlRenderer {
+  // Returns null when the browser has no WebGL2; the caller then uses 2D.
+  static create(canvas, onNotice, onLog = () => {}) {
+    const gl = canvas.getContext("webgl2", {
+      alpha: false, antialias: false, depth: false, stencil: false,
+      desynchronized: true, powerPreference: "high-performance", preserveDrawingBuffer: false,
+    });
+    return gl ? new GlRenderer(canvas, gl, onNotice, onLog) : null;
+  }
+
+  constructor(canvas, gl, onNotice, onLog) {
+    this.canvas = canvas;
+    this.gl = gl;
+    this.notice = onNotice;
+    this.log = onLog;
+    this.fsr = null;        // compiled on first use
+    this.fsrFailed = false;
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      this.lost = true;
+      this.log("WebGL context lost: nothing is drawn until the browser restores it");
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.lost = false;
+      this.setup();
+      this.log("WebGL context restored");
+    });
+    this.setup();
+  }
+
+  describe() {
+    const gl = this.gl;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  }
+
+  setup() {
+    const gl = this.gl;
+    this.programs = { yuv: this.program(YUV), deblock: this.program(DEBLOCK), scale: this.program(SCALE) };
+    const yuv = this.programs.yuv;
+    for (const name of ["plane_y", "plane_u", "plane_v", "nv12", "range", "matrix"]) {
+      yuv[name] = gl.getUniformLocation(yuv.program, name);
+    }
+    this.planes = [this.texture(), this.texture(gl.LINEAR), this.texture(gl.LINEAR)];
+    this.planeSize = "";
+    this.staged = null;
+    if (this.fsr) this.fsr = null, this.loadFsr();
+    this.vao = gl.createVertexArray();
+    this.source = this.texture();
+    this.deblocked = this.texture();
+    this.framebuffer = gl.createFramebuffer();
+    this.width = this.height = 0;
+  }
+
+  texture(filter = this.gl.NEAREST) {
+    const gl = this.gl;
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) {
+      gl.texParameteri(gl.TEXTURE_2D, name, value);
+    }
+    return texture;
+  }
+
+  program(fragment) {
+    const gl = this.gl;
+    const compile = (type, source) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(shader) || "shader did not compile");
+      }
+      return shader;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragment));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || "shader did not link");
+    }
+    return {
+      program,
+      source: gl.getUniformLocation(program, "source_image"),
+      outputSize: gl.getUniformLocation(program, "output_size"),
+      mode: gl.getUniformLocation(program, "mode"),
+    };
+  }
+
+  loadFsr() {
+    if (this.fsr || this.fsrLoading || this.fsrFailed) return;
+    this.fsrLoading = fsrSource()
+      .then((source) => { this.fsr = this.program(source); })
+      .catch((error) => {
+        this.fsrFailed = true;
+        this.notice(`FSR is unavailable in this browser (${error.message.split("\n")[0]}). Using bicubic.`);
+      })
+      .finally(() => { this.fsrLoading = null; });
+  }
+
+  // True for frames whose planes stage() can copy: CPU-backed I420 or NV12.
+  canStage(frame) {
+    return !this.lost && (frame.format === "I420" || frame.format === "NV12");
+  }
+
+  // Copies a frame's YUV planes into a reused buffer. The caller closes the
+  // frame afterwards and then calls draw(null, ...).
+  async stage(frame) {
+    const bytes = frame.allocationSize();
+    if (!this.buffer || this.buffer.byteLength < bytes) this.buffer = new Uint8Array(bytes);
+    const layout = await frame.copyTo(this.buffer);
+    const { width, height } = frame.visibleRect;
+    const space = frame.colorSpace ?? {};
+    this.staged = {
+      nv12: frame.format === "NV12", width, height, layout,
+      matrix: MATRICES[space.matrix] ?? (height >= 720 ? MATRICES.bt709 : MATRICES.smpte170m),
+      fullRange: space.fullRange === true,
+    };
+  }
+
+  uploadStaged() {
+    const gl = this.gl, f = this.staged;
+    this.staged = null;
+    const cw = Math.ceil(f.width / 2), ch = Math.ceil(f.height / 2);
+    const size = `${f.width}x${f.height}${f.nv12 ? "n" : "i"}`;
+    const formats = [
+      [gl.R8, gl.RED, f.width, f.height, 1],
+      f.nv12 ? [gl.RG8, gl.RG, cw, ch, 2] : [gl.R8, gl.RED, cw, ch, 1],
+      [gl.R8, gl.RED, cw, ch, 1],
+    ];
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (let i = 0; i < (f.nv12 ? 2 : 3); i++) {
+      const [internal, format, w, h, bytesPerPixel] = formats[i];
+      gl.bindTexture(gl.TEXTURE_2D, this.planes[i]);
+      if (size !== this.planeSize) gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, gl.UNSIGNED_BYTE, null);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, f.layout[i].stride / bytesPerPixel);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, format, gl.UNSIGNED_BYTE, this.buffer, f.layout[i].offset);
+    }
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    this.planeSize = size;
+
+    const yuv = this.programs.yuv;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.source, 0);
+    gl.viewport(0, 0, f.width, f.height);
+    gl.useProgram(yuv.program);
+    for (let i = 0; i < 3; i++) {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, this.planes[f.nv12 && i === 2 ? 1 : i]);
+    }
+    gl.uniform1i(yuv.plane_y, 0);
+    gl.uniform1i(yuv.plane_u, 1);
+    gl.uniform1i(yuv.plane_v, 2);
+    gl.uniform1i(yuv.nv12, f.nv12 ? 1 : 0);
+    if (f.fullRange) gl.uniform3f(yuv.range, 0, 1, 1);
+    else gl.uniform3f(yuv.range, 16 / 255, 255 / 219, 255 / 224);
+    gl.uniform4fv(yuv.matrix, f.matrix);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  // Sizes in device pixels. output is the picture's area on screen. With
+  // image null, draws the frame stage() copied.
+  draw(image, width, height, { deblock, scaling, outputWidth, outputHeight }) {
+    if (this.lost) return;
+    const gl = this.gl;
+    if (width !== this.width || height !== this.height) {
+      this.width = width;
+      this.height = height;
+      for (const texture of [this.source, this.deblocked]) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      }
+    }
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    if (image) {
+      gl.bindTexture(gl.TEXTURE_2D, this.source);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    } else if (this.staged) {
+      this.uploadStaged();
+    } else {
+      return;
+    }
+
+    let input = this.source;
+    if (deblock) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.deblocked, 0);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(this.programs.deblock.program);
+      gl.uniform1i(this.programs.deblock.source, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      input = this.deblocked;
+    }
+
+    // Linear lets the compositor scale the source-sized canvas, which
+    // draws the fewest pixels. The other filters draw at screen size.
+    const enlarge = outputWidth > width || outputHeight > height;
+    if (scaling === "fsr" && enlarge) this.loadFsr();
+    let program = this.programs.scale, mode = 0;
+    let outW = width, outH = height;
+    if (scaling !== "linear" && outputWidth > 0 && outputHeight > 0) {
+      outW = outputWidth;
+      outH = outputHeight;
+      mode = scaling === "bicubic-ar" ? 2 : 1;
+      if (scaling === "fsr" && enlarge && this.fsr) program = this.fsr;
+    }
+    if (this.canvas.width !== outW || this.canvas.height !== outH) {
+      this.canvas.width = outW;
+      this.canvas.height = outH;
+    }
+    gl.viewport(0, 0, outW, outH);
+    gl.useProgram(program.program);
+    gl.bindTexture(gl.TEXTURE_2D, input);
+    gl.uniform1i(program.source, 0);
+    gl.uniform2f(program.outputSize, outW, outH);
+    if (program.mode) gl.uniform1i(program.mode, mode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  clear() {
+    if (this.lost) return;
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+}

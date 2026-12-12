@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV Stream</title>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<header>
+  <form id="settings">
+    <label>Format
+      <select id="codec">
+        <option value="h264-gpu-60">H.264 1080p60</option>
+        <option value="mjpeg">MJPEG 1080p</option>
+      </select>
+    </label>
+    <label id="bitrate-field">Bitrate
+      <input id="bitrate" type="number" min="1" max="80" step="1" value="40"> Mb/s
+    </label>
+    <label id="quality-field" hidden>Quality
+      <input id="quality" type="number" min="1" max="100" step="1" value="50">
+    </label>
+    <label><input id="audio" type="checkbox" checked> Audio</label>
+    <button id="play" type="submit">Start</button>
+  </form>
+  <label>Input
+    <select id="input" disabled>
+      <option value="">Reading inputs</option>
+    </select>
+  </label>
+  <nav id="remote" aria-label="TV remote">
+    <button type="button" data-button="HOME">Home</button>
+    <button type="button" data-button="BACK">Back</button>
+    <button type="button" data-button="UP">Up</button>
+    <button type="button" data-button="DOWN">Down</button>
+    <button type="button" data-button="LEFT">Left</button>
+    <button type="button" data-button="RIGHT">Right</button>
+    <button type="button" data-button="ENTER">OK</button>
+    <button type="button" data-button="VOLUMEDOWN">Vol −</button>
+    <button type="button" data-button="VOLUMEUP">Vol +</button>
+    <button type="button" data-button="MUTE">Mute</button>
+  </nav>
+  <div id="picture" aria-label="Picture">
+    <label>Scaling
+      <select id="scaling">
+        <option value="linear">Linear</option>
+        <option value="bicubic">Bicubic</option>
+        <option value="bicubic-ar">Bicubic (anti-ringing)</option>
+        <option value="fsr">FSR 1 (no sharpening)</option>
+      </select>
+    </label>
+    <label id="deblock-field"><input id="deblock" type="checkbox" checked> Deblocking</label>
+  </div>
+  <div id="view-controls">
+    <button id="stats-toggle" type="button" aria-pressed="false">Statistics</button>
+    <button id="fullscreen" type="button">Full screen</button>
+  </div>
+</header>
+<main id="stage">
+  <canvas id="screen" tabindex="0" aria-label="TV picture. The mouse controls the TV pointer when the TV's own screens are shown. Arrow keys, Enter and Backspace work as the remote. Right-click for more."></canvas>
+  <p id="status" role="status"></p>
+  <div id="menu" role="menu" aria-label="TV actions" hidden></div>
+</main>
+<footer id="stats" hidden>
+  <div id="stats-text"></div>
+  <section id="log" aria-label="Event log">
+    <div class="log-head">
+      <span>Events</span>
+      <button id="log-save" type="button">Save log</button>
+    </div>
+    <ol id="log-list"></ol>
+  </section>
+</footer>
+</body>
+</html>

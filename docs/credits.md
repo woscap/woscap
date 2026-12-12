@@ -1,15 +1,28 @@
-# Research provenance and credits
+# Credits and distribution
 
-- **webOS Brew and the hyperion-webos contributors** provided the capture
-  implementation we build on. The standalone TV app builds a locally
-  modified checkout of `hyperion-webos` at
-  `00c932f092084b234b3f619b060a98fa134c12bd`, including its
-  `libvtcapture` and `libdile_vt` backends. It also uses the upstream
-  `tv-native-apis` checkout at `4a4876569f9408cb404398f896e21c2ecda0af81`
-  for webOS interfaces. Keep the upstream copyright and license files
-  with the modified source when publishing.
-  [hyperion-webos](https://github.com/webosbrew/hyperion-webos) ·
-  [tv-native-apis](https://github.com/webosbrew/tv-native-apis)
+## Packaged capture code
+
+The paired app builds [its own capture executable](../apps/tv/capture/main.cpp)
+and loads `libvtcapture` from the TV firmware. The IPK includes these notices
+in the application's `licenses/` directory.
+
+| Source | Contribution | Notice |
+| --- | --- | --- |
+| [webOS Brew and hyperion-webos contributors](https://github.com/webosbrew/hyperion-webos/tree/00c932f092084b234b3f619b060a98fa134c12bd) | Adapted capture call sequence | [MIT](../apps/tv/capture/LICENSE.hyperion-webos) |
+| [tv-native-apis](https://github.com/webosbrew/tv-native-apis/tree/4a4876569f9408cb404398f896e21c2ecda0af81) | webOS API declarations | [Upstream notice](../apps/tv/capture/LICENSE.tv-native-apis) |
+
+The browser player embeds AMD's [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575)
+headers in `apps/paired/web/fsr/`, under the [MIT license](../apps/paired/web/fsr/LICENSE.txt)
+(Copyright 2021 Advanced Micro Devices). The bridge serves them to the
+browser, so they ship inside `tv-stream-connect`.
+
+These references identify the sources used by the original prototype.
+Before distribution, inventory the linked encoder libraries, desktop
+dependencies, Go modules, shaders and model weights for each package.
+See the [release review](release-review.md).
+
+## Research sources
+
 - **TBSniller and the PicCap contributors** provided the app we used for
   the initial capture tests and status checks on the B5. **The Hyperion
   Project** provided Hyperion.NG, our initial receiver and preview for

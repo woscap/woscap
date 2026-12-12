@@ -33,9 +33,17 @@ type workerConfig struct {
 	Peer    string
 }
 
+const x2641440p = "h264-software-1440p"
+const mjpeg1440p = "mjpeg-1440p"
+
 var jpegMode = map[string]string{
 	"mjpeg": "0", "mjpeg-adaptive": "2", "mjpeg-optimized": "1", "mjpeg-tiles": "3",
 	"mjpeg-tiles-adaptive": "4", "htj2k": "5",
+	mjpeg1440p: "2",
+}
+
+func scaledCapture(codec string) bool {
+	return codec == x2641440p || codec == mjpeg1440p
 }
 
 func senderFilename(codec string) string {
@@ -44,6 +52,10 @@ func senderFilename(codec string) string {
 		return "gpu-shared"
 	case "h264-software", "h264-software-60":
 		return "x264-shared"
+	case x2641440p:
+		return "x264-1440p"
+	case mjpeg1440p:
+		return "jpeg-1440p"
 	case "htj2k":
 		return "htj2k-shared"
 	default:
@@ -54,7 +66,25 @@ func senderFilename(codec string) string {
 	}
 }
 
+func senderEnv(req request) []string {
+	env := []string{"TVSTREAM_PACE_MBPS=82"}
+	if req.X264Direct || req.Codec == x2641440p {
+		env = append(env, "X264_DIRECT=1")
+	}
+	if req.TileMotion {
+		env = append(env, "JPEG_TILE_MOTION=1")
+	}
+	// Older gpu-shared binaries ignore the capability and send whole pictures.
+	if req.Codec == "h264-gpu-60" {
+		env = append(env, "H264_GPU_SLICES="+strconv.FormatBool(req.GPUSlices))
+	}
+	return env
+}
+
 func senderArgs(req request, ring string, port int) ([]string, error) {
+	if err := validateCaptureSource(req); err != nil {
+		return nil, err
+	}
 	if req.Input < 0 || req.Input > 4 || req.Quality < 1 || req.Quality > 100 ||
 		req.Bitrate < 1 || req.Bitrate > 100 || senderFilename(req.Codec) == "" {
 		return nil, errors.New("unsupported format or stream settings")
@@ -68,6 +98,10 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 	bitrate := strconv.Itoa(req.Bitrate)
 	if mode, ok := jpegMode[req.Codec]; ok {
 		budget := "60"
+		fps := "60"
+		if req.Codec == mjpeg1440p {
+			fps = "30"
+		}
 		if req.Codec == "htj2k" {
 			if req.Bitrate > 60 {
 				return nil, errors.New("HTJ2K supports up to 60 Mbps")
@@ -78,10 +112,13 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 		if req.Audio {
 			audio = "1"
 		}
-		return []string{ring, "127.0.0.1", strconv.Itoa(port), strconv.Itoa(req.Quality), mode, "0", "60", budget, "86400", audio}, nil
+		return []string{ring, "127.0.0.1", strconv.Itoa(port), strconv.Itoa(req.Quality), mode, "0", fps, budget, "86400", audio}, nil
 	}
 	fps, threads, params := "60", "4", "cabac=0:nf=1:merange=4:intra-refresh=1:keyint=60:vbv-bufsize="+strconv.Itoa(req.Bitrate*1000/30)
-	if req.Codec == "h264-software" {
+	if req.Codec == x2641440p {
+		fps = "30"
+		params = "deblock=1:cabac=1:keyint=30:vbv-bufsize=" + strconv.Itoa(req.Bitrate*1000/15)
+	} else if req.Codec == "h264-software" {
 		fps = "30"
 		params = "deblock=1:cabac=1:intra-refresh=1:keyint=30:vbv-bufsize=" + strconv.Itoa(req.Bitrate*1000/15)
 	} else if req.Codec == "h264-gpu-60" {
@@ -93,6 +130,7 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 				value, err := strconv.Atoi(raw)
 				if err != nil || !(key == "half" && value >= 0 && value <= 1 ||
 					key == "refresh" && value >= 0 && value <= 2 || key == "qp" && value >= 12 && value <= 42 ||
+					key == "latency" && value >= 0 && value <= 100 ||
 					key == "direct" && option == "direct=1") {
 					return nil, errors.New("invalid GPU sender option")
 				}
@@ -108,7 +146,11 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 }
 
 func quicConfig() *quic.Config {
-	return &quic.Config{EnableDatagrams: true, MaxIdleTimeout: mediaIdle, KeepAlivePeriod: 5 * time.Second, MaxIncomingStreams: 1}
+	// The worker paces video itself (TVSTREAM_PACE_MBPS), so quic-go's
+	// congestion window and pacer only delay pictures. This option comes
+	// from the patched copy in third_party/quic-go.
+	return &quic.Config{EnableDatagrams: true, MaxIdleTimeout: mediaIdle, KeepAlivePeriod: 5 * time.Second, MaxIncomingStreams: 1,
+		DisableCongestionControl: true}
 }
 
 func listenRelay() (*net.UDPConn, *net.UDPConn, error) {
@@ -130,11 +172,14 @@ func listenRelay() (*net.UDPConn, *net.UDPConn, error) {
 }
 
 func startChild(ctx context.Context, path string, args ...string) (<-chan error, error) {
-	return startChildWithEnv(ctx, path, nil, nil, args...)
+	return startChildWithEnv(ctx, path, nil, nil, nil, args...)
 }
 
-func startChildWithEnv(ctx context.Context, path string, env []string, files []*os.File, args ...string) (<-chan error, error) {
+func startChildWithEnv(ctx context.Context, path string, env []string, files []*os.File, input *os.File, args ...string) (<-chan error, error) {
 	cmd := exec.Command(path, args...)
+	if input != nil {
+		cmd.Stdin = input
+	}
 	cmd.ExtraFiles = files
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
@@ -335,8 +380,11 @@ func capture(ctx context.Context, conn *quic.Conn, config workerConfig, assets s
 		return err
 	}
 	defer release()
-	if err := waitForHDMI(ctx, conn); err != nil {
-		return err
+	useUI := config.Request.Source == "ui" || config.Request.Source == "auto"
+	if !useUI {
+		if err := waitForHDMI(ctx, conn); err != nil {
+			return err
+		}
 	}
 	dir, err := os.MkdirTemp("", "tv-stream-ring-")
 	if err != nil {
@@ -385,14 +433,8 @@ func capture(ctx context.Context, conn *quic.Conn, config workerConfig, assets s
 			}
 		}
 	}()
-	env := []string{"TVSTREAM_PACE_MBPS=82"}
-	if config.Request.X264Direct {
-		env = append(env, "X264_DIRECT=1")
-	}
-	if config.Request.TileMotion {
-		env = append(env, "JPEG_TILE_MOTION=1")
-	}
-	sender, err := startChildWithEnv(children, senderBinary, env, senderFiles, args...)
+	env := senderEnv(config.Request)
+	sender, err := startChildWithEnv(children, senderBinary, env, senderFiles, nil, args...)
 	if len(senderFiles) != 0 {
 		_ = senderFiles[0].Close()
 	}
@@ -428,7 +470,7 @@ waiting:
 		}
 	}
 	fps := 60
-	if config.Request.Codec == "h264-software" {
+	if config.Request.Codec == "h264-software" || scaledCapture(config.Request.Codec) {
 		fps = 30
 	}
 	captureBinary := os.Getenv("TVSTREAM_CAPTURE_EXECUTABLE")
@@ -436,10 +478,20 @@ waiting:
 		captureBinary = filepath.Join(assets, "tv-stream-capture")
 	}
 	captureArgs := []string{ring, strconv.Itoa(fps)}
+	if scaledCapture(config.Request.Codec) {
+		captureArgs = append(captureArgs, "1440p", filepath.Join(filepath.Dir(captureBinary), "capture-1440p.so"))
+	}
 	if len(captureFiles) != 0 {
 		captureArgs = append(captureArgs, "direct")
 	}
-	captureProcess, err := startChildWithEnv(children, captureBinary, nil, captureFiles, captureArgs...)
+	videoSource := make(chan *net.UDPAddr, 1)
+	go relayMedia(video, conn, 0, videoSource)
+	go relayMedia(audio, conn, 1, nil)
+	go relayFeedback(ctx, conn, video, videoSource)
+	if useUI {
+		return runCaptureSources(children, sender, config.Request.Source, captureBinary, captureArgs, dir)
+	}
+	captureProcess, err := startChildWithEnv(children, captureBinary, nil, captureFiles, nil, captureArgs...)
 	if len(captureFiles) != 0 {
 		_ = captureFiles[0].Close()
 	}
@@ -447,10 +499,6 @@ waiting:
 		return err
 	}
 	processes = append(processes, captureProcess)
-	videoSource := make(chan *net.UDPAddr, 1)
-	go relayMedia(video, conn, 0, videoSource)
-	go relayMedia(audio, conn, 1, nil)
-	go relayFeedback(ctx, conn, video, videoSource)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

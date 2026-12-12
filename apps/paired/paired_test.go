@@ -280,6 +280,17 @@ func TestGPUSenderDefaults(t *testing.T) {
 	if err != nil || args[len(args)-1] != req.GPUOptions {
 		t.Fatalf("direct GPU option not propagated: %q, %v", args, err)
 	}
+	if env := senderEnv(req); env[len(env)-1] != "H264_GPU_SLICES=false" {
+		t.Fatal("enabled slices without receiver support")
+	}
+	req.GPUSlices = true
+	if env := senderEnv(req); env[len(env)-1] != "H264_GPU_SLICES=true" {
+		t.Fatal("missing negotiated slices")
+	}
+	req.GPUOptions = "slices=1"
+	if _, err := senderArgs(req, "ring", 5600); err == nil {
+		t.Fatal("accepted slice framing via encoder options")
+	}
 	req.GPUOptions = "direct=2"
 	if _, err := senderArgs(req, "ring", 5600); err == nil {
 		t.Fatal("accepted an invalid direct GPU option")

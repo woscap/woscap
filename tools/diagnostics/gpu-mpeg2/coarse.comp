@@ -13,7 +13,7 @@ layout(binding = 3, std430) readonly buffer Wide { int wide[]; };
 
 #define V f16vec4
 #define F float16_t
-V load(mediump sampler2D s, vec2 p) { return V(textureGather(s, (p + 1.0) * (1.0 / vec2(240, 135)))) * F(255); }
+V load(mediump sampler2D s, vec2 p) { return V(textureGather(s, (p + 1.0) * (1.0 / vec2(WIDTH / 8, HEIGHT / 8)))) * F(255); }
 // Sums in pairs: Arm's FP16 units work on two halves of a 32-bit register.
 F sum4(V v) { const f16vec2 p = v.xy + v.zw; return p.x + p.y; }
 F sad4(V a, V b) { return sum4(abs(a - b)); }
@@ -55,7 +55,7 @@ void search(ivec2 centre, int range)
 void main()
 {
     const ivec2 area = ivec2(gl_GlobalInvocationID.xy);
-    if (area.x >= 60 || area.y >= 34)
+    if (area.x >= COARSE_W || area.y >= COARSE_H)
         return;
     p = area * 4;
     a = load(cur8, vec2(p));
@@ -68,11 +68,11 @@ void main()
         search(centre, range);
         if (WIDE_RANGE < 0 || pass != 0)
             break;
-        const int v = wide[(area.y >> 1) * 30 + (area.x >> 1)];
+        const int v = wide[(area.y >> 1) * WIDE_W + (area.x >> 1)];
         if (v == 0)
             break;
         centre = 2 * ivec2((v << 16) >> 16, v >> 16);
         range = WIDE_RANGE;
     }
-    coarse[area.y * 60 + area.x] = best;
+    coarse[area.y * COARSE_W + area.x] = best;
 }

@@ -1,0 +1,13 @@
+{
+  "id": "org.webosbrew.tvstream4k",
+  "version": "0.2.13",
+  "vendor": "TV Stream",
+  "type": "web",
+  "main": "index.html",
+  "title": "TV Stream",
+  "appDescription": "Stream your HDMI input to a paired computer",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#10171E",
+  "splashBackground": "splash.png"
+}

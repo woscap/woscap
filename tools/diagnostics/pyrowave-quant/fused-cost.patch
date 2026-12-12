@@ -1,0 +1,56 @@
+diff --git a/shaders/wavelet_quant.comp b/shaders/wavelet_quant.comp
+index d6bc611..0dadf48 100644
+--- a/shaders/wavelet_quant.comp
++++ b/shaders/wavelet_quant.comp
+@@ -113,17 +113,16 @@ void compute_quant_scale(float max_wave_texels, out uint quant_code, out float q
+ float compute_square_error(mat2x4 v, int q, out uint num_significant_values)
+ {
+     v = mat2x4(abs(v[0]), abs(v[1]));
+-    mat2x4 iv = mat2x4(floor(ldexp(v[0], ivec4(-q))), trunc(ldexp(v[1], ivec4(-q))));
+-    num_significant_values = 0;
+-    for (int j = 0; j < 2; j++)
+-        for (int i = 0; i < 4; i++)
+-            if (iv[j][i] != 0.0)
+-                num_significant_values++;
+-    iv[0] += mix(vec4(0.0), vec4(0.5), notEqual(iv[0], vec4(0.0)));
+-    iv[1] += mix(vec4(0.0), vec4(0.5), notEqual(iv[1], vec4(0.0)));
+-    iv = mat2x4(trunc(ldexp(iv[0], ivec4(q))), trunc(ldexp(iv[1], ivec4(q))));
+-    mat2x4 err = v - iv;
+-    num_significant_values = subgroupClusteredAdd(num_significant_values, 8);
++    // Construct the two exact powers of two once per lane and reuse them.
++    float step = uintBitsToFloat(uint(127 + q) << 23);
++    float inverse_step = uintBitsToFloat(uint(127 - q) << 23);
++    vec4 lo = trunc(v[0] * inverse_step);
++    vec4 hi = trunc(v[1] * inverse_step);
++    vec4 active_lo = mix(vec4(0.0), vec4(1.0), notEqual(lo, vec4(0.0)));
++    vec4 active_hi = mix(vec4(0.0), vec4(1.0), notEqual(hi, vec4(0.0)));
++    num_significant_values = uint(dot(active_lo + active_hi, vec4(1.0)));
++    mat2x4 err = v - mat2x4(trunc((lo + 0.5 * active_lo) * step),
++                            trunc((hi + 0.5 * active_hi) * step));
+     return (dot(err[0], err[0]) + dot(err[1], err[1])) * registers.rdo_distortion_scale;
+ }
+ 
+@@ -140,10 +139,10 @@ QuantResult compute_quant_stats(mat2x4 v, int q, int msb, int block4x2_max, floa
+ {
+     block4x2_max >>= q;
+ 
+-    uint wave8_num_significants;
++    uint local_significant_values;
+     QuantResult result;
+ 
+-    result.square_error = compute_square_error(v, q, wave8_num_significants) * inv_quant_squared;
++    result.square_error = compute_square_error(v, q, local_significant_values) * inv_quant_squared;
+     result.block4x2_shifted = block4x2_max;
+ 
+     result.encode_cost_early = block4x2_max > 0 ? 1 : 0;
+@@ -160,7 +159,9 @@ QuantResult compute_quant_stats(mat2x4 v, int q, int msb, int block4x2_max, floa
+     }
+ 
+     result.encode_cost_early += findMSB(result.block4x2_shifted) + 1;
+-    result.encode_cost_late_bits = 8 * subgroupClusteredAdd(max(result.encode_cost_early - 1, 0), 8) + int(wave8_num_significants);
++    // Sum magnitude payload and sign bits together across the 8x8 block.
++    int lane_bits = 8 * max(result.encode_cost_early - 1, 0) + int(local_significant_values);
++    result.encode_cost_late_bits = subgroupClusteredAdd(lane_bits, 8);
+     return result;
+ }
+ 

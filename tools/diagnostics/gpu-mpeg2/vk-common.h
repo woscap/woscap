@@ -19,7 +19,8 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 
-enum { W = 1920, H = 1080, PH = 1088, FRAME = W * H * 3 / 2, BLOCKS = 48960, MACROBLOCKS = 8160 };
+#include "picture-size.h"
+enum { FRAME = W * H * 3 / 2, MACROBLOCKS = MB_W * MB_H, BLOCKS = MACROBLOCKS * 6 };
 
 struct heap_allocation { uint64_t len; uint32_t fd, fd_flags; uint64_t heap_flags; };
 #define HEAP_ALLOC _IOWR('H', 0, struct heap_allocation)

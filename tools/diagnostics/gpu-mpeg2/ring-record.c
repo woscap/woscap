@@ -1,4 +1,4 @@
-// Saves 60 raw captures from the ring to /tmp/ring-record.nv12 as test input.
+// Saves 60 raw captures (RECORD_FRAMES) from the ring to /tmp/ring-record.nv12 as test input.
 // Takes the same arguments as x264-shared; only RING is used.
 #define _GNU_SOURCE
 #include "../x264-shared/frame-ring.h"
@@ -8,7 +8,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { FRAMES = 60, WARM_UP = 60 };
+#ifndef RECORD_FRAMES
+#define RECORD_FRAMES 60
+#endif
+enum { FRAMES = RECORD_FRAMES, WARM_UP = 60 };
 
 int main(int argc, char **argv)
 {

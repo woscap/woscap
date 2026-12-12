@@ -25,7 +25,7 @@ const int INTRA = 0x7fff7ff8;  // plus 0, 1 or 2: vertical, horizontal or DC pre
 // SLICES must match gpu-encoder.h. Slice i starts at macroblock row i * 68 / SLICES, as
 // in encoder_finish; prediction never crosses into the slice above.
 const int SLICES = 6;
-bool slice_top(int y) { return y == 0 || ((y + 1) * SLICES - 1) / 68 != (y * SLICES - 1) / 68; }
+bool slice_top(int y) { return y == 0 || ((y + 1) * SLICES - 1) / MB_H != (y * SLICES - 1) / MB_H; }
 bool is_intra(int v) { return (v & ~3) == INTRA; }
 #if CHROMA == 2
 layout(constant_id = 1) const int PASSES = 8;
@@ -196,7 +196,7 @@ int hadamard_dc2(int v, int id)
 #define PIXELS(v) I(f16vec4(v) * F(255) + F(0.5))
 
 #if CHROMA == 0
-const vec2 CUR_SCALE = 1.0 / vec2(1920, 1080), REF_SCALE = 1.0 / vec2(1920, 1088);
+const vec2 CUR_SCALE = 1.0 / vec2(WIDTH, HEIGHT), REF_SCALE = 1.0 / vec2(WIDTH, PADDED);
 
 // 2x2 pixels with their top left at p: components x to w are bottom left,
 // bottom right, top right, top left.
@@ -279,7 +279,7 @@ uvec4 predict(ivec2 pixel, ivec2 mv)
 void main()
 {
     const ivec2 block = ivec2(gl_GlobalInvocationID.xy), pixel = block * 4, mb = ivec2(gl_WorkGroupID.xy);
-    const int index = mb.y * 120 + mb.x, v = vectors[index];
+    const int index = mb.y * MB_W + mb.x, v = vectors[index];
     if (is_intra(v))
         return;
     const bool inter = v != 0x7fff7fff;
@@ -310,7 +310,7 @@ void main()
         coded = coded && ((sums >> (6 * part)) & 63u) >= 4u && kept.x + kept.y + kept.z + kept.w >= 6u;
     }
     if (coded) {
-        levels[block.y * 480 + block.x] = zigzag(r);
+        levels[block.y * (WIDTH / 4) + block.x] = zigzag(r);
         dequantize(r, push.dequant);
         inverse4(r);
         transpose4(r);
@@ -331,7 +331,7 @@ void main()
 }
 
 #elif CHROMA == 1
-const vec2 CUR_SCALE = 1.0 / vec2(960, 540), REF_SCALE = 1.0 / vec2(960, 1088);
+const vec2 CUR_SCALE = 1.0 / vec2(WIDTH / 2, HEIGHT / 2), REF_SCALE = 1.0 / vec2(WIDTH / 2, PADDED);
 shared int dc[16];
 
 void main()
@@ -340,10 +340,10 @@ void main()
     const ivec2 offset = ivec2(id & 1, (id >> 1) & 1);
     const ivec2 mb = ivec2(gl_WorkGroupID.x * 2 + (id >> 3), gl_WorkGroupID.y);
     const ivec2 block = mb * 2 + offset, pixel = block * 4;
-    const int v = vectors[mb.y * 120 + mb.x];
+    const int v = vectors[mb.y * MB_W + mb.x];
     if (subgroupAnd(is_intra(v) ? 1 : 0) != 0) {
         if (id == 0)
-            masks[8160 + mb.y * 60 + (mb.x >> 1)] = 0u;
+            masks[MB_W * MB_H + mb.y * (MB_W / 2) + (mb.x >> 1)] = 0u;
         return;
     }
     const bool inter = v != 0x7fff7fff;
@@ -352,7 +352,7 @@ void main()
         // Luma half pixels are chroma quarter pixels. Bilinear weights are
         // multiples of 1/16, so the small bias rounds exact halves up safely.
         const vec2 origin = vec2(pixel) + 0.25 * vec2((v << 16) >> 16, v >> 16) + 0.5;
-#define S(dx, dy) textureLod(ref, vec2(origin.x + dx, clamp(origin.y + dy, 0.5, 543.5) + 544.0 * component) * REF_SCALE, 0).r
+#define S(dx, dy) textureLod(ref, vec2(origin.x + dx, clamp(origin.y + dy, 0.5, PADDED / 2 - 0.5) + float(PADDED / 2) * component) * REF_SCALE, 0).r
 #define ROW(dy) I(vec4(S(0, dy), S(1, dy), S(2, dy), S(3, dy)) * 255.0 + 0.515625)
         p[0] = ROW(0);
         p[1] = ROW(1);
@@ -408,7 +408,7 @@ void main()
     const int own = select_dc2(q, id);
     if (ac || own != 0) {
         r[0].x = int16_t(own);
-        levels[push.base + (block.y * 240 + block.x) * 2 + component] = zigzag(r);
+        levels[push.base + (block.y * (WIDTH / 8) + block.x) * 2 + component] = zigzag(r);
     }
     if (ac || rebuilt_dc != 0) {
         dequantize(r, push.dequant);
@@ -420,7 +420,7 @@ void main()
     }
     const bool used = !is_intra(v);
     if (used) {
-        const int dst = (pixel.y + component * 544) * push.pitch + pixel.x;
+        const int dst = (pixel.y + component * (PADDED / 2)) * push.pitch + pixel.x;
         plane[dst >> 2] = pack_pixels(p[0]);
         plane[(dst + push.pitch) >> 2] = pack_pixels(p[1]);
         plane[(dst + 2 * push.pitch) >> 2] = pack_pixels(p[2]);
@@ -430,7 +430,7 @@ void main()
     const uint flags = used ? (ac ? 1u : 0u) | (own != 0 ? 256u : 0u) : 0u;
     const uint mask = subgroupOr(flags << ((id & 7) + (id >> 3) * 16));
     if (id == 0)
-        masks[8160 + mb.y * 60 + (mb.x >> 1)] = mask;
+        masks[MB_W * MB_H + mb.y * (MB_W / 2) + (mb.x >> 1)] = mask;
 }
 
 #else
@@ -465,9 +465,9 @@ void main()
 {
     const int my = int(gl_WorkGroupID.y);
     const ivec2 mb = ivec2(((push.order - 2 * my) & (PASSES - 1)) + PASSES * int(gl_WorkGroupID.x), my);
-    if (mb.x >= 120)
+    if (mb.x >= MB_W)
         return;
-    const int index = mb.y * 120 + mb.x, v = vectors[index];
+    const int index = mb.y * MB_W + mb.x, v = vectors[index];
     if (!is_intra(v))
         return;
     const int id = int(gl_LocalInvocationIndex), mode = v & 3;
@@ -489,7 +489,7 @@ void main()
         p[1] = mode == 0 ? a : I(mode == 1 ? l.y : mean);
         p[2] = mode == 0 ? a : I(mode == 1 ? l.z : mean);
         p[3] = mode == 0 ? a : I(mode == 1 ? l.w : mean);
-        const vec2 at = vec2(pixel) + 1.0, S = 1.0 / vec2(1920, 1080);
+        const vec2 at = vec2(pixel) + 1.0, S = 1.0 / vec2(WIDTH, HEIGHT);
         const I e = PIXELS(textureGather(cur, at * S)), f = PIXELS(textureGather(cur, (at + vec2(2, 0)) * S));
         const I g = PIXELS(textureGather(cur, (at + vec2(0, 2)) * S)), h = PIXELS(textureGather(cur, (at + vec2(2, 2)) * S));
         r[0] = I(e.wz, f.wz) - p[0];
@@ -506,7 +506,7 @@ void main()
         barrier();
         if (id < 2) {
             const int k = id * 8;
-            levels[8160 * 24 + index * 2 + id] = uvec4((dc[k] & 0xffff) | dc[k + 1] << 16, (dc[k + 2] & 0xffff) | dc[k + 3] << 16,
+            levels[MB_W * MB_H * 24 + index * 2 + id] = uvec4((dc[k] & 0xffff) | dc[k + 1] << 16, (dc[k + 2] & 0xffff) | dc[k + 3] << 16,
                                                        (dc[k + 4] & 0xffff) | dc[k + 5] << 16, (dc[k + 6] & 0xffff) | dc[k + 7] << 16);
         }
         const int rebuilt = hadamard(level, id);
@@ -514,7 +514,7 @@ void main()
         quantize(r, F(0.333333), push.scale);
         const bool ac = (r[0] | r[1] | r[2] | r[3]) != I(0);
         if (ac)
-            levels[(pixel.y >> 2) * 480 + (pixel.x >> 2)] = zigzag(r);
+            levels[(pixel.y >> 2) * (WIDTH / 4) + (pixel.x >> 2)] = zigzag(r);
         dequantize(r, push.dequant);
         r[0].x = int16_t((rebuilt * push.dequant.x + 2) >> 2);
         rebuild(p, r);
@@ -532,7 +532,7 @@ void main()
         // Invocations 8-15 repeat the work of 0-7 without writing.
         const int component = (id >> 2) & 1;
         const ivec2 block = ivec2(id & 1, (id >> 1) & 1), origin = mb * 8, pixel = origin + block * 4;
-        const int offset = component * 544 * push.chroma_pitch;
+        const int offset = component * (PADDED / 2) * push.chroma_pitch;
         I a = I(0), l = I(0);
         if (above)
             a = row(chroma[(offset + (origin.y - 1) * push.chroma_pitch + pixel.x) >> 2]);
@@ -549,7 +549,7 @@ void main()
         p[1] = mode == 0 ? a : I(mode == 1 ? l.y : mean);
         p[2] = mode == 0 ? a : I(mode == 1 ? l.z : mean);
         p[3] = mode == 0 ? a : I(mode == 1 ? l.w : mean);
-        const vec2 at = vec2(pixel) + 1.0, S = 1.0 / vec2(960, 540);
+        const vec2 at = vec2(pixel) + 1.0, S = 1.0 / vec2(WIDTH / 2, HEIGHT / 2);
         const vec4 e0 = textureGather(cur_chroma, at * S, 0), e1 = textureGather(cur_chroma, at * S, 1);
         const vec4 f0 = textureGather(cur_chroma, (at + vec2(2, 0)) * S, 0), f1 = textureGather(cur_chroma, (at + vec2(2, 0)) * S, 1);
         const vec4 g0 = textureGather(cur_chroma, (at + vec2(0, 2)) * S, 0), g1 = textureGather(cur_chroma, (at + vec2(0, 2)) * S, 1);
@@ -573,10 +573,10 @@ void main()
         const uint flags = (ac ? 1u : 0u) | (own != 0 ? 256u : 0u);
         const uint mask = subgroupOr(flags << (id & 7));
         if (id == 0)
-            atomicOr(masks[8160 + mb.y * 60 + (mb.x >> 1)], mask << ((mb.x & 1) * 16));
+            atomicOr(masks[MB_W * MB_H + mb.y * (MB_W / 2) + (mb.x >> 1)], mask << ((mb.x & 1) * 16));
         if (id < 8 && flags != 0u) {
             r[0].x = int16_t(own);
-            levels[push.base + ((pixel.y >> 2) * 240 + (pixel.x >> 2)) * 2 + component] = zigzag(r);
+            levels[push.base + ((pixel.y >> 2) * (WIDTH / 8) + (pixel.x >> 2)) * 2 + component] = zigzag(r);
         }
         dequantize(r, push.chroma_dequant);
         r[0].x = int16_t((rebuilt_dc * push.chroma_dequant.x) >> 1);

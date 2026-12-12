@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDR grayscale test</title>
+<style>
+body { margin: 0; background: #505050; color: white; font: 20px sans-serif; }
+main { display: grid; height: 100vh; grid-template-rows: repeat(3, 1fr); }
+.row { display: flex; }
+.patch { flex: 1; position: relative; }
+span { position: absolute; top: 8%; left: 8%; }
+</style>
+<main aria-label="Grayscale chart with 8-bit sRGB values"></main>
+<script>
+const chart = document.querySelector("main");
+for (const levels of [
+  [0, 4, 8, 12, 16, 20, 24, 32],
+  [0, 32, 64, 96, 128, 160, 192, 224, 255],
+  [219, 227, 235, 239, 243, 247, 251, 255]
+]) {
+  const row = document.createElement("div");
+  row.className = "row";
+  for (const level of levels) {
+    const patch = document.createElement("div");
+    patch.className = "patch";
+    patch.style.backgroundColor = `rgb(${level}, ${level}, ${level})`;
+    patch.style.color = level > 140 ? "black" : "white";
+    const label = document.createElement("span");
+    label.textContent = level;
+    patch.append(label);
+    row.append(patch);
+  }
+  chart.append(row);
+}
+</script>
+</html>

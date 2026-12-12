@@ -12,7 +12,9 @@
 // SLICES must match SLICES in smooth.comp and h264.glsl. Six slices on three threads
 // share the CPU coding evenly; four left one thread with half the picture.
 enum { SLICES = 6, SLOTS = 3, INPUT = 0, PYRAMID, WIDE, COARSE, MOTION, SMOOTH, SMOOTH2, LUMA, CHROMA, INTRA16, END,
-       LEVELS = BLOCKS * 64 + MACROBLOCKS * 32, ACCESS_UNIT = 6 << 20 };
+       LEVELS = BLOCKS * 64 + MACROBLOCKS * 32, ACCESS_UNIT = 6 << 20,
+       // Motion search areas: wide.comp covers 64x64 pixels, coarse.comp 32x32.
+       WIDE_W = MB_W / 4, WIDE_H = (MB_H + 3) / 4, COARSE_W = MB_W / 2, COARSE_H = (MB_H + 1) / 2 };
 // Levels are stored in 8 bits. At low QP the shaders limit larger ones to 127, which
 // the next picture corrects.
 enum { MIN_QP = 12, MAX_QP = 42 };
@@ -44,6 +46,15 @@ struct encoded {
     double gpu_done_ms, coded_ms;
 };
 
+// Optional live destination. Each worker owns a disjoint output range.
+// The sender can read a range as soon as its bit is published.
+struct slice_batch {
+    uint8_t *data;
+    size_t sizes[SLICES];
+    unsigned ready;
+    sem_t available;
+};
+
 static struct {
     struct slot slots[SLOTS];
     struct image quarter[2], eighth[2], sixteenth[2], ref_luma[2], ref_chroma[2];
@@ -52,7 +63,7 @@ static struct {
     // its refinement (about 0.1 dB), 2 also half of its candidates (0.2 dB more).
     struct pipeline cheap_smooth[2];
     int saving, forced_saving;
-    double gpu_average;
+    double gpu_average, budget_scale;
     bool copy, recon;
     bool stage_times;  // timestamp every stage, not only the whole picture
     int threads;
@@ -61,6 +72,7 @@ static struct {
     struct slice_state *states;
     uint8_t *slice_out[SLICES], *access_unit;
     size_t slice_size[SLICES];
+    struct slice_batch *batch;
     int next_slice;
     sem_t start, done;
 } enc;
@@ -112,9 +124,17 @@ static struct pipeline make_tuned(const char *directory, const char *shader, con
 
 static void code_slices(void)
 {
-    for (int i; (i = __atomic_fetch_add(&enc.next_slice, 1, __ATOMIC_ACQ_REL)) < SLICES;)
-        enc.slice_size[i] = write_slice(&enc.current, i * MB_H / SLICES, (i + 1) * MB_H / SLICES, &enc.states[i],
-                                        enc.slice_out[i]);
+    struct slice_batch *batch = enc.batch;
+    for (int i; (i = __atomic_fetch_add(&enc.next_slice, 1, __ATOMIC_ACQ_REL)) < SLICES;) {
+        uint8_t *out = batch ? batch->data + i * (ACCESS_UNIT / SLICES) : enc.slice_out[i];
+        size_t size = write_slice(&enc.current, i * MB_H / SLICES, (i + 1) * MB_H / SLICES, &enc.states[i], out);
+        enc.slice_size[i] = size;
+        if (batch) {
+            batch->sizes[i] = size;
+            __atomic_fetch_or(&batch->ready, 1u << i, __ATOMIC_RELEASE);
+            sem_post(&batch->available);
+        }
+    }
 }
 
 static void *slice_helper(void *unused)
@@ -130,8 +150,10 @@ static void *slice_helper(void *unused)
 
 // copy uploads through a staging buffer instead of a dma-buf. recon reads back
 // reference pictures. directory holds the shaders; NULL uses built-in ones.
-static void encoder_open(const char *directory, int threads, bool copy, bool recon)
+static void encoder_open(const char *directory, int threads, bool copy, bool recon, int fps)
 {
+    // The measured busy/easy limits are for a 60 Hz input.
+    enc.budget_scale = 60.0 / fps;
     enc.copy = copy;
     enc.recon = recon;
     enc.threads = threads;
@@ -190,8 +212,8 @@ static void encoder_open(const char *directory, int threads, bool copy, bool rec
     enc.pipelines[CHROMA] = make_tuned(directory, "h264-chroma", code_types, 6, CODE_OPTIONS);
     enc.pipelines[INTRA16] = make_tuned(directory, "h264-intra", intra_types, 7, CODE_OPTIONS);
     void *unused;
-    const VkBuffer coarse = make_buffer(60 * 34 * 4, &unused), found = make_buffer(MACROBLOCKS * 4, &unused);
-    const VkBuffer better = make_buffer(MACROBLOCKS * 4, &unused), wide = make_buffer(30 * 17 * 4, &unused);
+    const VkBuffer coarse = make_buffer(COARSE_W * COARSE_H * 4, &unused), found = make_buffer(MACROBLOCKS * 4, &unused);
+    const VkBuffer better = make_buffer(MACROBLOCKS * 4, &unused), wide = make_buffer(WIDE_W * WIDE_H * 4, &unused);
     VkCommandPool pool;
     const VkCommandPoolCreateInfo pool_info = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT};
@@ -284,10 +306,11 @@ static void to_host(VkCommandBuffer c)
 }
 
 // refresh_row is a macroblock row to code without motion, or -1. Cycling from 0
-// to 67 removes decoding errors left by a lost picture.
+// to MB_H - 1 removes decoding errors left by a lost picture.
 static void encoder_submit(int n, int qp, int refresh_row)
 {
-    static const uint32_t groups[END][2] = {[PYRAMID] = {30, 17}, [WIDE] = {8, 5}, [COARSE] = {15, 9},
+    static const uint32_t groups[END][2] = {[PYRAMID] = {W / 64, (2 * MB_H + 7) / 8}, [WIDE] = {(WIDE_W + 3) / 4, (WIDE_H + 3) / 4},
+                                            [COARSE] = {(COARSE_W + 3) / 4, (COARSE_H + 3) / 4},
                                             [MOTION] = {MB_W, MB_H}, [SMOOTH] = {MB_W, MB_H},
                                             [SMOOTH2] = {MB_W, MB_H}, [LUMA] = {MB_W, MB_H},
                                             [CHROMA] = {MB_W / 2, MB_H}, [INTRA16] = {0, MB_H}};
@@ -376,15 +399,20 @@ static void encoder_submit(int n, int qp, int refresh_row)
     sem_post(&s->ready);
 }
 
-// Waits for picture n, writes its bitstream and frees its slot unless recon is
-// in use; then call encoder_release after reading it.
-static struct encoded encoder_finish(int n)
+// Caller has consumed ready. Once the fence signals, capture may refill
+// the input planes. The output buffers remain owned until CAVLC completes.
+static double encoder_wait_gpu(int n)
 {
     struct slot *s = &enc.slots[n % SLOTS];
-    struct encoded e = {.data = enc.access_unit};
-    while (sem_wait(&s->ready)) {}
     check(vkWaitForFences(device, 1, &s->fence, VK_TRUE, 2000000000ull), "GPU frame");
-    e.gpu_done_ms = now_ms();
+    return now_ms();
+}
+
+// With recon enabled call encoder_release after reading the reconstruction.
+static struct encoded encoder_finish(int n, double gpu_done_ms)
+{
+    struct slot *s = &enc.slots[n % SLOTS];
+    struct encoded e = {.data = enc.batch ? NULL : enc.access_unit, .gpu_done_ms = gpu_done_ms};
     check(vkResetFences(device, 1, &s->fence), "vkResetFences");
     uint64_t t[END + 1] = {0};
     const VkQueryResultFlags wait = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT;
@@ -400,9 +428,9 @@ static struct encoded encoder_finish(int n)
     // Each saving should be worth less than the gap between these limits, or the
     // level would alternate.
     enc.gpu_average += (e.gpu_ms[END] - enc.gpu_average) / 4;
-    if (n % 4 == 3 && enc.saving < 2 && enc.gpu_average > GPU_BUSY_MS)
+    if (n % 4 == 3 && enc.saving < 2 && enc.gpu_average > GPU_BUSY_MS * enc.budget_scale)
         __atomic_store_n(&enc.saving, enc.saving + 1, __ATOMIC_RELAXED);
-    else if (n % 32 == 31 && enc.saving > 0 && enc.gpu_average < GPU_EASY_MS)
+    else if (n % 32 == 31 && enc.saving > 0 && enc.gpu_average < GPU_EASY_MS * enc.budget_scale)
         __atomic_store_n(&enc.saving, enc.saving - 1, __ATOMIC_RELAXED);
     e.saving = enc.saving;
     invalidate(s->output, enc.recon ? 4 : 3);
@@ -415,7 +443,8 @@ static struct encoded encoder_finish(int n)
     for (int i = 1; i < enc.threads; ++i)
         while (sem_wait(&enc.done)) {}
     for (int i = 0; i < SLICES; ++i) {
-        memcpy(enc.access_unit + e.size, enc.slice_out[i], enc.slice_size[i]);
+        if (!enc.batch)
+            memcpy(enc.access_unit + e.size, enc.slice_out[i], enc.slice_size[i]);
         e.size += enc.slice_size[i];
     }
     e.coded_ms = now_ms();
@@ -452,4 +481,51 @@ static inline void rate_update(struct rate_control *r, size_t size)
     r->debt += (double)size - r->target;
     if (r->debt < 0)
         r->debt = 0;
+}
+
+// Latency cap for live sending. The CPU entropy stage and the paced send both
+// take time in proportion to a picture's size, so a busy scene at a high
+// bitrate queues pictures and adds latency (on the B5 at 60 Mbps, 125 KB
+// pictures took about 12 ms to code and 13 ms to send). This caps each picture
+// at the size that the two stages handle within budget_ms, and predicts the
+// QP for that size from recent pictures: size roughly halves every 6 QP.
+struct latency_cap {
+    double budget_ms, wire_ms_per_byte, entropy_ms_per_byte, complexity;
+    bool known;
+};
+
+static inline struct latency_cap latency_open(double budget_ms, double wire_ms_per_byte)
+{
+    // About 0.09 ms per KB on the B5 with three CAVLC threads, until measured.
+    return (struct latency_cap){.budget_ms = budget_ms, .wire_ms_per_byte = wire_ms_per_byte,
+                                .entropy_ms_per_byte = 0.09 / 1024};
+}
+
+static inline double latency_bytes(const struct latency_cap *l)
+{
+    return l->budget_ms / (l->wire_ms_per_byte + l->entropy_ms_per_byte);
+}
+
+static inline void latency_update(struct latency_cap *l, size_t size, int qp, double entropy_ms)
+{
+    if (l->budget_ms <= 0 || size < 1024)
+        return;
+    // Small pictures are dominated by fixed costs, so measure on larger ones.
+    if (size >= 16384 && entropy_ms > 0)
+        l->entropy_ms_per_byte += 0.2 * (entropy_ms / (double)size - l->entropy_ms_per_byte);
+    // Follow harder pictures at once and easier ones slowly: a QP chosen
+    // from a few easy pictures made the next busy one several times too big.
+    const double complexity = __builtin_log2((double)size) + qp / 6.0;
+    const double weight = complexity > l->complexity ? 0.8 : 0.1;
+    l->complexity = l->known ? l->complexity + weight * (complexity - l->complexity) : complexity;
+    l->known = true;
+}
+
+// The lowest QP expected to keep the next picture within the cap.
+static inline int latency_qp(const struct latency_cap *l)
+{
+    if (l->budget_ms <= 0 || !l->known)
+        return MIN_QP;
+    const double qp = 6 * (l->complexity - __builtin_log2(latency_bytes(l)));
+    return qp >= MAX_QP ? MAX_QP : qp <= MIN_QP ? MIN_QP : (int)__builtin_ceil(qp);
 }

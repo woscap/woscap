@@ -174,6 +174,9 @@ with subgroup operations. On recorded gameplay that cut the search from 11.7 to
 was spilling registers. `coarse.comp` shares one search among four macroblocks and
 covers +/-48 pixels.
 
+- **Latency cap** (`latency=N`, off by default; at 20 ms the user found it too soft; `gpu-shared` only): also raises QP so
+  that CPU entropy coding plus the paced send of each picture fit in N ms. See
+  [latency measurements](../../../docs/research/gpu.md#gpu-sender-latency-cap-2026-12-11).
 - **Rate control** raises QP from 24 to at most 42 as output runs ahead of the
   target. It reacts after the fact, so a scene cut can still send a 300-400 KB
   picture (25-40 ms on the wire). Search penalties scale with QP; with fixed ones,
@@ -190,6 +193,14 @@ covers +/-48 pixels.
 
 `ring-record` saves 60 raw captures as a test clip and `ring-replay` feeds a clip
 to a sender in place of capture.
+
+### Early slice delivery
+
+The desktop advertises [slice support](../../../docs/protocol.md#gpu-h264-slice-delivery)
+by default. Launch with `TVSTREAM_H264_SLICES=0` for whole pictures.
+The worker sets `H264_GPU_SLICES=true` on gpu-shared when requested.
+Use the same variable for standalone ring replay. Older binaries ignore it.
+Run the reassembly checks with the command at the top of `test-slices.cpp`.
 
 ### Live picture quality follow-up
 
@@ -212,7 +223,7 @@ To isolate the sweep, keep the same source and bitrate and select **1080p60 -
 H.264 (TV GPU, experimental)** after launching the client with:
 
 ```sh
-H264_GPU_PARAMS=half=0:refresh=0 tools/dev/desktop.sh run 192.168.1.166
+H264_GPU_PARAMS=half=0:refresh=0 tools/dev/desktop.sh run-paired
 ```
 
 This turns off rolling error recovery for the comparison. The stream may need
@@ -246,6 +257,12 @@ last picture. With rolling refresh off, mean QP went from 24 while held to
 movement and 39.33 dB after the final hold settled. On the two unmodified
 gameplay clips, switching from whole-pixel to half-pixel search at the same
 rate target improved luma PSNR by only 0.01 and 0.11 dB.
+
+## Desktop picture quality
+
+[Adaptive preview deblocking](../../../docs/research/gpu.md#adaptive-desktop-deblocking-2026-12-11)
+runs before desktop scaling and leaves H.264 reference pictures untouched.
+The linked research includes the CPU comparison and the offscreen GPU test.
 
 ## Quality and speed update
 
@@ -294,7 +311,7 @@ the client uses stays unchanged.
 ### Lower QP limit
 
 Rate control never went below QP 24, so calmer scenes left bitrate unused. The
-same build accepts `qp` down to 12; the desktop launcher passes 14. Levels are stored in 8
+same build accepts `qp` down to 12; the paired worker defaults to 14. Levels are stored in 8
 bits, so the shaders limit larger ones to 127 and the next picture corrects the
 error. PC, 40 Mbps target, whole-pixel motion, average Mbps / luma PSNR / VMAF; all
 output decoded exactly:
@@ -393,9 +410,28 @@ Through the shared ring, old and new senders both held 59.5-59.7 fps on these cl
 These results are not from live play. Scripts are in `build/gpu-motion`: `pan.py`, `real.py`,
 `tv.sh`, `replay.sh` and `direct.sh`.
 
+## Other picture sizes
+
+The size is fixed at build time. `TV_WIDTH` and `TV_HEIGHT` (default 1920x1080) go to
+`picture-size.h` for the C code, and `build-gpu.sh` passes the matching defines to the
+shaders. The size must be a multiple of 64 wide and 8 high. Build other sizes into their
+own `GPU_BUILD_DIR` so the live sender stays unchanged. At 1080p the shaders and
+`gpu-shared` are byte-identical to the build before this change. `gpu-bench` and its
+older shaders (`motion`, `encode`, `block4`) remain 1080p only.
+
+The build also sizes the shared ring for gpu-shared, ring-record and ring-replay.
+Build the capture producer with matching TVSTREAM_RING_WIDTH and
+TVSTREAM_RING_HEIGHT. At 30 fps the sender now uses 30.6/28.6 ms busy/easy
+thresholds for motion search. Offline, --fps sets this budget when specified,
+otherwise --rate-fps does. Recheck B5 timing with these thresholds.
+
+Before the threshold change, at 1440p30 the B5 averaged 22.1 ms of GPU time and 11.9 ms of CAVLC per picture, at
+30.0 fps. `tv-1440p.sh` measures this, and `record-1440p.sh` saves raw 1440p captures.
+[Results](../../../docs/research/1440p.md#gpu-h264-at-1440p30)
+
 ## Conclusion
 
 Splitting H.264 between GPU and CPU sustains live 1080p60 on this TV, which
 software x264 did not. Picture quality is still behind x264. Still open: smaller
 scene cuts, longer sessions and a new side-by-side comparison with the JPEG modes.
-[Next steps](../../../docs/handoff.md#current-work-tv-gpu-h264)
+[B5 measurements](../../../docs/research/gpu.md)

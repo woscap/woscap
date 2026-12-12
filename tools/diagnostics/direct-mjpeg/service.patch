@@ -1,0 +1,152 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -57,6 +57,8 @@
+ )
+ if(TV_STREAM_APP)
+     target_compile_definitions(hyperion-webos PRIVATE TV_STREAM_APP)
++    target_sources(hyperion-webos PRIVATE src/direct-mjpeg.c)
++    target_link_libraries(hyperion-webos turbojpeg)
+ endif()
+ set_target_properties(hyperion-webos PROPERTIES
+     BUILD_RPATH_USE_ORIGIN ON
+--- a/src/settings.h
++++ b/src/settings.h
+@@ -14,6 +14,9 @@
+     char* address;
+     int port;
+     int priority;
++#ifdef TV_STREAM_APP
++    int mjpeg_quality;
++#endif
+     bool unix_socket;
+ 
+     int fps;
+--- a/src/settings.c
++++ b/src/settings.c
+@@ -9,6 +9,9 @@
+     settings->address = strdup("");
+     settings->port = 19400;
+     settings->priority = 150;
++#ifdef TV_STREAM_APP
++    settings->mjpeg_quality = 0;
++#endif
+     settings->unix_socket = false;
+ 
+     settings->fps = 30;
+@@ -58,6 +61,12 @@
+         jnumber_get_i32(value, &settings->priority);
+     if ((value = jobject_get(source, j_cstr_to_buffer("unix-socket"))) && jis_boolean(value))
+         jboolean_get(value, &settings->unix_socket);
++
++#ifdef TV_STREAM_APP
++    settings->mjpeg_quality = 0;
++    if ((value = jobject_get(source, j_cstr_to_buffer("mjpegQuality"))) && jis_number(value))
++        jnumber_get_i32(value, &settings->mjpeg_quality);
++#endif
+ 
+     if ((value = jobject_get(source, j_cstr_to_buffer("fps"))) && jis_number(value))
+         jnumber_get_i32(value, &settings->fps);
+--- a/src/service.h
++++ b/src/service.h
+@@ -1,6 +1,9 @@
+ #pragma once
+ 
+ #include "settings.h"
++#ifdef TV_STREAM_APP
++#include "direct-mjpeg.h"
++#endif
+ #include "unicapture.h"
+ #include <glib.h>
+ #include <pthread.h>
+@@ -29,6 +32,9 @@
+     pthread_t connection_thread;
+     bool connection_loop_running;
+ 
++#ifdef TV_STREAM_APP
++    direct_mjpeg *mjpeg;
++#endif
+     GMainLoop* loop;
+ } service_t;
+ 
+--- a/src/service.c
++++ b/src/service.c
+@@ -70,6 +70,13 @@
+ 
+ int service_feed_nv12_frame(void* data __attribute__((unused)), int width, int height, uint8_t* y, uint8_t* uv, int stride_y, int stride_uv)
+ {
++#ifdef TV_STREAM_APP
++    service_t* service = data;
++    if (service->mjpeg) {
++        direct_mjpeg_submit(service->mjpeg, width, height, y, uv, stride_y, stride_uv);
++        return 0;
++    }
++#endif
+     int ret;
+     if ((ret = hyperion_set_nv12_image(y, uv, width, height, stride_y, stride_uv)) != 0) {
+         WARN("Frame sending failed: %d", ret);
+@@ -191,7 +198,7 @@
+         (((settings->width == 3840 && settings->height == 2160) ||
+          (settings->width == 2560 && settings->height == 1440)) && settings->fps == 30);
+     if (settings->unix_socket || !settings->address ||
+-        strcmp(settings->address, "127.0.0.1") != 0 ||
++        (!settings->mjpeg_quality && strcmp(settings->address, "127.0.0.1") != 0) ||
+         settings->port < 1024 || settings->port > 65535 ||
+         !supported_size ||
+         !settings->send_nv12 || !settings->no_gui) {
+@@ -207,16 +214,37 @@
+         service_destroy_backends(service);
+         return -1;
+     }
+-    hyperion_use_raw_nv12(settings->width, settings->height);
++    if (settings->mjpeg_quality) {
++        service->mjpeg = direct_mjpeg_start(settings->address, settings->port,
++            settings->width, settings->height, settings->mjpeg_quality);
++        if (!service->mjpeg) {
++            ERR("Could not initialize direct MJPEG");
++            service_destroy_backends(service);
++            return -1;
++        }
++    } else {
++        hyperion_use_raw_nv12(settings->width, settings->height);
++    }
+ #endif
+     service->running = true;
+     int res = unicapture_start(&service->unicapture);
+ 
+     if (res != 0) {
++#ifdef TV_STREAM_APP
++        direct_mjpeg_stop(service->mjpeg);
++        service->mjpeg = NULL;
++        service_destroy_backends(service);
++#endif
+         service->running = false;
+         return res;
+     }
+ 
++#ifdef TV_STREAM_APP
++    if (service->mjpeg) {
++        service->connected = true;
++        return 0;
++    }
++#endif
+     service->connection_loop_running = true;
+     if (pthread_create(&service->connection_thread, NULL, connection_loop, service) != 0) {
+         unicapture_stop(&service->unicapture);
+@@ -235,7 +263,16 @@
+ 
+     service->connection_loop_running = false;
+     unicapture_stop(&service->unicapture);
+-    pthread_join(service->connection_thread, NULL);
++#ifdef TV_STREAM_APP
++    if (service->mjpeg) {
++        direct_mjpeg_stop(service->mjpeg);
++        service->mjpeg = NULL;
++        service->connected = false;
++    } else
++#endif
++    {
++        pthread_join(service->connection_thread, NULL);
++    }
+     service->running = false;
+ 
+     service_destroy_backends(service);

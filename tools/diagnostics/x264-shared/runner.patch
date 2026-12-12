@@ -1,0 +1,88 @@
+--- a/test-direct.sh
++++ b/test-x264-shared.sh
+@@ -84,7 +84,7 @@
+   if [[ -n "$remote_stage" ]]; then
+     ssh "${ssh_args[@]}" "$target" "rm -rf -- '$remote_stage'" >/dev/null 2>&1 || :
+   fi
+-  rm -f -- "$run_dir/config.json" "$run_dir/ffmpeg-hw" "$run_dir/v4l2-live" "$run_dir/native-capture" "$run_dir/av-mux" "$run_dir/mjpeg-live"
++  rm -f -- "$run_dir/config.json" "$run_dir/ffmpeg-hw" "$run_dir/v4l2-live" "$run_dir/native-capture" "$run_dir/av-mux" "$run_dir/mjpeg-live" "$run_dir/x264-shared"
+   rmdir -- "$run_dir"
+ }
+ trap cleanup EXIT
+@@ -174,10 +174,21 @@
+ else:
+     config.pop("mjpegWorkers", None)
+     config.pop("mjpegQuality", None)
+-if hardware_capture and encoder not in ("hardware", "mjpeg"):
+-    sys.exit("Native and local capture require the hardware encoder.")
+-if encoder not in ("software", "hardware", "mjpeg"):
+-    sys.exit("ENCODER must be software, hardware, or mjpeg.")
++if encoder != "software" or os.getenv("CAPTURE") != "local":
++    sys.exit("This runner requires local capture with software x264.")
++if (config["width"], config["height"]) != (1920, 1080) or config["fps"] not in (30, 60):
++    sys.exit("This runner requires 1080p30 or 1080p60.")
++bitrate = os.environ.get("X264_MBPS", "8")
++threads = os.environ.get("X264_THREADS", "2")
++preset = os.environ.get("X264_PRESET", "ultrafast")
++tune = os.environ.get("X264_TUNE", "zerolatency")
++if not re.fullmatch(r"[1-9][0-9]?", bitrate) or not re.fullmatch(r"[1-4]", threads):
++    sys.exit("Set X264_MBPS to 1–99 and X264_THREADS to 1–4.")
++if preset not in ("ultrafast", "superfast", "veryfast") or tune not in ("zerolatency", "default"):
++    sys.exit("Unsupported x264 preset or tune.")
++if config["pixelFormat"] != "nv12" or config["hdmiAudio"] or config.get("audioDevice"):
++    sys.exit("This software encoder test requires video-only NV12.")
++config["x264"] = [config["fps"], int(bitrate), int(threads), preset, tune]
+ bitrate = os.getenv("HW_BITRATE")
+ if bitrate is not None:
+     if encoder != "hardware" or not re.fullmatch(r"[0-9]{6,9}", bitrate) or not 100000 <= int(bitrate) <= 100000000:
+@@ -294,7 +305,8 @@
+   fi
+ fi
+ 
+-files=(config.json)
++files=(config.json x264-shared)
++cp -p -- build/x264-shared "$run_dir/x264-shared"
+ if false; then
+   mjpeg_helper=build/mjpeg-live
+   if [[ ${MJPEG_ENCODE_ONLY:-0} == 1 ]]; then mjpeg_helper=build/mjpeg-encode-only; fi
+@@ -353,6 +365,7 @@
+ 
+ fi
+ capture_started=false
++X264_RING=
+ sender=
+ lock=/var/lib/webosbrew/tv-stream/.capture-test.lock
+ if [ -d /var/lib/webosbrew/tv-stream/.capture-recovery.lock ]; then
+@@ -375,6 +388,7 @@
+     wait "$sender" 2>/dev/null || :
+   fi
+   rm -rf -- "$TVSTREAM_STAGE"
++  if [ -n "$X264_RING" ]; then rm -f -- "$X264_RING"; fi
+   rm -f "$lock/owner" "$lock/stage"
+   rmdir "$lock"
+ }
+@@ -505,7 +519,11 @@
+     echo "Could not verify TV Stream was stopped before startup. Last Luna reply: ${state:-<empty>}" >&2
+     exit 1
+   fi
+-  sleep "$DIRECT_PREVIEW_SECONDS" &
++  X264_RING=$(mktemp /tmp/tvstream-x264.XXXXXX)
++  export X264_RING
++  destination=$(node -p 'const c=require("./config.json"); "udp://" + c.receiver + ":" + c.outputPort + "?pkt_size=1316"')
++  x264_args=$(node -p 'require("./config.json").x264.join(" ")')
++  ./x264-shared "$X264_RING" "$destination" $x264_args "$DIRECT_PREVIEW_SECONDS" &
+ else
+   node stream.js &
+ fi
+@@ -515,9 +533,9 @@
+ payload=$(node <<'NODE'
+ const config = require('./config.json');
+ const settings = {
+-  address: config.receiver,
++  address: process.env.X264_RING,
+   port: config.outputPort,
+-  mjpegQuality: config.mjpegQuality,
++  sharedCapture: true,
+   'unix-socket': false,
+   backend: process.env.PICCAP_BACKEND,
+   vsync: process.env.PICCAP_VSYNC === 'on',

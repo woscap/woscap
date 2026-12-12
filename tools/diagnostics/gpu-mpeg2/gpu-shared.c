@@ -1,4 +1,4 @@
-// Live GPU H.264 sender. Takes 1080p NV12 from the shared capture ring and sends
+// Live GPU H.264 sender. Takes NV12 from the shared capture ring and sends
 // framed UDP. The arguments match x264-shared, so the same runner starts it:
 //   RING frames://IPV4:PORT FPS MBPS THREADS PRESET TUNE SECONDS [OPTIONS]
 // PRESET and TUNE are ignored. OPTIONS is a colon-separated list: qp=N sets the
@@ -7,6 +7,9 @@
 // sending back the 4-byte sequence number of the newest picture; half=0 limits motion to whole pixels, which saves about 3 ms of GPU time.
 // stamps=1 times every GPU stage, for the motion, luma and chroma columns of the log;
 // without it they read 0, since timestamps between stages can serialize the GPU.
+// latency=N caps each picture at what CPU entropy coding and the paced send
+// handle in N ms together (default 0, off; rejected as too soft at 20). The bitrate still
+// sets the quality of easier scenes; the cap raises QP in busy ones.
 #define EMBED_SHADERS
 #include "gpu-encoder.h"
 #include "../x264-shared/frame-ring.h"
@@ -21,6 +24,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 
+_Static_assert(RING_WIDTH == TV_WIDTH && RING_HEIGHT == TV_HEIGHT, "capture and encoder sizes must match");
 _Static_assert((int)GPU_INPUT_SLOTS == (int)SLOTS, "capture fills the encoder's slots in order");
 
 static volatile sig_atomic_t interrupted;
@@ -54,7 +58,17 @@ static const char *ranks(struct series *s, char *text, size_t size)
 
 // Encoded pictures wait here in order. None is ever dropped, because later
 // pictures depend on it; a slow link delays picking the next capture instead.
-struct unit { uint8_t *data; size_t size; uint64_t capture_us; int qp, saving; double gpu[END + 1], entropy, encode; };
+struct unit {
+    struct slice_batch batch;
+    sem_t coded;
+    bool end;
+    size_t size;
+    uint64_t capture_us;
+    int qp, saving;
+    double gpu[END + 1], entropy, encode;
+};
+static bool early_slices;
+_Static_assert(SLICES == 6, "slice framing v1 carries six slices");
 static struct unit units[QUEUE];
 static sem_t filled, room;
 static int udp = -1;
@@ -68,15 +82,16 @@ static uint64_t wait_us;  // time without a new capture, since the last report
 static struct { uint64_t capture_us; struct frame_slot *direct; } in_flight[SLOTS];
 static int submitted = -1;  // pictures submitted once capture ends, or -1
 static struct rate_control rate;
+static struct latency_cap cap;
+static uint32_t capped;  // pictures whose QP the latency cap raised, since the last report
 static int next_qp;
 
-static bool send_unit(const uint8_t *data, size_t size)
+static bool send_part(const uint8_t *data, size_t size, uint32_t tag)
 {
     bool ok = true;
-    ++sent_sequence;
     for (size_t offset = 0; offset < size; offset += CHUNK) {
         const size_t length = size - offset < CHUNK ? size - offset : CHUNK;
-        uint32_t header[] = {htonl(sent_sequence), htonl((uint32_t)size), htonl((uint32_t)offset)};
+        uint32_t header[] = {htonl(sent_sequence), htonl(tag | (uint32_t)size), htonl((uint32_t)offset)};
         struct iovec vectors[] = {{header, sizeof(header)}, {(void *)(data + offset), length}};
         const struct msghdr message = {.msg_iov = vectors, .msg_iovlen = 2};
         pacer_wait(&pacer, sizeof(header) + length);
@@ -103,10 +118,29 @@ static void *send_all(void *unused)
     for (int n = 0;; ++n) {
         while (sem_wait(&filled)) {}
         struct unit *u = &units[n % QUEUE];
-        if (!u->size)
+        if (u->end)
             return NULL;
-        const uint64_t begin = ring_now_us();
-        if (!send_unit(u->data, u->size))
+        ++sent_sequence;
+        uint64_t begin = 0;
+        bool ok = true;
+        if (early_slices) {
+            for (int k = 0; k < SLICES; ++k) {
+                while (sem_wait(&u->batch.available)) {}
+                if (!k)
+                    begin = ring_now_us();
+                // One consumer. Each post guarantees at least one unsent bit.
+                unsigned ready = __atomic_load_n(&u->batch.ready, __ATOMIC_ACQUIRE);
+                unsigned i = (unsigned)__builtin_ctz(ready);
+                __atomic_fetch_and(&u->batch.ready, ~(1u << i), __ATOMIC_RELAXED);
+                ok &= send_part(u->batch.data + i * (ACCESS_UNIT / SLICES), u->batch.sizes[i],
+                                0x80000000u | (i << 28));
+            }
+            while (sem_wait(&u->coded)) {}  // stats and rate control finished
+        } else {
+            begin = ring_now_us();
+            ok = send_part(u->batch.data, u->size, 0);
+        }
+        if (!ok)
             ++failures;
         const uint64_t now = ring_now_us();
         ++count;
@@ -132,12 +166,14 @@ static void *send_all(void *unused)
         const double seconds = (now - window) / 1e6;
         char t[9][40];
         fprintf(stderr, "GPU H.264: fps=%.1f skipped=%u mbps=%.1f qp=%.1f saving=%.1f | p50/p95/max ms: gpu=%s (motion=%s luma=%s chroma=%s) cpu=%s "
-                "capture_to_coded=%s send=%s capture_to_sent=%s gap=%s | idle=%.0f%% retries=%u failures=%u\n",
+                "capture_to_coded=%s send=%s capture_to_sent=%s gap=%s | idle=%.0f%% retries=%u failures=%u "
+                "cap=%.0fKB capped=%u\n",
                 count / seconds, __atomic_exchange_n(&skipped, 0, __ATOMIC_RELAXED), (double)bytes * 8 / seconds / 1e6,
                 (double)qp_sum / count, (double)saving_sum / count, ranks(&gpu, t[0], 40), ranks(&motion, t[6], 40),
                 ranks(&luma, t[7], 40), ranks(&chroma, t[8], 40), ranks(&entropy, t[1], 40), ranks(&encode, t[2], 40),
                 ranks(&wire, t[3], 40), ranks(&latency, t[4], 40), ranks(&gap, t[5], 40),
-                (double)__atomic_exchange_n(&wait_us, 0, __ATOMIC_RELAXED) / seconds / 1e4, retries, failures);
+                (double)__atomic_exchange_n(&wait_us, 0, __ATOMIC_RELAXED) / seconds / 1e4, retries, failures,
+                cap.budget_ms > 0 ? latency_bytes(&cap) / 1024 : 0, __atomic_exchange_n(&capped, 0, __ATOMIC_RELAXED));
         window = now;
         bytes = qp_sum = saving_sum = 0;
         count = 0;
@@ -154,17 +190,26 @@ static void *finish_all(void *unused)
         struct slot *s = &enc.slots[n % SLOTS];
         while (sem_wait(&s->ready)) {}
         if (__atomic_load_n(&submitted, __ATOMIC_ACQUIRE) == n) {
-            u->size = 0;
+            u->end = true;
             sem_post(&filled);
             return NULL;
         }
-        sem_post(&s->ready);
         const uint64_t capture_us = in_flight[n % SLOTS].capture_us;
         struct frame_slot *direct = in_flight[n % SLOTS].direct;
-        const struct encoded e = encoder_finish(n);
+        const double done = encoder_wait_gpu(n);
         if (direct)
             ring_store(&direct->state, RING_FREE);
-        memcpy(u->data, e.data, e.size);
+        if (early_slices) {
+            enc.batch = &u->batch;
+            sem_post(&filled);
+        }
+        const struct encoded e = encoder_finish(n, done);
+        if (!early_slices) {
+            // Trade buffers with the queue instead of copying the picture.
+            uint8_t *spare = u->batch.data;
+            u->batch.data = enc.access_unit;
+            enc.access_unit = spare;
+        }
         u->size = e.size;
         u->capture_us = capture_us;
         u->qp = e.qp;
@@ -173,8 +218,18 @@ static void *finish_all(void *unused)
         u->entropy = e.coded_ms - e.gpu_done_ms;
         u->encode = e.coded_ms - (double)capture_us / 1000;
         rate_update(&rate, e.size);
-        __atomic_store_n(&next_qp, rate_qp(&rate), __ATOMIC_RELEASE);
-        sem_post(&filled);
+        latency_update(&cap, e.size, e.qp, u->entropy);
+        const int rate_limit = rate_qp(&rate), latency_limit = latency_qp(&cap);
+        if (latency_limit > rate_limit)
+            __atomic_fetch_add(&capped, 1, __ATOMIC_RELAXED);
+        int qp_next = latency_limit > rate_limit ? latency_limit : rate_limit;
+        // Lower QP one step per picture at most when the cap is on, so that
+        // a short easy stretch cannot send a busy picture at the floor.
+        const int previous = __atomic_load_n(&next_qp, __ATOMIC_ACQUIRE);
+        if (cap.budget_ms > 0 && qp_next < previous - 1)
+            qp_next = previous - 1;
+        __atomic_store_n(&next_qp, qp_next, __ATOMIC_RELEASE);
+        sem_post(early_slices ? &u->coded : &filled);
     }
 }
 
@@ -256,7 +311,7 @@ int main(int argc, char **argv)
         return 2;
     const int fps = atoi(argv[3]), threads = atoi(argv[5]), seconds = atoi(argv[8]);
     const double mbps = atof(argv[4]);
-    int qp = 24, refresh = 2, half = 1, stamps = 0;
+    int qp = 24, refresh = 2, half = 1, stamps = 0, latency = 0;
     bool direct = false;
     char options[256] = "";
     if (argc == 10)
@@ -267,12 +322,14 @@ int main(int argc, char **argv)
             continue;
         }
         if (sscanf(o, "qp=%d", &qp) != 1 && sscanf(o, "refresh=%d", &refresh) != 1 &&
-            sscanf(o, "half=%d", &half) != 1 && sscanf(o, "stamps=%d", &stamps) != 1) {
+            sscanf(o, "half=%d", &half) != 1 && sscanf(o, "stamps=%d", &stamps) != 1 &&
+            sscanf(o, "latency=%d", &latency) != 1) {
             fprintf(stderr, "Unknown GPU encoder option: %s\n", o);
             return 2;
         }
     }
-    if ((fps != 30 && fps != 60) || mbps < 1 || threads < 1 || threads > SLICES || seconds < 1 || qp < MIN_QP || qp > MAX_QP)
+    if ((fps != 30 && fps != 60) || mbps < 1 || threads < 1 || threads > SLICES || seconds < 1 || qp < MIN_QP || qp > MAX_QP ||
+        latency < 0 || latency > 100)
         return 2;
     if (!open_socket(argv[2]))
         return 1;
@@ -284,12 +341,14 @@ int main(int argc, char **argv)
     ring_store(&ring->magic, RING_MAGIC);
     const double opening = now_ms();
     set_half(half != 0);
+    const char *slices = getenv("H264_GPU_SLICES");
+    early_slices = slices && !strcmp(slices, "true");
     const bool staging = getenv("H264_GPU_COPY") != NULL;
     if (direct && staging) {
         fprintf(stderr, "Direct GPU input requires DMA-BUF, without H264_GPU_COPY.\n");
         return 2;
     }
-    encoder_open(NULL, threads, staging, false);
+    encoder_open(NULL, threads, staging, false, fps);
     enc.stage_times = stamps != 0;  // timestamps can serialize work: off unless stamps=1
     if (direct) {
         int planes[GPU_INPUT_FDS];
@@ -304,13 +363,18 @@ int main(int argc, char **argv)
     }
     rate = rate_open(mbps, fps, qp);
     next_qp = rate_qp(&rate);
-    for (int i = 0; i < QUEUE; ++i)
-        units[i].data = malloc(ACCESS_UNIT);
+    // Each datagram carries a 12-byte header and the pacer's packet overhead.
+    cap = latency_open(latency, pacer.ns_per_byte / 1e6 * (CHUNK + 12 + PACER_PACKET_OVERHEAD) / CHUNK);
+    for (int i = 0; i < QUEUE; ++i) {
+        units[i].batch.data = malloc(ACCESS_UNIT);
+        sem_init(&units[i].batch.available, 0, 0);
+        sem_init(&units[i].coded, 0, 0);
+    }
     sem_init(&filled, 0, 0);
     sem_init(&room, 0, QUEUE);
 
-    fprintf(stderr, "GPU H.264 ready on %s in %.0f ms: fps=%d mbps=%g threads=%d qp=%d refresh=%d half=%d\n",
-            properties.deviceName, now_ms() - opening, fps, mbps, threads, qp, refresh, half);
+    fprintf(stderr, "GPU H.264 ready on %s in %.0f ms: fps=%d mbps=%g threads=%d qp=%d refresh=%d half=%d latency=%d slices=%d\n",
+            properties.deviceName, now_ms() - opening, fps, mbps, threads, qp, refresh, half, latency, early_slices);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
 
@@ -351,7 +415,8 @@ int main(int argc, char **argv)
             static uint8_t header[16384];
             for (int i = 0; i < 2; ++i) {
                 const size_t size = write_headers(header);
-                send_unit(header, size + write_grey_idr(header + size, i));
+                ++sent_sequence;
+                send_part(header, size + write_grey_idr(header + size, i), 0);
             }
             pthread_create(&finisher, NULL, finish_all, NULL);
             pthread_create(&sender, NULL, send_all, NULL);

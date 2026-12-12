@@ -8,8 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cavlc-tables.h"
+#include "picture-size.h"
 
-enum { MB_W = 120, MB_H = 68, GREY = 0x7fff7fff, INTRA = 0x7fff7ff8 };
+enum { GREY = 0x7fff7fff, INTRA = 0x7fff7ff8 };
 
 struct bits { uint8_t *out; uint64_t cache; int count; };
 
@@ -112,9 +113,7 @@ static inline int put_levels(struct bits *b, const int8_t *levels, const int16_t
         if (magnitude > 3 << (suffix - 1) && suffix < 6)
             ++suffix;
     }
-    int left = 0;
-    for (int i = 0; i < total; ++i)
-        left += run[i];
+    int left = count - total - zeros;  // trailing zeros have no run code
     if (total < count) {
         if (context == 4)
             put(b, chroma_dc_total_zeros_len[total - 1][left], chroma_dc_total_zeros_bits[total - 1][left]);
@@ -142,7 +141,7 @@ static size_t write_headers(uint8_t *out)
     struct bits b = {.out = raw};
     put(&b, 8, 66);    // Baseline
     put(&b, 8, 0xc0);  // and Constrained Baseline
-    put(&b, 8, 42);    // level 4.2
+    put(&b, 8, MB_W * MB_H <= 8704 ? 42 : 51);  // level 4.2, or 5.1 above 1080p
     put_ue(&b, 0);
     put_ue(&b, 4);     // 8-bit frame_num
     put_ue(&b, 2);     // output order is decoding order
@@ -152,8 +151,10 @@ static size_t write_headers(uint8_t *out)
     put_ue(&b, MB_H - 1);
     put(&b, 1, 1);     // progressive
     put(&b, 1, 1);
-    put(&b, 1, 1);     // crop 1088 to 1080 lines
-    put_ue(&b, 0); put_ue(&b, 0); put_ue(&b, 0); put_ue(&b, 4);
+    put(&b, 1, PH != H);  // crop the padding, such as 1088 to 1080 lines
+    if (PH != H) {
+        put_ue(&b, 0); put_ue(&b, 0); put_ue(&b, 0); put_ue(&b, (PH - H) / 2);
+    }
     put(&b, 1, 1);     // VUI: only tell decoders that pictures are never reordered
     put(&b, 8, 0);     // aspect, overscan, signal, chroma, timing, two HRDs, pic_struct
     put(&b, 1, 1);
@@ -350,24 +351,35 @@ static size_t write_slice(const struct picture *p, int row, int end, struct slic
                 *count = (uint8_t)put_block(&b, p->levels + ((size_t)(row * 4 + by) * MB_W * 4 + (size_t)column) * 16 + intra,
                                             16 - intra, context);
             }
+            if (!(cbp & 32)) {
+                // No chroma AC. Clear both rows for subsequent contexts.
+                for (int k = 0; k < 2; ++k)
+                    for (int i = 1; i <= 2; ++i)
+                        memset(&s->chroma[k][i][x * 2], 0, 2);
+                if (!(cbp >> 4))
+                    continue;
+            }
             const int8_t *block[2][4];
             for (int k = 0; k < 2; ++k)
                 for (int i = 0; i < 4; ++i)
                     block[k][i] = chroma >> (k * 4 + i) & 0x101 ? p->levels + ((size_t)MB_W * MB_H * 16 +
                         ((size_t)(row * 2 + (i >> 1)) * MB_W * 2 + (size_t)(x * 2 + (i & 1))) * 2 + (size_t)k) * 16 : none;
-            for (int k = 0; k < 2 && cbp >> 4; ++k) {
+            for (int k = 0; k < 2; ++k) {
                 const int8_t dc[4] = {block[k][0][0], block[k][1][0], block[k][2][0], block[k][3][0]};
                 put_block(&b, dc, 4, 4);
             }
+            if (!(cbp & 32))
+                continue;
             for (int k = 0; k < 2; ++k)
                 for (int i = 0; i < 4; ++i) {
                     const int column = x * 2 + (i & 1), by = i >> 1;
                     uint8_t *count = &s->chroma[k][by + 1][column];
                     *count = 0;
-                    if (!(cbp & 32))
-                        continue;
                     const int context = nonzero_context(column ? count[-1] : -1, top && !by ? -1 : s->chroma[k][by][column]);
-                    *count = (uint8_t)put_block(&b, (chroma >> (k * 4 + i) & 1 ? block[k][i] : none) + 1, 15, context);
+                    if (chroma >> (k * 4 + i) & 1)
+                        *count = (uint8_t)put_block(&b, block[k][i] + 1, 15, context);
+                    else
+                        put(&b, coeff_token_len[context][0], coeff_token_bits[context][0]);
                 }
         }
         memcpy(s->luma[0], s->luma[4], sizeof(s->luma[0]));

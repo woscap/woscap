@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV Stream</title>
+<style>
+  :root { color-scheme: dark; background: #10171e; color: #f0f5f7; font: 28px system-ui, sans-serif; }
+  body { margin: 7vh 8vw; }
+  main { max-width: 1000px; }
+  header { display: flex; align-items: center; gap: 24px; }
+  h1 { font-size: 1.8rem; margin: 0; }
+  h2 { font-size: 1rem; margin-top: 1.4em; }
+  p { line-height: 1.4; }
+  button { font: inherit; min-height: 75px; padding: 0 26px; margin: 0 12px 12px 0;
+    background: #23323e; color: #f0f5f7; border: 0; border-radius: 8px; }
+  button.primary { background: #a3e7e2; color: #10171e; }
+  button:focus { outline: 4px solid white; outline-offset: 4px; }
+  button:disabled { opacity: .6; }
+  #words { font-size: 2rem; color: #a3e7e2; font-weight: 700; letter-spacing: .03em; }
+  #networks { display: grid; grid-template-columns: max-content 1fr; gap: 8px 28px; }
+  #networks dd { margin: 0; color: #d6e7eb; font-variant-numeric: tabular-nums; }
+  #networks dd span { display: block; }
+  .computer { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; }
+</style>
+<main>
+  <header><img src="icon.png" width="80" height="80" alt=""><h1>TV Stream</h1></header>
+  <p>Pair a computer to stream this TV’s HDMI input over your local network.</p>
+  <button id="pair" class="primary" disabled>Pair a computer</button>
+  <button id="retry" class="primary" hidden>Retry setup</button>
+  <section aria-live="polite">
+    <p id="words" hidden></p>
+    <p id="status" role="status"></p>
+  </section>
+  <section id="network-section" hidden>
+    <h2>TV addresses</h2>
+    <dl id="networks"></dl>
+  </section>
+  <section id="computer-section" hidden>
+    <h2>Paired computers</h2>
+    <div id="computers"></div>
+  </section>
+</main>
+<script>
+  const pair = document.getElementById('pair');
+  const retry = document.getElementById('retry');
+  const words = document.getElementById('words');
+  const status = document.getElementById('status');
+  const computers = document.getElementById('computers');
+  const section = document.getElementById('computer-section');
+  const networkSection = document.getElementById('network-section');
+  const networks = document.getElementById('networks');
+  const helper = '/media/developer/apps/usr/palm/applications/org.webosbrew.tvstream4k/manage.sh';
+  const requests = new Set();
+  let expiry;
+  let refresh;
+
+  function request(action, key, done) {
+    if (typeof PalmServiceBridge !== 'function') {
+      done(new Error('Run TV Stream on a rooted webOS TV with Homebrew Channel installed.'));
+      return;
+    }
+    if (key && !/^[0-9a-f]{64}$/.test(key)) {
+      done(new Error('Invalid computer identity.'));
+      return;
+    }
+    const bridge = new PalmServiceBridge();
+    requests.add(bridge);
+    bridge.onservicecallback = function (message) {
+      requests.delete(bridge);
+      let result;
+      try {
+        const response = JSON.parse(message);
+        if (!response.returnValue || response.error) {
+          throw new Error(response.errorText || response.error || 'The TV could not start TV Stream.');
+        }
+        result = JSON.parse(response.stdoutString);
+      } catch (error) {
+        done(error);
+        return;
+      }
+      done(null, result);
+    };
+    bridge.call('luna://org.webosbrew.hbchannel.service/exec',
+                JSON.stringify({command: helper + ' ' + action + (key ? ' ' + key : '')}));
+  }
+
+  function setup() {
+    retry.hidden = true;
+    status.textContent = 'Setting up HDMI capture…';
+    request('setup', '', function (error, result) {
+      if (error || result.setupError) {
+        status.textContent = error ? error.message : result.setupError;
+        retry.hidden = false;
+        retry.focus();
+        return;
+      }
+      status.textContent = '';
+      pair.disabled = false;
+      pair.focus();
+      showComputers(false);
+    });
+  }
+
+  function showComputers(interactive) {
+    request('computers', '', function (error, peers) {
+      if (error) {
+        if (interactive) status.textContent = error.message;
+        return;
+      }
+      const active = document.activeElement;
+      if (!interactive && computers.contains(active)) return;
+      computers.replaceChildren();
+      Object.keys(peers).forEach(function (key) {
+        const peer = peers[key];
+        const row = document.createElement('div');
+        row.className = 'computer';
+        const label = document.createElement('span');
+        label.textContent = peer.name || 'Paired computer';
+        const forget = document.createElement('button');
+        forget.textContent = 'Forget';
+        forget.setAttribute('aria-label', 'Forget ' + label.textContent);
+        forget.onclick = function () {
+          request('forget', key, function (error) {
+            status.textContent = error ? error.message : 'Computer forgotten.';
+            showComputers(true);
+            pair.focus();
+          });
+        };
+        row.append(label, forget);
+        computers.append(row);
+      });
+      section.hidden = Object.keys(peers).length === 0;
+    });
+  }
+
+  function showInterfaces() {
+    request('interfaces', '', function (error, interfaces) {
+      if (words.hidden) return;
+      networks.replaceChildren();
+      networkSection.hidden = false;
+      if (error || !interfaces.length) {
+        const message = document.createElement('dt');
+        message.textContent = error ? 'Could not read the TV’s network interfaces.' : 'No network interfaces found.';
+        networks.append(message, document.createElement('dd'));
+        return;
+      }
+      interfaces.forEach(function (network) {
+        const label = document.createElement('dt');
+        label.textContent = network.label ? network.label + ' (' + network.name + ')' : network.name;
+        const values = document.createElement('dd');
+        const addresses = network.addresses.length ? network.addresses : ['No IPv4 address'];
+        addresses.forEach(function (address) {
+          const value = document.createElement('span');
+          value.textContent = address;
+          values.append(value);
+        });
+        networks.append(label, values);
+      });
+    });
+  }
+
+  function begin() {
+    clearTimeout(expiry);
+    clearInterval(refresh);
+    words.hidden = true;
+    networkSection.hidden = true;
+    pair.disabled = true;
+    status.textContent = 'Starting TV Stream…';
+    request('pair', '', function (error, result) {
+      pair.disabled = false;
+      pair.focus();
+      if (error) {
+        status.textContent = error.message;
+        return;
+      }
+      words.textContent = result.words;
+      words.hidden = false;
+      status.textContent = 'Enter these words on your computer.';
+      showInterfaces();
+      refresh = setInterval(function () { showComputers(false); }, 4000);
+      expiry = setTimeout(function () {
+        words.hidden = true;
+        networkSection.hidden = true;
+        clearInterval(refresh);
+        status.textContent = 'Pairing window closed.';
+        showComputers(false);
+      }, 120000);
+    });
+  }
+
+  pair.onclick = begin;
+  document.addEventListener('keydown', function (event) {
+    const steps = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1};
+    if (!steps[event.key]) return;
+    const buttons = Array.from(document.querySelectorAll('button:not(:disabled)'))
+      .filter(button => button.getClientRects().length > 0);
+    if (!buttons.length) return;
+    event.preventDefault();
+    const current = buttons.indexOf(document.activeElement);
+    const next = current < 0 ? 0 : (current + steps[event.key] + buttons.length) % buttons.length;
+    buttons[next].focus();
+  });
+  retry.onclick = setup;
+  setup();
+</script>
+</html>

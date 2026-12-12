@@ -1,12 +1,13 @@
 // Offline H.264 encoder: motion search, prediction, transform and reconstruction
 // on the GPU (h264.glsl), entropy coding on the CPU (cavlc.h).
 // gpu-h264 INPUT.nv12 SHADER_DIR [--frames N] [--qp QP] [--mbps N] [--refresh]
-//          [--threads N] [--copy] [--fps N] [--out FILE.h264] [--recon FILE.yuv]
+//          [--threads N] [--copy] [--fps N] [--rate-fps N] [--out FILE.h264] [--recon FILE.yuv]
 //          [--lose N] [--search NAME=VALUE,...]
 // --mbps raises QP above --qp to hold a bitrate. --refresh codes one macroblock
 // row per picture without motion. --copy uploads through a staging buffer
 // instead of a dma-buf. --fps delivers frames on a clock; the default is as fast
-// as possible. --recon saves the GPU's 1920x1080 I420 reference pictures (slow);
+// as possible. --rate-fps is the picture rate --mbps assumes (default 60). --recon
+// saves the GPU's I420 reference pictures at the built size (slow);
 // a decoder must reproduce them exactly, after the grey first picture. --lose
 // leaves picture N out of --out, to test recovery. --search overrides
 // settings in gpu-encoder.h.
@@ -26,7 +27,8 @@ static void *finish_all(void *unused)
 {
     (void)unused;
     for (int n = 0; n < frames; ++n) {
-        const struct encoded e = encoder_finish(n);
+        while (sem_wait(&enc.slots[n % SLOTS].ready)) {}
+        const struct encoded e = encoder_finish(n, encoder_wait_gpu(n));
         finished[n] = e.gpu_done_ms;
         coded[n] = e.coded_ms;
         for (int i = 0; i <= END; ++i)
@@ -69,7 +71,7 @@ static void report(const char *name, const double *to, const double *from)
 int main(int argc, char **argv)
 {
     bool copy = false, refresh = false;
-    int qp = 24, threads = 3, fps = 0;
+    int qp = 24, threads = 3, fps = 0, rate_fps = 60;
     double mbps = 0;
     if (argc < 3)
         return 2;
@@ -82,6 +84,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--mbps")) mbps = atof(v);
         else if (!strcmp(argv[i], "--threads")) threads = atoi(v);
         else if (!strcmp(argv[i], "--fps")) fps = atoi(v);
+        else if (!strcmp(argv[i], "--rate-fps")) rate_fps = atoi(v);
         else if (!strcmp(argv[i], "--lose")) lose = atoi(v);
         else if (!strcmp(argv[i], "--search")) {
             char list[512];
@@ -104,7 +107,7 @@ int main(int argc, char **argv)
         else return 2;
         ++i;
     }
-    if (frames < 5 || frames > 5000 || qp < MIN_QP || qp > MAX_QP || threads < 1 || threads > SLICES || fps < 0 || mbps < 0)
+    if (frames < 5 || frames > 5000 || qp < MIN_QP || qp > MAX_QP || threads < 1 || threads > SLICES || fps < 0 || rate_fps < 1 || mbps < 0)
         return 2;
     const int fd = open(argv[1], O_RDONLY);
     struct stat info;
@@ -114,9 +117,9 @@ int main(int argc, char **argv)
     const uint8_t *input = mmap(NULL, (size_t)count * FRAME, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0);
     if (input == MAP_FAILED)
         return 1;
-    encoder_open(argv[2], threads, copy, recon != NULL);
+    encoder_open(argv[2], threads, copy, recon != NULL, fps ? fps : rate_fps);
     enc.stage_times = getenv("GPU_STAGE_TIMES") == NULL || atoi(getenv("GPU_STAGE_TIMES")) != 0;
-    rate = rate_open(mbps, 60, qp);
+    rate = rate_open(mbps, rate_fps, qp);
     next_qp = rate_qp(&rate);
 
     double **const series[] = {&arrival, &submitted, &finished, &coded, &begun};

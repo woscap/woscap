@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# Update TV Stream on an installed, paired development TV. Run through tv.sh.
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  tv.sh deploy TV_IP [--build] [--gpu FILE] [--dry-run]
+  tv.sh install TV_IP [IPK] [--build --gpu FILE] [--no-restart] [--dry-run]
+  tv.sh restart TV_IP [--dry-run]
+  tv.sh rollback TV_IP BACKUP_ID [--dry-run]
+
+deploy    Upload the paired runtime binaries and restart the controller.
+          --build first rebuilds the paired tools, capture, both 1440p
+          encoders and the desktop client. --gpu adds a GPU sender built for
+          the same capture revision; without it the TV keeps its GPU sender.
+install   Install a full IPK (default: the one for appinfo.json's version),
+          wait for the installer's result, then restart the controller.
+          --build rebuilds everything and packages it with the --gpu sender.
+          --no-restart leaves the controller alone, as Homebrew Channel does,
+          to test how the app replaces it.
+restart   Restart the controller so it runs the installed binaries.
+rollback  Restore the backup ID printed by deploy.
+
+Every mode stops an active stream first, keeps a log in build/paired/tv-logs/
+and ends with tools/dev/tv.sh check.
+USAGE
+}
+
+if [[ $# -lt 2 || ${2:-} == --help ]]; then
+    usage
+    [[ ${2:-} == --help ]]
+    exit
+fi
+mode=$1
+tv=$2
+shift 2
+[[ "$mode" =~ ^(deploy|install|restart|rollback)$ ]] || { usage >&2; exit 2; }
+backup=
+gpu=
+ipk=
+build=false
+dry_run=false
+restart=true
+if [[ ! "$tv" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+    echo "Provide the TV's IPv4 address." >&2
+    exit 2
+fi
+if [[ "$mode" == rollback ]]; then
+    backup=${1:-}
+    if [[ ! "$backup" =~ ^backup\.[[:alnum:]]{6}$ ]]; then
+        echo "Provide the backup ID printed by deploy." >&2
+        exit 2
+    fi
+    shift
+fi
+if [[ "$mode" == install && $# -gt 0 && "$1" != --* ]]; then
+    ipk=$1
+    shift
+fi
+while (( $# )); do
+    case "$1" in
+        --build)
+            [[ "$mode" == deploy || "$mode" == install ]] || { usage >&2; exit 2; }
+            build=true
+            ;;
+        --dry-run) dry_run=true ;;
+        --no-restart) [[ "$mode" == install ]] || { usage >&2; exit 2; }; restart=false ;;
+        --gpu)
+            [[ ( "$mode" == deploy || "$mode" == install ) && $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
+            gpu=$2
+            shift
+            ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+build_all() {
+    "$here/tv.sh" build
+    "$root/tools/diagnostics/x264-shared/build-arm64.sh" --1440p
+    "$root/tools/diagnostics/jpeg-shared/build.sh" --1440p
+    "$here/desktop.sh" build
+}
+
+if [[ "$mode" == deploy ]]; then
+    sources=(
+        "$root/build/paired/tv-stream-control-arm64"
+        "$root/build/paired/tv-stream-worker-arm64"
+        "$root/build/paired/tv-stream-capture-arm32"
+        "$root/build/paired/capture-1440p-arm32.so"
+        "$root/build/1440p-stream/x264-shared"
+        "$root/build/1440p-stream/jpeg-1440p"
+    )
+    targets=(bin/tv-stream-control bin/tv-stream-worker service/tv-stream-capture
+             service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p)
+    if [[ -n "$gpu" ]]; then
+        sources+=("$gpu")
+        targets+=(bin/gpu-shared)
+    fi
+    if "$dry_run"; then
+        printf 'TV %s\n' "$tv"
+        "$build" && printf 'Build the paired tools, capture, 1440p encoders and desktop first.\n'
+        for i in "${!targets[@]}"; do
+            printf '  %s -> %s\n' "${sources[i]}" "${targets[i]}"
+        done
+        exit 0
+    fi
+    if "$build"; then build_all; fi
+    for source in "${sources[@]}"; do
+        [[ -s "$source" ]] || { echo "Missing build artifact $source. Use deploy --build." >&2; exit 1; }
+    done
+elif [[ "$mode" == install ]]; then
+    if "$build"; then
+        [[ -n "$gpu" ]] || { echo "install --build needs --gpu FILE: the GPU sender to package." >&2; exit 2; }
+        [[ -s "$gpu" ]] || { echo "Missing GPU sender $gpu." >&2; exit 1; }
+    elif [[ -n "$gpu" ]]; then
+        echo "--gpu goes with install --build. Otherwise package the IPK with H264_GPU_BINARY." >&2
+        exit 2
+    fi
+    version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$root/apps/tv/webos-app/appinfo.json")
+    [[ -n "$ipk" ]] || ipk="$root/build/paired/org.webosbrew.tvstream4k_${version}_all.ipk"
+    if "$dry_run"; then
+        printf 'TV %s\n' "$tv"
+        "$build" && printf 'Build everything and package with GPU sender %s.\n' "$gpu"
+        printf 'Install %s, then restart the controller.\n' "$ipk"
+        exit 0
+    fi
+    if "$build"; then
+        build_all
+        H264_GPU_BINARY=$gpu "$here/tv-package.sh" >/dev/null
+    fi
+    [[ -s "$ipk" ]] || { echo "Missing package $ipk. Build it with tools/dev/tv.sh package." >&2; exit 1; }
+    for input in "$root"/build/paired/{tv-stream-control-arm64,tv-stream-worker-arm64,tv-stream-capture-arm32,capture-1440p-arm32.so} \
+        "$root"/build/1440p-stream/{x264-shared,jpeg-1440p}; do
+        if [[ -e "$input" && "$input" -nt "$ipk" ]]; then
+            echo "$input is newer than $ipk. Package again, or use install --build." >&2
+            exit 1
+        fi
+    done
+    package_version=$(ar p "$ipk" control.tar.gz | tar -xzO control | sed -n 's/^Version: //p')
+    [[ -n "$package_version" ]] || { echo "Cannot read the version in $ipk." >&2; exit 1; }
+    printf 'Package %s, version %s\n' "$ipk" "$package_version"
+elif "$dry_run"; then
+    if [[ "$mode" == restart ]]; then
+        printf 'Restart the TV Stream controller on %s.\n' "$tv"
+    else
+        printf 'Restore %s on %s and save a backup of the current binaries.\n' "$backup" "$tv"
+    fi
+    exit 0
+fi
+
+# Development updates stop an active stream without asking (docs/development.md).
+status=$("$here/tv.sh" "$tv" status)
+if [[ "$status" == '{"streaming":true}' ]]; then
+    echo "Stopping the active stream for this update."
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" \
+        'for pid in $(pidof tv-stream-worker); do kill -TERM "$pid"; done' || :
+    for attempt in $(seq 1 20); do
+        sleep 0.5
+        status=$("$here/tv.sh" "$tv" status)
+        [[ "$status" != '{"streaming":true}' ]] && break
+    done
+fi
+if [[ "$status" != '{"streaming":false}' ]]; then
+    echo "The paired TV must be idle. Status: $status" >&2
+    exit 1
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp "$here/tv-deploy-remote.sh" "$work/update.sh"
+if [[ "$mode" == deploy ]]; then
+    printf '%s\n' "${targets[@]}" > "$work/paths"
+    for i in "${!targets[@]}"; do
+        permissions=755
+        [[ "${targets[i]}" != *.so ]] || permissions=644
+        install -D -m "$permissions" "${sources[i]}" "$work/files/${targets[i]}"
+    done
+elif [[ "$mode" == install ]]; then
+    cp "$ipk" "$work/package.ipk"
+    printf '%s\n' "$package_version" > "$work/version"
+    "$restart" || : > "$work/no-restart"
+fi
+logs="$root/build/paired/tv-logs"
+mkdir -p "$logs"
+log="$logs/$(date +%Y%m%d-%H%M%S)-$mode.log"
+
+set +e
+tar -C "$work" -cf - . | ssh -o BatchMode=yes -o ConnectTimeout=5 \
+    -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "root@$tv" "
+        set -eu
+        umask 077
+        base=/media/developer/apps/.tv-stream-deploy
+        mkdir -p \"\$base\"
+        stage=\$(mktemp -d \"\$base/upload.XXXXXX\")
+        trap 'rm -rf \"\$stage\"' EXIT
+        tar -xf - -C \"\$stage\"
+        sh \"\$stage/update.sh\" '$mode' \"\$stage\" '$backup' '$tv'
+    " 2>&1 | tee "$log"
+result=${PIPESTATUS[1]}
+set -e
+printf 'Log: %s\n' "$log"
+(( result == 0 )) || exit "$result"
+"$here/tv-check.sh" "$tv" || :

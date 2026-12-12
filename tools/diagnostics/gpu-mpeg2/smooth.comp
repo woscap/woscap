@@ -33,8 +33,8 @@ const int NONE = 0x7fff7fff, INTRA = 0x7fff7ff8;
 // SLICES must match gpu-encoder.h. Slice i starts at macroblock row i * 68 / SLICES, as
 // in encoder_finish; prediction never crosses into the slice above.
 const int SLICES = 6;
-bool slice_top(int y) { return y == 0 || ((y + 1) * SLICES - 1) / 68 != (y * SLICES - 1) / 68; }
-const vec2 REF = 1.0 / vec2(1920, 1088);
+bool slice_top(int y) { return y == 0 || ((y + 1) * SLICES - 1) / MB_H != (y * SLICES - 1) / MB_H; }
+const vec2 REF = 1.0 / vec2(WIDTH, PADDED);
 // Vectors are floats in half pixels; see search.comp.
 vec2 at, base;
 V top, bottom;
@@ -78,7 +78,7 @@ int intra_pass(ivec2 mb) { return (mb.x + 2 * mb.y) & (PASSES - 1); }
 // Cost and mode of the best intra prediction, estimated from source pixels.
 vec2 intra_cost(ivec2 mb, int id, float bits)
 {
-    const vec2 CUR = 1.0 / vec2(1920, 1080);
+    const vec2 CUR = 1.0 / vec2(WIDTH, HEIGHT);
     const ivec2 origin = mb * 16;
     const int order = intra_pass(mb);
     const bool left = mb.x > 0 && order >= 1, above = !slice_top(mb.y) && order >= 2;
@@ -121,7 +121,7 @@ void try_four(vec2 a, vec2 b, vec2 c, vec2 d)
 void main()
 {
     const ivec2 mb = ivec2(gl_WorkGroupID.xy), origin = mb * 16;
-    const int id = int(gl_LocalInvocationIndex), index = mb.y * 120 + mb.x, own = found[index];
+    const int id = int(gl_LocalInvocationIndex), index = mb.y * MB_W + mb.x, own = found[index];
     if (own == NONE && FINAL == 0) {
         if (id == 0)
             vectors[index] = own;
@@ -129,15 +129,15 @@ void main()
     }
     const bool has_top = !slice_top(mb.y);
     const vec2 l = mb.x > 0 ? unpack(found[index - 1]) : vec2(0);
-    const vec2 t = has_top ? unpack(found[index - 120]) : l;
-    const vec2 c = !has_top ? l : unpack(found[index - 120 + (mb.x < 119 ? 1 : -1)]);
-    const vec2 r = mb.x < 119 ? unpack(found[index + 1]) : l;
-    const vec2 b = mb.y < 67 ? unpack(found[index + 120]) : t;
+    const vec2 t = has_top ? unpack(found[index - MB_W]) : l;
+    const vec2 c = !has_top ? l : unpack(found[index - MB_W + (mb.x < MB_W - 1 ? 1 : -1)]);
+    const vec2 r = mb.x < MB_W - 1 ? unpack(found[index + 1]) : l;
+    const vec2 b = mb.y < MB_H - 1 ? unpack(found[index + MB_W]) : t;
     predicted = median(l, t, c);
     at = vec2(origin + 4 * ivec2(id & 3, id >> 2)) + 1.0;
     base = at * REF;
-    top = V(textureGather(cur, at * (1.0 / vec2(1920, 1080)))) * K;
-    bottom = V(textureGather(cur, (at + 2.0) * (1.0 / vec2(1920, 1080)))) * K;
+    top = V(textureGather(cur, at * (1.0 / vec2(WIDTH, HEIGHT)))) * K;
+    bottom = V(textureGather(cur, (at + 2.0) * (1.0 / vec2(WIDTH, HEIGHT)))) * K;
     bits = 2.0 * float(BIT_COST) / 8.0 * exp2(float(push.qp - 12) / 6.0);
     least = 1e9;
     mv = unpack(own);

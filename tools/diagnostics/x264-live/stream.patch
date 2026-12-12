@@ -1,0 +1,67 @@
+--- a/stream.js
++++ b/stream.js
+@@ -255,7 +255,7 @@
+   process.once('SIGINT', function () { lifetime.destroy(); });
+ }
+ 
+-function forwardLatestFrame(socket, input) {
++function forwardLatestFrame(socket, input, stripStamp = false) {
+   const frameBytes = 8 + cfg.width * cfg.height * 3 / 2;
+   let assembling = Buffer.allocUnsafe(frameBytes);
+   let latest = Buffer.allocUnsafe(frameBytes);
+@@ -274,7 +274,7 @@
+     ready = false;
+     writing = true;
+     forwarded++;
+-    input.write(frame, function (error) {
++    input.write(stripStamp ? frame.subarray(8) : frame, function (error) {
+       spare = frame;
+       writing = false;
+       if (!error) flush();
+@@ -371,6 +371,34 @@
+   console.log('Sending HDMI PCM audio on UDP %d', cfg.outputPort + 1);
+ }
+ 
++function startLocalX264(socket) {
++  const args = [
++    '-hide_banner', '-loglevel', 'info', '-stats_period', '2',
++    '-probesize', '32', '-analyzeduration', '1', '-thread_queue_size', '1',
++    '-use_wallclock_as_timestamps', '1',
++    '-f', 'rawvideo', '-pixel_format', 'nv12', '-video_size', cfg.width + 'x' + cfg.height,
++    '-framerate', String(cfg.fps), '-i', 'pipe:0',
++    '-map', '0:v:0', '-c:v', 'libx264', '-pix_fmt', 'nv12',
++    '-preset', cfg.x264Preset,
++    ...(cfg.x264Tune === 'default' ? [] : ['-tune', cfg.x264Tune]),
++    '-fps_mode', 'vfr', '-g', String(cfg.fps), '-threads', String(cfg.x264Threads),
++    '-b:v', cfg.videoBitrate, '-maxrate', cfg.videoBitrate, '-bufsize', cfg.x264Buffer,
++    ...outputArgs()
++  ];
++  const encoder = spawn(cfg.ffmpeg, args, { stdio: ['pipe', 'inherit', 'inherit'] });
++  function fail(error) {
++    if (!socket.destroyed) console.error(error.message);
++    socket.destroy();
++  }
++  encoder.on('error', fail);
++  encoder.stdin.on('error', fail);
++  encoder.once('exit', function (code, signal) {
++    fail(new Error('x264 exited: ' + (signal || code)));
++  });
++  socket.once('close', function () { encoder.stdin.end(); });
++  return encoder;
++}
++
+ function serveLocal() {
+   let active;
+   let stopping = false;
+@@ -384,8 +412,9 @@
+       process.exitCode = 1;
+       stop();
+     });
+-    const encoder = cfg.mjpegWorkers ? startMjpegEncoder(socket) : startHardwareEncoder(socket, true);
+-    if (cfg.latestFrame) forwardLatestFrame(socket, encoder.stdin);
++    const encoder = cfg.x264Threads ? startLocalX264(socket)
++      : cfg.mjpegWorkers ? startMjpegEncoder(socket) : startHardwareEncoder(socket, true);
++    if (cfg.x264Threads || cfg.latestFrame) forwardLatestFrame(socket, encoder.stdin, Boolean(cfg.x264Threads));
+     else socket.pipe(encoder.stdin);
+     console.log('TV Stream connected to the packed NV12 socket');
+   });

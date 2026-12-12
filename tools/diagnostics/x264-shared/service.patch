@@ -1,0 +1,131 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -57,7 +57,7 @@
+ )
+ if(TV_STREAM_APP)
+     target_compile_definitions(hyperion-webos PRIVATE TV_STREAM_APP)
+-    target_sources(hyperion-webos PRIVATE src/direct-mjpeg.c)
++    target_sources(hyperion-webos PRIVATE src/direct-mjpeg.c src/shared-capture.c)
+     target_link_libraries(hyperion-webos turbojpeg)
+ endif()
+ set_target_properties(hyperion-webos PROPERTIES
+--- a/src/settings.h
++++ b/src/settings.h
+@@ -16,6 +16,7 @@
+     int priority;
+ #ifdef TV_STREAM_APP
+     int mjpeg_quality;
++    bool shared_capture;
+ #endif
+     bool unix_socket;
+ 
+--- a/src/settings.c
++++ b/src/settings.c
+@@ -9,6 +9,9 @@
+     settings->address = strdup("");
+     settings->port = 19400;
+     settings->priority = 150;
++#ifdef TV_STREAM_APP
++    settings->shared_capture = false;
++#endif
+ #ifdef TV_STREAM_APP
+     settings->mjpeg_quality = 0;
+ #endif
+@@ -64,6 +67,9 @@
+ 
+ #ifdef TV_STREAM_APP
+     settings->mjpeg_quality = 0;
++    settings->shared_capture = false;
++    if ((value = jobject_get(source, j_cstr_to_buffer("sharedCapture"))) && jis_boolean(value))
++        jboolean_get(value, &settings->shared_capture);
+     if ((value = jobject_get(source, j_cstr_to_buffer("mjpegQuality"))) && jis_number(value))
+         jnumber_get_i32(value, &settings->mjpeg_quality);
+ #endif
+--- a/src/service.h
++++ b/src/service.h
+@@ -3,6 +3,7 @@
+ #include "settings.h"
+ #ifdef TV_STREAM_APP
+ #include "direct-mjpeg.h"
++#include "shared-capture.h"
+ #endif
+ #include "unicapture.h"
+ #include <glib.h>
+@@ -34,6 +35,7 @@
+ 
+ #ifdef TV_STREAM_APP
+     direct_mjpeg *mjpeg;
++    struct frame_ring *shared;
+ #endif
+     GMainLoop* loop;
+ } service_t;
+--- a/src/service.c
++++ b/src/service.c
+@@ -72,6 +72,10 @@
+ {
+ #ifdef TV_STREAM_APP
+     service_t* service = data;
++    if (service->shared) {
++        shared_capture_submit(service->shared, width, height, y, uv, stride_y, stride_uv);
++        return 0;
++    }
+     if (service->mjpeg) {
+         direct_mjpeg_submit(service->mjpeg, width, height, y, uv, stride_y, stride_uv);
+         return 0;
+@@ -198,7 +202,8 @@
+         (((settings->width == 3840 && settings->height == 2160) ||
+          (settings->width == 2560 && settings->height == 1440)) && settings->fps == 30);
+     if (settings->unix_socket || !settings->address ||
+-        (!settings->mjpeg_quality && strcmp(settings->address, "127.0.0.1") != 0) ||
++        (!settings->shared_capture && !settings->mjpeg_quality &&
++         strcmp(settings->address, "127.0.0.1") != 0) ||
+         settings->port < 1024 || settings->port > 65535 ||
+         !supported_size ||
+         !settings->send_nv12 || !settings->no_gui) {
+@@ -214,7 +219,14 @@
+         service_destroy_backends(service);
+         return -1;
+     }
+-    if (settings->mjpeg_quality) {
++    if (settings->shared_capture) {
++        service->shared = shared_capture_open(settings->address, settings->width, settings->height);
++        if (!service->shared) {
++            ERR("Could not open shared capture ring");
++            service_destroy_backends(service);
++            return -1;
++        }
++    } else if (settings->mjpeg_quality) {
+         service->mjpeg = direct_mjpeg_start(settings->address, settings->port,
+             settings->width, settings->height, settings->mjpeg_quality);
+         if (!service->mjpeg) {
+@@ -233,6 +245,8 @@
+ #ifdef TV_STREAM_APP
+         direct_mjpeg_stop(service->mjpeg);
+         service->mjpeg = NULL;
++        shared_capture_close(service->shared);
++        service->shared = NULL;
+         service_destroy_backends(service);
+ #endif
+         service->running = false;
+@@ -240,7 +254,7 @@
+     }
+ 
+ #ifdef TV_STREAM_APP
+-    if (service->mjpeg) {
++    if (service->mjpeg || service->shared) {
+         service->connected = true;
+         return 0;
+     }
+@@ -264,7 +278,11 @@
+     service->connection_loop_running = false;
+     unicapture_stop(&service->unicapture);
+ #ifdef TV_STREAM_APP
+-    if (service->mjpeg) {
++    if (service->shared) {
++        shared_capture_close(service->shared);
++        service->shared = NULL;
++        service->connected = false;
++    } else if (service->mjpeg) {
+         direct_mjpeg_stop(service->mjpeg);
+         service->mjpeg = NULL;
+         service->connected = false;

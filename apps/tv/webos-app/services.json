@@ -1,0 +1,9 @@
+{
+  "id": "org.webosbrew.tvstream4k.service",
+  "description": "TV Stream HDMI capture",
+  "engine": "native",
+  "executable": "tv-stream-capture",
+  "services": [
+    { "name": "org.webosbrew.tvstream4k.service" }
+  ]
+}

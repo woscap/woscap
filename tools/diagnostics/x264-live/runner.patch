@@ -1,0 +1,56 @@
+--- a/test-control.sh
++++ b/test-x264.sh
+@@ -72,7 +72,7 @@
+   if [[ -n "$remote_stage" ]]; then
+     ssh "${ssh_args[@]}" "$target" "rm -rf -- '$remote_stage'" >/dev/null 2>&1 || :
+   fi
+-  rm -f -- "$run_dir/config.json" "$run_dir/ffmpeg-hw" "$run_dir/v4l2-live" "$run_dir/native-capture" "$run_dir/av-mux" "$run_dir/mjpeg-live"
++  rm -f -- "$run_dir/config.json" "$run_dir/ffmpeg-hw" "$run_dir/v4l2-live" "$run_dir/native-capture" "$run_dir/av-mux" "$run_dir/mjpeg-live" "$run_dir/stream.js"
+   rmdir -- "$run_dir"
+ }
+ trap cleanup EXIT
+@@ -162,7 +162,24 @@
+ else:
+     config.pop("mjpegWorkers", None)
+     config.pop("mjpegQuality", None)
+-if hardware_capture and encoder not in ("hardware", "mjpeg"):
++if encoder == "software" and os.getenv("CAPTURE") == "local":
++    bitrate = os.environ.get("X264_MBPS", "12")
++    threads = os.environ.get("X264_THREADS", "2")
++    if not re.fullmatch(r"[1-9][0-9]?", bitrate) or not re.fullmatch(r"[1-4]", threads):
++        sys.exit("Set X264_MBPS to 1–99 and X264_THREADS to 1–4.")
++    if config["pixelFormat"] != "nv12" or config["hdmiAudio"] or config.get("audioDevice"):
++        sys.exit("This software encoder test requires video-only NV12.")
++    preset = os.environ.get("X264_PRESET", "ultrafast")
++    tune = os.environ.get("X264_TUNE", "zerolatency")
++    if preset not in ("ultrafast", "superfast", "veryfast") or tune not in ("zerolatency", "default"):
++        sys.exit("Unsupported x264 preset or tune.")
++    config["x264Threads"] = int(threads)
++    config["x264Preset"] = preset
++    config["x264Tune"] = tune
++    config["videoBitrate"] = bitrate + "M"
++    config["x264Buffer"] = str(int(bitrate) * 125) + "k"
++    config["ffmpeg"] = "/var/lib/webosbrew/tv-stream/ffmpeg"
++elif hardware_capture and encoder not in ("hardware", "mjpeg"):
+     sys.exit("Native and local capture require the hardware encoder.")
+ if encoder not in ("software", "hardware", "mjpeg"):
+     sys.exit("ENCODER must be software, hardware, or mjpeg.")
+@@ -326,7 +343,8 @@
+   exit 1
+ fi
+ remote_stage=$stage
+-tar -cf - stream.js -C "$run_dir" "${files[@]}" |
++cp stream-x264.js "$run_dir/stream.js"
++tar -cf - -C "$run_dir" stream.js "${files[@]}" |
+   ssh "${ssh_args[@]}" "$target" "cd '$remote_stage' && tar -xf -"
+ 
+ remote_command=$(cat <<'REMOTE'
+@@ -470,7 +488,7 @@
+   if [ "$CAPTURE_PROBE" = 1 ]; then
+     node stream.js --probe-capture &
+   else
+-    timeout -k 2 14 node stream.js --local &
++    timeout -k 2 17 node stream.js --local &
+   fi
+ else
+   node stream.js &

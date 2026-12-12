@@ -1,0 +1,70 @@
+diff --git a/libavcodec/vc2enc_dwt.c b/libavcodec/vc2enc_dwt.c
+index 5fb2642..2cf307d 100644
+--- a/libavcodec/vc2enc_dwt.c
++++ b/libavcodec/vc2enc_dwt.c
+@@ -24,6 +24,10 @@
+ #include "libavutil/mem.h"
+ #include "vc2enc_dwt.h"
+ 
++#ifdef __aarch64__
++#include <arm_neon.h>
++#endif
++
+ /* Since the transforms spit out interleaved coefficients, this function
+  * rearranges the coefficients into the more traditional subdivision,
+  * making it easier to encode and perform another level. */
+@@ -222,20 +226,43 @@ static av_always_inline void dwt_haar(VC2TransformContext *t, dwtcoef *data,
+ 
+     /* Horizontal synthesis. */
+     for (y = 0; y < synth_height; y++) {
+-        for (x = 0; x < synth_width; x += 2) {
+-            synthl[y*synth_width + x + 1] = (datal[y*stride + x + 1] - datal[y*stride + x]) * (1 << s);
+-            synthl[y*synth_width + x] = datal[y*stride + x + 0] * (1 << s) +
+-                                        ((dwtcoef)(synthl[y*synth_width + x + 1] + 1) >> 1);
++        const uint32_t *src = datal + y * stride;
++        uint32_t *dst = synthl + y * synth_width;
++        x = 0;
++#ifdef __aarch64__
++        for (; x + 8 <= synth_width; x += 8) {
++            uint32x4x2_t pairs = vld2q_u32(src + x);
++            uint32x4_t high = vshlq_n_u32(vsubq_u32(pairs.val[1], pairs.val[0]), s);
++            uint32x4_t low = vshlq_n_u32(pairs.val[0], s);
++            int32x4_t rounded = vreinterpretq_s32_u32(vaddq_u32(high, vdupq_n_u32(1)));
++            low = vaddq_u32(low, vreinterpretq_u32_s32(vshrq_n_s32(rounded, 1)));
++            uint32x4x2_t output = { { low, high } };
++            vst2q_u32(dst + x, output);
++        }
++#endif
++        for (; x < synth_width; x += 2) {
++            dst[x + 1] = (src[x + 1] - src[x]) * (1 << s);
++            dst[x] = src[x] * (1 << s) + ((dwtcoef)(dst[x + 1] + 1) >> 1);
+         }
+     }
+ 
+-    /* Vertical synthesis. */
+-    for (x = 0; x < synth_width; x++) {
+-        for (y = 0; y < synth_height; y += 2) {
+-            synthl[(y + 1)*synth_width + x] = synthl[(y + 1)*synth_width + x] -
+-                                              synthl[y*synth_width + x];
+-            synthl[y*synth_width + x] = synthl[y*synth_width + x] +
+-                                        ((dwtcoef)(synthl[(y + 1)*synth_width + x] + 1) >> 1);
++    /* Vertical synthesis, with contiguous loads from each row. */
++    for (y = 0; y < synth_height; y += 2) {
++        uint32_t *top = synthl + y * synth_width;
++        uint32_t *bottom = top + synth_width;
++        x = 0;
++#ifdef __aarch64__
++        for (; x + 4 <= synth_width; x += 4) {
++            uint32x4_t low = vld1q_u32(top + x);
++            uint32x4_t high = vsubq_u32(vld1q_u32(bottom + x), low);
++            int32x4_t rounded = vreinterpretq_s32_u32(vaddq_u32(high, vdupq_n_u32(1)));
++            vst1q_u32(top + x, vaddq_u32(low, vreinterpretq_u32_s32(vshrq_n_s32(rounded, 1))));
++            vst1q_u32(bottom + x, high);
++        }
++#endif
++        for (; x < synth_width; x++) {
++            bottom[x] -= top[x];
++            top[x] += (dwtcoef)(bottom[x] + 1) >> 1;
+         }
+     }
+ 

@@ -28,7 +28,7 @@ layout(push_constant) uniform Push { int force_intra; int qp; int pitch; int ref
 #define V f16vec4
 #define F float16_t
 const F K = F(255);
-const vec2 REF = 1.0 / vec2(1920, 1088), QUARTER = 1.0 / vec2(480, 270);
+const vec2 REF = 1.0 / vec2(WIDTH, PADDED), QUARTER = 1.0 / vec2(WIDTH / 4, HEIGHT / 4);
 
 // Vectors are floats in whole pixels. They may point outside the picture: H.264
 // repeats its edge pixels and so does the sampler. Arithmetic limits this shader,
@@ -63,7 +63,7 @@ F half_pel(vec2 mv)
 
 vec2 coarse_vector(ivec2 area)
 {
-    const int v = coarse[area.y * 60 + area.x];
+    const int v = coarse[area.y * COARSE_W + area.x];
     return 2.0 * vec2((v << 16) >> 16, v >> 16);
 }
 
@@ -99,7 +99,7 @@ vec2 middle_candidate(vec2 own, vec2 a, vec2 b, float i)
 void main()
 {
     const ivec2 mb = ivec2(gl_WorkGroupID.xy);
-    const int id = int(gl_LocalInvocationIndex), index = mb.y * 120 + mb.x;
+    const int id = int(gl_LocalInvocationIndex), index = mb.y * MB_W + mb.x;
     if (push.force_intra != 0 || mb.y + 1 == push.refresh) {
         if (id == 0)
             vectors[index] = 0x7fff7fff;
@@ -107,7 +107,7 @@ void main()
     }
     const vec2 at = vec2(mb * 16 + 4 * ivec2(id & 3, id >> 2)) + 1.0;
     base = at * REF;
-    block = V(textureGather(cur, at * (1.0 / vec2(1920, 1080)))) * K;
+    block = V(textureGather(cur, at * (1.0 / vec2(WIDTH, HEIGHT)))) * K;
     // Cost of a bit relative to pixel error. It doubles every 6 QP, or coding
     // noise in the reference would make good matches look bad. 4 at QP 24.
     const float bits = exp2(float(push.qp - 12) / 6.0), vector_cost = 6.0 * bits;

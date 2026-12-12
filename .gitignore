@@ -3,6 +3,7 @@
 /out/
 /dist/
 /artifacts/
+/recordings/
 CMakeUserPresets.json
 CMakeCache.txt
 CMakeFiles/

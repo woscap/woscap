@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stage the browser player for GitHub Pages without duplicating its source."""
 from pathlib import Path
+import json
 import shutil
 import sys
 
@@ -25,3 +26,6 @@ html = html.replace('<title>woscap</title>',
                     f'<meta http-equiv="Content-Security-Policy" content="{csp}">\n<title>woscap</title>')
 index.write_text(html)
 (destination / ".nojekyll").touch()
+# The player shows its version; the PC helper serves the same file itself.
+appinfo = json.loads((root / "apps/tv/webos-app/appinfo.json").read_text())
+(destination / "version.json").write_text(json.dumps({"version": appinfo["version"]}) + "\n")

@@ -164,14 +164,21 @@ install_package() {
     return 1
 }
 
-[ -x "$ctl" ] && [ -d "$state" ] && [ -x "$app/manage.sh" ] || {
-    echo "Install and pair woscap on this TV first." >&2
-    exit 1
-}
-[ "$("$app/manage.sh" setup)" = '{}' ] || {
-    echo "The installed woscap capture service is missing its Luna role." >&2
-    exit 1
-}
+# A first install (or one never paired) has no controller to stop or restart:
+# install the package and leave pairing to the TV app.
+fresh=false
+if [ "$mode" = install ] && { [ ! -x "$ctl" ] || [ ! -d "$state" ]; }; then
+    fresh=true
+else
+    [ -x "$ctl" ] && [ -d "$state" ] && [ -x "$app/manage.sh" ] || {
+        echo "Install and pair woscap on this TV first." >&2
+        exit 1
+    }
+    [ "$("$app/manage.sh" setup)" = '{}' ] || {
+        echo "The installed woscap capture service is missing its Luna role." >&2
+        exit 1
+    }
+fi
 case "$mode" in
     rollback) incoming=$base/$backup_id ;;
     deploy|install|restart) incoming=$stage ;;
@@ -224,8 +231,17 @@ if [ "$mode" = restart ]; then
 fi
 if [ "$mode" = install ]; then
     if ! install_package; then
-        runtime_pid "$ctl" serve >/dev/null || start_controller || :
+        "$fresh" || runtime_pid "$ctl" serve >/dev/null || start_controller || :
         exit 1
+    fi
+    if "$fresh"; then
+        [ "$("$app/manage.sh" setup)" = '{}' ] || {
+            echo "Installed, but webOS did not register the capture service's Luna role." >&2
+            exit 1
+        }
+        printf 'woscap %s is installed. Open woscap on the TV and choose Pair a device.\n' \
+            "$(installed_version)"
+        exit 0
     fi
     if [ -f "$incoming/no-restart" ]; then
         echo "Left the controller running, as an installer would."

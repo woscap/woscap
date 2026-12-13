@@ -52,21 +52,25 @@ The facts that decide most designs:
 
 Use `tools/dev/tv.sh` for every update. Do not hand-run `scp`, `luna-send`, `kill` or
 `manage.sh boot` on the TV: past sessions lost much time that way. The table and details
-are in `docs/development.md` ("Updating the TV").
+are in `docs/build.md` and `docs/development.md`.
 
 - Run `tools/dev/tv.sh check "$TV_IP"` before and after. It is read-only and exits 1
   when the installed version, the running controller, a TV binary or a PC build is out of
   date, and it names the build of the TV's `gpu-shared`.
-- Binaries only (Go, capture, 1440p encoders, GPU sender):
-  `tools/dev/tv.sh deploy "$TV_IP" --build [--gpu build/NAME/gpu-shared]`.
-- Full package (app files, `services.json`, version, 1080p senders): raise the version in
-  `apps/tv/webos-app/appinfo.json`, then
-  `tools/dev/tv.sh install "$TV_IP" --build --gpu build/NAME/gpu-shared`.
-- Always choose the GPU sender explicitly. The accepted one is listed under "Builds" in
-  `docs/handoff.md`. Never package `build/gpu-mpeg2/gpu-shared` without checking it:
-  0.2.11 and 0.2.12 shipped that old sender by mistake.
-- `--build` rebuilds the PC side too. The desktop and `woscap` must match the
-  TV's controller and worker.
+- Default: update every part together with `tools/dev/tv.sh build-install "$TV_IP"`. It
+  builds the TV package, the PC helper and the browser site from one source tree
+  (`tv.sh build-ipk`) and installs the package. Raise the version in
+  `apps/tv/webos-app/appinfo.json` first when releasing.
+- Binaries only, while iterating (Go, capture, 1440p encoders):
+  `tools/dev/tv.sh deploy "$TV_IP" --keep-gpu` or `--gpu build/NAME/gpu-shared`. It
+  refuses to run without choosing the GPU sender. Finish with `build-install`.
+- `build-ipk` compiles its own GPU sender from source. Before shipping a GPU change,
+  verify exact decoding and timing on the B5. The accepted sender is listed under
+  "Builds" in `docs/handoff.md`. Never package `build/gpu-mpeg2/gpu-shared` with
+  `tv.sh package` without checking it: 0.2.11 and 0.2.12 shipped that old sender by mistake.
+- The PC helper (`build/paired/woscap`) must match the TV's controller and worker;
+  `build-ipk` refreshes it. The SDL desktop client (`apps/desktop`, `desktop.sh`) is
+  legacy and no longer built by these scripts.
 - If an install fails, quote the installer lines the script prints and keep the log from
   `build/paired/tv-logs/`. Do not retry blindly.
 - Record a new installed version, or a change to the accepted GPU sender, in

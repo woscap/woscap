@@ -3,7 +3,7 @@
 #   tools/dev/tv.sh check TV_IP
 # Reports the installed package version, whether the running controller is the
 # installed binary, which TV files differ from the local builds, which GPU
-# build the TV runs, and whether the desktop client and paired helper are
+# build the TV runs, and whether the paired helper and capture builds are
 # older than their sources. Exits 1 when anything is out of date.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
@@ -18,6 +18,7 @@ remote=$(ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" '
     palm=/media/developer/apps/usr/palm
     app=$palm/applications/org.webosbrew.woscap
     service=$palm/services/org.webosbrew.woscap.service
+    [ -d "$app/.woscap-state" ] && echo "paired yes" || echo "paired no"
     printf "version %s\n" "$(sed -n "s/.*\"version\":\"\([^\"]*\)\".*/\1/p" $palm/packages/org.webosbrew.woscap/packageinfo.json 2>/dev/null)"
     for proc in /proc/[0-9]*; do
         exe=$(readlink "$proc/exe" 2>/dev/null) || continue
@@ -37,8 +38,10 @@ remote=$(ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" '
 declare -A tv_md5=()
 installed=
 controller=
+paired=
 while read -r kind a b c; do
     case "$kind" in
+        paired) paired=$a ;;
         version) installed=$a ;;
         controller) controller="$a $b $c" ;;
         file) tv_md5[$a]=$b ;;
@@ -50,7 +53,9 @@ printf 'TV %s\n' "$tv"
 printf '  package: installed %s, appinfo.json %s\n' "${installed:-none}" "$version"
 [[ "$installed" == "$version" ]] || warn "appinfo.json is $version; install it with tv.sh install $tv"
 
-if [[ -z "$controller" ]]; then
+if [[ -z "$controller" && "$paired" == no ]]; then
+    printf '  controller: not started yet; open woscap on the TV and choose Pair a device\n'
+elif [[ -z "$controller" ]]; then
     warn "the controller is not running; start it with tv.sh restart $tv"
 else
     read -r pid state running_md5 <<< "$controller"
@@ -61,7 +66,9 @@ else
     fi
 fi
 
-# TV file -> local build that deploy or package would send.
+# TV file -> local build. tv.sh build-ipk writes the same paths under build/tv/;
+# the incremental builds (deploy, tv.sh package) use build/ directly. Either
+# copy matching counts.
 declare -A local_file=(
     [bin/woscap-control]=build/paired/woscap-control-arm64
     [bin/woscap-worker]=build/paired/woscap-worker-arm64
@@ -80,19 +87,32 @@ for target in bin/woscap-control bin/woscap-worker service/woscapd \
     service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p bin/x264-shared bin/jpeg-shared \
     bin/htj2k-shared bin/pcm-sender bin/tv-probe bin/woscap-probe; do
     source=${local_file[$target]}
+    candidates=("$source")
+    [[ "$source" == build/* ]] && candidates=("build/tv/${source#build/}" "$source")
     if [[ -z "${tv_md5[$target]:-}" ]]; then
         warn "$target is missing on the TV"
-    elif [[ ! -f "$root/$source" ]]; then
-        printf '  %s: no local build at %s\n' "$target" "$source"
-    elif [[ "$(md5sum < "$root/$source" | cut -d' ' -f1)" != "${tv_md5[$target]}" ]]; then
-        warn "$target differs from $source; deploy or install it"
+        continue
+    fi
+    found= matched=
+    for candidate in "${candidates[@]}"; do
+        [[ -f "$root/$candidate" ]] || continue
+        found=$candidate
+        if [[ "$(md5sum < "$root/$candidate" | cut -d' ' -f1)" == "${tv_md5[$target]}" ]]; then
+            matched=$candidate
+            break
+        fi
+    done
+    if [[ -z "$found" ]]; then
+        printf '  %s: no local build at %s\n' "$target" "${candidates[*]}"
+    elif [[ -z "$matched" ]]; then
+        warn "$target differs from ${candidates[*]}; run tv.sh build-install $tv"
     fi
 done
 
 if [[ -n "${tv_md5[bin/gpu-shared]:-}" ]]; then
     matches=()
     shopt -s nullglob
-    for candidate in "$root"/build/gpu-*/gpu-shared "$root"/build/gpu-*/*/gpu-shared; do
+    for candidate in "$root"/build/tv/gpu-*/gpu-shared "$root"/build/gpu-*/gpu-shared "$root"/build/gpu-*/*/gpu-shared; do
         [[ "$(md5sum < "$candidate" | cut -d' ' -f1)" == "${tv_md5[bin/gpu-shared]}" ]] &&
             matches+=("${candidate#"$root"/}")
     done
@@ -112,12 +132,13 @@ newer_than() {
         -newer "$root/$binary" -print -quit 2>/dev/null
 }
 paired=$(newer_than build/paired/woscap "$root/apps/paired")
-[[ -z "$paired" ]] || warn "paired helper and TV runtime are older than ${paired#"$root"/}; run tv.sh build"
-capture=$(newer_than build/paired/woscapd-arm32 "$root/apps/tv/capture" \
+[[ -z "$paired" ]] || warn "paired helper and TV runtime are older than ${paired#"$root"/}; run tv.sh build-ipk"
+capture_build=build/paired/woscapd-arm32
+[[ "$root/build/tv/paired/woscapd-arm32" -nt "$root/$capture_build" || ! -e "$root/$capture_build" ]] &&
+    capture_build=build/tv/paired/woscapd-arm32
+capture=$(newer_than "$capture_build" "$root/apps/tv/capture" \
     "$root/tools/diagnostics/x264-shared/shared-capture.c" "$root/tools/diagnostics/x264-shared/frame-ring.h")
-[[ -z "$capture" ]] || warn "capture build is older than ${capture#"$root"/}; run tv.sh build"
-desktop=$(newer_than build/desktop-container/woscap-desktop "$root/apps/desktop")
-[[ -z "$desktop" ]] || warn "desktop client is older than ${desktop#"$root"/}; run desktop.sh build"
+[[ -z "$capture" ]] || warn "capture build is older than ${capture#"$root"/}; run tv.sh build-ipk"
 
 if (( stale )); then
     printf 'Out of date: see the lines marked !\n'

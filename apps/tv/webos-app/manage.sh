@@ -12,6 +12,12 @@ hook=$hook_dir/55-woscap
 ctl=$app/bin/woscap-control
 state=$app/.woscap-state
 log=/var/lib/webosbrew/woscap-paired.log
+# The client URL the TV's pairing address sends a browser to: the published
+# site, or the development client on the browser's own computer
+# (build/paired/woscap player). Both lists keep every default origin allowed,
+# so browsers paired through either keep working; the first one is used.
+site_players='["https://woscap.github.io","http://localhost:45830","http://127.0.0.1:45830"]'
+local_players='["http://localhost:45830","http://127.0.0.1:45830","https://woscap.github.io"]'
 
 capture_configured() {
     [ -x "$capture" ] || return 1
@@ -79,7 +85,28 @@ case "${1:-}" in
         export WOSCAP_CAPTURE_EXECUTABLE="$capture"
         "$ctl" serve "$state" "$app/bin" >>"$log" 2>&1 &
         ;;
-    pair)
+    info)
+        # The installed package's version, and the running controller's. They
+        # differ until an updated controller restarts (when no stream plays).
+        app_version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$app/appinfo.json")
+        running=
+        if [ -S "$state/control.sock" ]; then
+            running=$("$ctl" local "$state" version 2>/dev/null |
+                sed -n 's/.*"version": *"\([^"]*\)".*/\1/p') || running=
+            [ -n "$running" ] || running=older
+        fi
+        printf '{"app":"%s","controller":"%s"}\n' "$app_version" "$running"
+        ;;
+    client-url|pair)
+        # "client-url" alone prints the allowed player origins; the first is used.
+        if [ "$1" = client-url ] && [ -z "${2:-}" ]; then
+            if [ -S "$state/control.sock" ]; then
+                "$ctl" local "$state" browser-origins
+            else
+                printf '%s\n' "$site_players"
+            fi
+            exit 0
+        fi
         capture_configured || exit 1
         mkdir -p "$state" "$hook_dir"
         chmod 700 "$state"
@@ -89,8 +116,15 @@ case "${1:-}" in
             ln -s "$app/startup.sh" "$hook"
         fi
         "$ctl" local "$state" computers >/dev/null 2>&1 || "$0" boot
+        # Choosing a client URL starts the controller, as pairing does.
+        case "$1:${2:-}" in
+            pair:) set -- pair ;;
+            client-url:site) set -- browser-origins "$site_players" ;;
+            client-url:local) set -- browser-origins "$local_players" ;;
+            *) exit 2 ;;
+        esac
         for attempt in 1 2 3 4 5; do
-            if result=$("$ctl" local "$state" "$1" 2>/dev/null); then
+            if result=$("$ctl" local "$state" "$@" 2>/dev/null); then
                 printf '%s\n' "$result"
                 exit 0
             fi

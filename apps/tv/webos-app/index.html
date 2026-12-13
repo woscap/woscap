@@ -45,12 +45,42 @@
     font-variant-numeric: tabular-nums; }
   #addresses .url, #addresses .ip { color: #a3e7e2; font-weight: 700; }
   #addresses .network { color: #e3edf0; }
+  #version { color: #8fa3ad; font-size: .8rem; font-variant-numeric: tabular-nums; align-self: flex-end; margin-bottom: .35em; }
+  #version.mismatch { color: #f2c66d; }
+  /* Advanced settings: a gear in the header's right corner opens them. */
+  #settings-open { position: fixed; top: 7vh; right: 8vw; margin: 0; min-height: 75px; width: 75px; padding: 0;
+    display: flex; align-items: center; justify-content: center; background: transparent; }
+  #settings-open svg { width: 44px; height: 44px; fill: #a9bcc5; }
+  #settings-open:focus svg { fill: #f0f5f7; }
+  /* A sub-screen: a back arrow and the path to it in the title row. */
+  .subhead { display: flex; align-items: center; gap: 20px; margin-bottom: 40px; }
+  .subhead h1 { margin: 0; }
+  .crumb { color: #8fa3ad; font-weight: 400; }
+  .back { min-height: 75px; width: 75px; padding: 0; margin: 0; display: flex;
+    align-items: center; justify-content: center; }
+  .back svg { width: 40px; height: 40px; fill: #f0f5f7; }
+  .setting { padding: 24px; background: #172029; border-radius: 10px; margin-bottom: 24px; }
+  .setting h2 { margin-bottom: 16px; }
+  #client-message:empty { display: none; }
+  #client-message { color: #f2c66d; font-size: .85rem; margin: 12px 0 0; }
+  /* Radio choices: whole rows are buttons, so the remote's arrows reach them. */
+  .choices { display: flex; flex-direction: column; gap: 12px; }
+  .choice { display: grid; grid-template-columns: 44px 1fr; gap: 4px 20px; align-items: center;
+    width: 100%; min-height: 0; padding: 18px 22px; margin: 0; text-align: left; background: #1d2a35; }
+  .choice .dot { grid-row: 1 / span 2; width: 36px; height: 36px; border-radius: 50%;
+    border: 4px solid #8fa3ad; box-sizing: border-box; }
+  .choice[aria-checked=true] .dot { border-color: #a3e7e2; background: radial-gradient(#a3e7e2 0 42%, transparent 46%); }
+  .choice-title { font-weight: 600; }
+  .choice-info { color: #a9bcc5; font-size: .8rem; }
+  #address-hint { grid-column: 2; color: #a9bcc5; font-size: .85rem; margin: 14px 0 0; }
   #words { grid-column: 2; font-size: 2.6rem; color: #a3e7e2; font-weight: 700; letter-spacing: .03em; margin: 12px 0 8px; }
   #expires { grid-column: 2; color: #a9bcc5; font-size: .85rem; font-variant-numeric: tabular-nums; margin: 0; }
   #pair-status { font-size: 1.1rem; }
 </style>
 <main>
-  <header id="brand"><img src="icon.png" width="80" height="80" alt=""><h1>woscap</h1></header>
+  <header id="brand"><img src="icon.png" width="80" height="80" alt=""><h1>woscap</h1><span id="version"></span>
+    <button id="settings-open" aria-label="Advanced settings" title="Advanced settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.07 7.07 0 0 0 .05-.94 7.07 7.07 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg></button>
+  </header>
 
   <!-- Home: pair a new device, and the devices already paired. -->
   <section id="home">
@@ -73,11 +103,12 @@
     <ol class="steps" id="pair-details" hidden>
       <li>
         <span class="num">1</span>
-        <p class="step-text" id="open-text">Open one of these addresses in your browser:</p>
+        <p class="step-text" id="open-text">Type one of these addresses into your browser's address bar:</p>
         <table id="addresses">
-          <thead><tr><th class="url-col">Address</th><th>IP address</th><th>Network</th></tr></thead>
+          <thead><tr><th class="url-col">Name</th><th>IP address</th><th>Network</th></tr></thead>
           <tbody></tbody>
         </table>
+        <p id="address-hint">If the name does not open, type the IP address instead. Some browsers accept only the IP address.</p>
       </li>
       <li>
         <span class="num">2</span>
@@ -88,6 +119,32 @@
     </ol>
     <div class="actions">
       <button id="cancel">Cancel</button>
+    </div>
+  </section>
+
+  <!-- Advanced settings, behind the gear. -->
+  <section id="advanced" aria-labelledby="advanced-title" hidden>
+    <div class="subhead">
+      <button id="settings-close" class="back" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg></button>
+      <h1 id="advanced-title"><span class="crumb">woscap /</span> Advanced settings</h1>
+    </div>
+    <!-- Where the pairing address sends a browser: the published client, or
+         the development client on the browser's own computer (woscap player). -->
+    <div class="setting">
+      <h2 id="client-title">Streaming client URL</h2>
+      <div class="choices" role="radiogroup" aria-labelledby="client-title">
+        <button class="choice" role="radio" aria-checked="false" data-client="site" disabled>
+          <span class="dot"></span>
+          <span class="choice-title">Use published client</span>
+          <span class="choice-info">woscap.github.io, the released version</span>
+        </button>
+        <button class="choice" role="radio" aria-checked="false" data-client="local" disabled>
+          <span class="dot"></span>
+          <span class="choice-title">Use local development client (localhost:45830)</span>
+          <span class="choice-info">Your own build. Run build/paired/woscap player on the computer you pair from.</span>
+        </button>
+      </div>
+      <p id="client-message" role="status"></p>
     </div>
   </section>
 </main>
@@ -110,6 +167,14 @@
   const addresses = document.querySelector('#addresses tbody');
   const addressTable = $('addresses');
   const openText = $('open-text');
+  const addressHint = $('address-hint');
+  const version = $('version');
+  const advanced = $('advanced');
+  const settingsOpen = $('settings-open');
+  const settingsClose = $('settings-close');
+  const clientMessage = $('client-message');
+  const choices = Array.from(document.querySelectorAll('.choice'));
+  const SITE_CLIENT = 'https://woscap.github.io';
   const helper = '/media/developer/apps/usr/palm/applications/org.webosbrew.woscap/manage.sh';
   const PAIRING_MS = 120000;
   let session = 0; // the pairing in progress; 0 when none
@@ -122,7 +187,7 @@
       done(new Error('Run woscap on a rooted webOS TV with Homebrew Channel installed.'));
       return;
     }
-    if (key && !/^[0-9a-f]{64}$/.test(key)) {
+    if (key && !/^([0-9a-f]{64}|site|local)$/.test(key)) {
       done(new Error('Invalid device identity.'));
       return;
     }
@@ -146,6 +211,7 @@
   }
 
   function setup() {
+    loadVersion();
     retry.hidden = true;
     status.textContent = 'Setting up HDMI capture…';
     request('setup', '', function (error, result) {
@@ -225,8 +291,10 @@
   function showView(view) {
     home.hidden = view !== home;
     pairing.hidden = view !== pairing;
-    // The pairing view is all instructions: no logo, room for the table.
-    brand.hidden = view === pairing;
+    advanced.hidden = view !== advanced;
+    settingsOpen.hidden = view !== home;
+    // Pairing and settings have their own titles: no logo row there.
+    brand.hidden = view !== home;
     main.classList.toggle('wide', view === pairing);
   }
 
@@ -306,10 +374,12 @@
     if (!links.length) {
       openText.textContent = 'Browser pairing is not available on this TV right now.';
       addressTable.hidden = true;
+      addressHint.hidden = true;
       return;
     }
-    openText.textContent = 'Open one of these addresses in your browser:';
+    openText.textContent = 'Type one of these addresses into your browser\'s address bar:';
     addressTable.hidden = false;
+    addressHint.hidden = false;
     const named = links.some(function (link) { return link.host; });
     addressTable.querySelector('.url-col').hidden = !named;
     links.forEach(function (link) {
@@ -320,6 +390,73 @@
       addresses.append(row);
     });
   }
+
+  // ---- Version -------------------------------------------------------------------
+
+  // The installed version, and the running controller's while an update waits
+  // for it to restart (it does when no stream is playing).
+  function loadVersion() {
+    request('info', '', function (error, info) {
+      if (error || !info.app) return;
+      version.textContent = 'Version ' + info.app;
+      const stale = info.controller && info.controller !== info.app;
+      if (stale) {
+        version.textContent += ' (running ' + info.controller + ' until the current stream ends)';
+      }
+      version.classList.toggle('mismatch', Boolean(stale));
+    });
+  }
+
+  // ---- Advanced settings ---------------------------------------------------------
+
+  function openSettings() {
+    showView(advanced);
+    // webOS turns the remote's Back into history.back(), as for pairing.
+    if (!(history.state && history.state.advanced)) history.pushState({advanced: true}, '');
+    clientMessage.textContent = '';
+    choices.forEach(function (choice) { choice.disabled = true; });
+    settingsClose.focus();
+    request('client-url', '', function (error, origins) {
+      if (error || !Array.isArray(origins) || !origins.length) {
+        clientMessage.textContent = error ? error.message : 'Could not read the streaming client URL.';
+        return;
+      }
+      showClient(origins[0]);
+      (choices.find(function (c) { return c.getAttribute('aria-checked') === 'true'; }) || settingsClose).focus();
+    });
+  }
+
+  function closeSettings() {
+    if (history.state && history.state.advanced) history.back();
+    else { showView(home); settingsOpen.focus(); }
+  }
+
+  function showClient(origin) {
+    const selected = origin === SITE_CLIENT ? 'site' : 'local';
+    choices.forEach(function (choice) {
+      choice.disabled = false;
+      choice.setAttribute('aria-checked', String(choice.dataset.client === selected));
+    });
+  }
+
+  choices.forEach(function (choice) {
+    choice.onclick = function () {
+      if (choice.getAttribute('aria-checked') === 'true') return;
+      clientMessage.textContent = '';
+      choices.forEach(function (c) { c.disabled = true; });
+      request('client-url', choice.dataset.client, function (error, origins) {
+        if (error || !Array.isArray(origins) || !origins.length) {
+          choices.forEach(function (c) { c.disabled = false; });
+          clientMessage.textContent = 'Could not change the streaming client URL.';
+        } else {
+          showClient(origins[0]);
+        }
+        choice.focus();
+      });
+    };
+  });
+  settingsOpen.onclick = openSettings;
+  settingsClose.onclick = closeSettings;
 
   function cell(className, text) {
     const td = document.createElement('td');
@@ -333,6 +470,10 @@
   retry.onclick = setup;
   window.addEventListener('popstate', function () {
     if (session) stopPairing();
+    if (!advanced.hidden) {
+      showView(home);
+      settingsOpen.focus();
+    }
   });
   document.addEventListener('keydown', function (event) {
     const steps = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1};

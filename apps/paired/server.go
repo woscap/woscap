@@ -361,6 +361,8 @@ func (c *controller) local(conn net.Conn) {
 		err = c.forgetBrowser(string(req.Message))
 	case "browser-origins":
 		result.Data, err = c.setOrigins(req.Message)
+	case "version":
+		result.Data, _ = json.Marshal(map[string]string{"version": version})
 	default:
 		err = errors.New("unknown local operation")
 	}

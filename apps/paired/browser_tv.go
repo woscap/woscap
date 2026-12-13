@@ -552,7 +552,7 @@ func (c *controller) serveBrowser(parent context.Context, session *webtransport.
 	if err := c.transport.ensure(time.Now()); err != nil {
 		log.Printf("Browser certificates: %v", err)
 	}
-	if link.send(browserEvent{State: "ready", TV: b64u(c.id.public()), TVName: c.tvName(),
+	if link.send(browserEvent{State: "ready", TV: b64u(c.id.public()), TVName: c.tvName(), TVVersion: version,
 		Certificates: c.transport.records(time.Now())}) != nil {
 		return
 	}

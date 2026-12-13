@@ -16,6 +16,7 @@ const ui = {
   setup: $("setup"), setupTitle: $("setup-title"), setupText: $("setup-text"), setupSteps: $("setup-steps"),
   setupMessage: $("setup-message"), wordsForm: $("words-form"), words: $("words"),
   tvName: $("tv-name"), sub: $("sub"), forgetTV: $("forget-tv"), panelToggle: $("panel-toggle"),
+  versions: $("versions"),
   more: $("more"), moreButton: $("more-button"), sourceLink: $("source-link"), bugLink: $("bug-link"),
 };
 
@@ -28,6 +29,8 @@ const CURSOR_HIDE_MS = 5000;
 
 let worker = null, audio = null, ring = null, active = false, connected = false;
 let lastStats = null;
+// This page's version (version.json, written by the build) and the TV's (sent at sign-in).
+let playerVersion = "", tvVersion = "";
 // "ui" while the TV's own screens are in front, "hdmi" while an HDMI
 // source is. The TV reports it over the pointer stream.
 let pointerMode = "unknown";
@@ -274,6 +277,8 @@ function onWorkerMessage({ data }) {
       hideSetup();
       ui.play.disabled = false;
       connected = true;
+      tvVersion = data.tvVersion ?? "";
+      showVersions();
       if (data.tvName) {
         ui.tvName.textContent = data.tvName;
         document.title = `${data.tvName} · woscap`;
@@ -708,6 +713,26 @@ function setUpMore() {
   if (REPOSITORY) ui.sourceLink.href = REPOSITORY;
 }
 
+// "Player 0.2.15 · TV 0.2.15" at the foot of the More menu. A TV running
+// another version may not understand this page, so say so.
+function showVersions() {
+  const parts = [`Player ${playerVersion || "unknown"}`];
+  if (tvVersion) parts.push(`TV ${tvVersion}`);
+  const mismatch = playerVersion && tvVersion && playerVersion !== tvVersion;
+  ui.versions.textContent = parts.join(" · ") + (mismatch ? " (versions differ)" : "");
+  ui.versions.classList.toggle("mismatch", Boolean(mismatch));
+}
+
+async function loadVersion() {
+  try {
+    const response = await fetch("version.json", { cache: "no-store" });
+    if (response.ok) playerVersion = (await response.json()).version ?? "";
+  } catch {
+    // An older helper or a plain file server: the version stays unknown.
+  }
+  showVersions();
+}
+
 // A new issue with what the page knows filled in. The person sees it on
 // GitHub before sending it; the log lines can hold addresses on their LAN.
 function bugReportURL() {
@@ -717,6 +742,7 @@ function bugReportURL() {
     "**Context** (filled in by the player)",
     `- Browser: ${navigator.userAgent}`,
     `- TV: ${connected ? ui.tvName.textContent : "not connected"}`,
+    `- Versions: player ${playerVersion || "unknown"}, TV ${tvVersion || "unknown"}`,
     `- Stream: ${active ? "playing" : "stopped"}, ${ui.codec.selectedOptions[0]?.textContent}, ` +
       (s.codec === "mjpeg" ? `quality ${s.quality}` : `${s.bitrate} Mb/s`) +
       `, scaling ${ui.scaling.value}${ui.deblock.checked ? ", deblocking" : ""}, sound ${s.audio ? "on" : "off"}`,
@@ -897,6 +923,7 @@ function init() {
   ui.statsClose.addEventListener("click", () => showStats(false));
   ui.panelToggle.addEventListener("click", () => { ui.more.hidePopover(); togglePanel(); });
   setUpMore();
+  loadVersion();
   updateSubtitle();
   ui.fullscreen.addEventListener("click", toggleFullscreen);
   window.addEventListener("resize", updateBrowserFullscreen);

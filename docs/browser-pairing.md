@@ -121,7 +121,7 @@ multicast, so a PC resolving the TV's name is still to be tested on the B5.
 | Certificate record | sent to browsers | `{hash, notBefore, notAfter, signature}`. The TV identity signs `"woscap/transport-cert/1" ‖ hash ‖ u64be(notBefore) ‖ u64be(notAfter)`. |
 | Browser key | the browser's IndexedDB (`woscap` database) | ECDSA P-256 from `generateKey(..., extractable=false)`. IndexedDB stores the `CryptoKey` directly. |
 | Paired browsers | `browsers.json` | Keyed by `hex(SHA-256(SPKI))`: `{name, origin, key, added, lastSeen}`. Kept apart from `peers.json`, so native pairing is unchanged. |
-| Player origins | `browser-origins.json` | The origins allowed to connect. The default is the development player, `http://localhost:45830` and `http://127.0.0.1:45830`. Set it with `woscap-control local STATE browser-origins '[...]'`. Only https, or http on localhost or 127.0.0.1, is accepted. |
+| Player origins | `browser-origins.json` | The origins allowed to connect. The default is `https://woscap.github.io`, then the development player `http://localhost:45830` and `http://127.0.0.1:45830`. The TV app's gear → **Advanced settings** → **Streaming client URL** puts either first (`manage.sh client-url site|local`); `woscap-control local STATE browser-origins '[...]'` sets any list. Only https, or http on localhost or 127.0.0.1, is accepted. |
 
 ### Certificate schedule
 

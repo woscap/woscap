@@ -21,6 +21,20 @@ motion before relying on it.
 
 ### State on 2026-12-12
 
+- **The B5 runs 0.2.15 as `org.webosbrew.woscap` (installed 2026-12-12
+  20:51 with `tv.sh install`, a fresh install).** The old
+  `org.webosbrew.tvstream4k` app was uninstalled from the launcher; its
+  controller kept running from the deleted files and held ports 80, 45820 and
+  45821 until it was killed, and its boot hook `55-tv-stream` was left
+  dangling and removed by hand. Pairings and the TV identity start fresh.
+  The GPU sender is the one `build-ipk` compiles from source
+  (`build/tv/gpu-mpeg2/gpu-shared`, md5 `fb45bb8e…`), not `gpu-live`:
+  exact decoding and timing on the B5 are not yet checked.
+- **0.2.15 adds** the TV app's gear → **Advanced settings** → **Streaming client URL** (published
+  site or the PC's development player), versions in the TV app and the player, and
+  clearer pairing-address wording. `tv.sh build-install` is the default
+  update path ([build.md](build.md)).
+
 - **The B5 runs 0.2.14 (installed 2026-12-12 15:25)** with the `gpu-live`
   sender: browser pairing, the TV app's Pair a device view and the mDNS
   names `tv.local`, `tv-eth0.local` (192.168.1.166) and `tv-wlan0.local`

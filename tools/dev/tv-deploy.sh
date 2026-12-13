@@ -8,19 +8,21 @@ root=$(cd -- "$here/../.." && pwd -P)
 usage() {
     cat <<'USAGE'
 Usage:
-  tv.sh deploy TV_IP [--build] [--gpu FILE] [--dry-run]
-  tv.sh install TV_IP [IPK] [--build --gpu FILE] [--no-restart] [--dry-run]
+  tv.sh deploy TV_IP (--gpu FILE | --keep-gpu) [--no-build] [--dry-run]
+  tv.sh install TV_IP [IPK] [--no-restart] [--dry-run]
   tv.sh restart TV_IP [--dry-run]
   tv.sh rollback TV_IP BACKUP_ID [--dry-run]
 
-deploy    Upload the paired runtime binaries and restart the controller.
-          --build first rebuilds the paired tools, capture, both 1440p
-          encoders and the desktop client. --gpu adds a GPU sender built for
-          the same capture revision; without it the TV keeps its GPU sender.
-install   Install a full IPK (default: the one for appinfo.json's version),
-          wait for the installer's result, then restart the controller.
-          --build runs the deploy builds and packages existing 1080p senders
-          with the --gpu sender. Use tv.sh build-ipk to rebuild 1080p too.
+deploy    Development shortcut: rebuild and upload only the paired runtime,
+          capture and 1440p encoders, then restart the controller. It does not
+          update the 1080p senders, app files or version: use
+          tv.sh build-install TV_IP to update every part. Choose the GPU
+          sender explicitly: --gpu FILE uploads one built for the same capture
+          revision, --keep-gpu leaves the TV's. --no-build uploads the
+          existing outputs.
+install   Install a full IPK (default: the one tv.sh build-ipk made for
+          appinfo.json's version), wait for the installer's result, then
+          restart the controller. tv.sh build-install TV_IP builds and installs.
           --no-restart leaves the controller alone, as Homebrew Channel does,
           to test how the app replaces it.
 restart   Restart the controller so it runs the installed binaries.
@@ -43,7 +45,8 @@ shift 2
 backup=
 gpu=
 ipk=
-build=false
+build=true
+keep_gpu=false
 dry_run=false
 restart=true
 if [[ ! "$tv" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
@@ -65,13 +68,18 @@ fi
 while (( $# )); do
     case "$1" in
         --build)
-            [[ "$mode" == deploy || "$mode" == install ]] || { usage >&2; exit 2; }
-            build=true
+            if [[ "$mode" == install ]]; then
+                echo "install --build is gone: it repackaged old 1080p senders. Use tools/dev/tv.sh build-install $tv." >&2
+                exit 2
+            fi
+            [[ "$mode" == deploy ]] || { usage >&2; exit 2; }
             ;;
+        --no-build) [[ "$mode" == deploy ]] || { usage >&2; exit 2; }; build=false ;;
+        --keep-gpu) [[ "$mode" == deploy ]] || { usage >&2; exit 2; }; keep_gpu=true ;;
         --dry-run) dry_run=true ;;
         --no-restart) [[ "$mode" == install ]] || { usage >&2; exit 2; }; restart=false ;;
         --gpu)
-            [[ ( "$mode" == deploy || "$mode" == install ) && $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
+            [[ "$mode" == deploy && $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
             gpu=$2
             shift
             ;;
@@ -84,10 +92,14 @@ build_all() {
     "$here/tv.sh" build
     "$root/tools/diagnostics/x264-shared/build-arm64.sh" --1440p
     "$root/tools/diagnostics/jpeg-shared/build.sh" --1440p
-    "$here/desktop.sh" build
 }
 
 if [[ "$mode" == deploy ]]; then
+    if [[ -z "$gpu" && "$keep_gpu" == false ]] || [[ -n "$gpu" && "$keep_gpu" == true ]]; then
+        echo "Choose the GPU sender: --gpu FILE, or --keep-gpu to leave the TV's. See docs/handoff.md#builds." >&2
+        exit 2
+    fi
+    echo "deploy updates only the paired runtime, capture and 1440p encoders. Use tv.sh build-install to update every part." >&2
     sources=(
         "$root/build/paired/woscap-control-arm64"
         "$root/build/paired/woscap-worker-arm64"
@@ -106,7 +118,8 @@ if [[ "$mode" == deploy ]]; then
     fi
     if "$dry_run"; then
         printf 'TV %s\n' "$tv"
-        "$build" && printf 'Build the paired tools, capture, 1440p encoders and desktop first.\n'
+        "$build" && printf 'Build the paired tools, capture and 1440p encoders first.\n'
+        "$keep_gpu" && printf 'Keep the GPU sender on the TV.\n'
         for i in "${!targets[@]}"; do
             printf '  %s -> %s\n' "${sources[i]}" "${targets[i]}"
         done
@@ -117,30 +130,19 @@ if [[ "$mode" == deploy ]]; then
         [[ -s "$source" ]] || { echo "Missing build artifact $source. Use deploy --build." >&2; exit 1; }
     done
 elif [[ "$mode" == install ]]; then
-    if "$build"; then
-        [[ -n "$gpu" ]] || { echo "install --build needs --gpu FILE: the GPU sender to package." >&2; exit 2; }
-        [[ -s "$gpu" ]] || { echo "Missing GPU sender $gpu." >&2; exit 1; }
-    elif [[ -n "$gpu" ]]; then
-        echo "--gpu goes with install --build. Otherwise package the IPK with H264_GPU_BINARY." >&2
-        exit 2
-    fi
     version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$root/apps/tv/webos-app/appinfo.json")
-    [[ -n "$ipk" ]] || ipk="$root/build/paired/org.webosbrew.woscap_${version}_all.ipk"
+    [[ -n "$ipk" ]] || ipk="$root/build/tv/paired/org.webosbrew.woscap_${version}_all.ipk"
     if "$dry_run"; then
         printf 'TV %s\n' "$tv"
-        "$build" && printf 'Run deploy builds and package existing 1080p senders with GPU sender %s.\n' "$gpu"
         printf 'Install %s, then restart the controller.\n' "$ipk"
         exit 0
     fi
-    if "$build"; then
-        build_all
-        H264_GPU_BINARY=$gpu "$here/tv-package.sh" >/dev/null
-    fi
-    [[ -s "$ipk" ]] || { echo "Missing package $ipk. Build it with tools/dev/tv.sh package." >&2; exit 1; }
-    for input in "$root"/build/paired/{woscap-control-arm64,woscap-worker-arm64,woscapd-arm32,capture-1440p-arm32.so,tv-probe-arm32} \
+    [[ -s "$ipk" ]] || { echo "Missing package $ipk. Build it with tools/dev/tv.sh build-ipk." >&2; exit 1; }
+    # An incremental package (tv.sh package) must not be older than the outputs it holds.
+    [[ "$ipk" != "$root/build/paired/"* ]] || for input in "$root"/build/paired/{woscap-control-arm64,woscap-worker-arm64,woscapd-arm32,capture-1440p-arm32.so,tv-probe-arm32} \
         "$root"/build/1440p-stream/{x264-shared,jpeg-1440p}; do
         if [[ -e "$input" && "$input" -nt "$ipk" ]]; then
-            echo "$input is newer than $ipk. Package again, or use install --build." >&2
+            echo "$input is newer than $ipk. Package again, or use tv.sh build-install." >&2
             exit 1
         fi
     done

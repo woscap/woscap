@@ -1,6 +1,6 @@
 # Testing
 
-Run `tools/dev/tv.sh test` after pulling the [Go image](development.md#paired-homebrew-preview).
+Run `tools/dev/tv.sh test` after pulling the Go image once (`podman pull docker.io/library/golang:1.26`).
 For hardware tests, check `tools/dev/tv.sh "$TV_IP" status` first. A new
 stream interrupts the current viewer. Save the sender log before starting
 another stream.

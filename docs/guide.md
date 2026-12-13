@@ -1,49 +1,77 @@
 # Using woscap
 
 This preview has been tested on a rooted 2025 LG B5 OLED48B5PUA with
-Homebrew Channel and a Linux PC on the same LAN. Other models and firmware
-are unverified. The package includes both ARM32 and ARM64 binaries.
-The browser client is under active test. See [browser status](browser-client.md) and [pairing design](browser-pairing.md).
+Homebrew Channel, watched in Chrome on a Linux PC on the same LAN. Other
+models and firmware are unverified. The package includes both ARM32 and ARM64
+binaries. The browser player is still under test: see
+[browser status](browser-client.md) and [pairing design](browser-pairing.md).
 
 ## Install and pair
 
-1. Get a matching TV IPK, desktop application and helper from the same
-   [development build](development.md). There is no standalone installer yet.
-   The TV app uses the earlier 4K Test package ID, so installing it can
-   replace that preview.
-2. Install the IPK through Homebrew Channel. Open **woscap** and choose
-   **Pair a device**. Pairing enables the controller at boot.
-3. From the repository root on the PC, run `tools/dev/desktop.sh run-paired`.
-   Select the TV and enter its three words within two minutes. Keep the
-   words private. A paired computer can view the TV interface, wake the
+1. Build the TV package and the client as described in
+   [Building woscap](build.md). There is no standalone installer yet.
+2. Install the IPK through Homebrew Channel. Open **woscap** on the TV.
+3. Choose the client. By default the TV sends browsers to the published
+   player at [woscap.github.io](https://woscap.github.io/). To use the player
+   from your own build, run it on the PC, then on the TV select the gear in the
+   top-right corner, **Advanced settings**, and under **Streaming client URL** choose
+   **Use local development client (localhost:45830)**:
+
+   ```sh
+   build/paired/woscap player
+   ```
+
+4. On the TV, choose **Pair a device**. The TV shows three words and the
+   addresses it can be reached at, such as `http://tv-eth0.local`. Type one
+   into your browser's address bar. If the name does not open, type the IP
+   address shown next to it: some browsers accept only the IP address. The
+   page sends you on to the player.
+5. Type the three words and choose **Pair** within two minutes. Keep the
+   words private. A paired browser can view the TV interface, wake the
    display, send remote commands and replace an active stream.
 
-The desktop remembers the TV. Use **Change TV** to select another one.
-To revoke access, open **Paired computers** on the TV and choose **Forget**.
+The browser remembers the TV and signs in by itself next time. A browser
+paired with one streaming client URL must pair again to use the other. To revoke
+access, open **Paired browsers** on the TV and choose **Forget**, or choose
+**More → Forget this TV…** in the player.
 
 ## Watch and control
 
-Try **1080p60 - MJPEG (fixed quality)** at Q50. Choose **Audio** if wanted
-and press **Start**. Starting playback can wake the display. Only one
-computer can stream at a time.
+Choose a format and press **Start**. Starting playback can wake the display.
+Only one device can stream at a time.
+
+| Format | Use it for |
+| --- | --- |
+| **JPEG tiles 1080p60** (default) | Menus, desktops and most games. Lowest delay; quality falls automatically under heavy motion. |
+| **H.264 1080p60** | Fast camera movement. Encoded on the TV's GPU; set the bitrate in Mb/s. About 15 ms more delay. |
+| **MJPEG 1080p60** | Fixed quality. Uses far more bandwidth: about 17 Mb/s at quality 50 on a still menu. |
+
+**Scaling**, **Deblock** and the sound toggle change how the picture plays on
+the PC. Changing any setting restarts a playing stream.
 
 Playback follows the active HDMI input. On Home, in an app or when HDMI
 loses signal, the stream can show the TV interface. Keep that in mind
 before opening a screen with personal information.
 
-Right-click for **Remote Control**. Selecting an input switches the TV
-immediately. The mouse controls the webOS pointer only while the TV
-interface is visible. Format names give targets. Check **Stream diagnostics**
-for the actual preview rate.
+- **Remote:** the arrow keys, Enter and Backspace work as the remote. **Back**
+  and **Home** are in the top bar, and right-clicking the picture opens more TV
+  actions.
+- **Pointer:** the mouse controls the webOS pointer only while the TV's own
+  screens are shown.
+- **Input:** the input menu in the top bar switches the TV immediately.
+- **More:** **Stats for nerds** shows the actual frame rate and delay.
+  **TV panel off** turns off the panel while you stream. **Save event log**
+  saves a log to attach to bug reports. The menu ends with the player's and the
+  TV's versions, and says when they differ.
 
 ## Troubleshooting
 
 | Symptom | What to try |
 | --- | --- |
-| TV missing | Choose **Enter address manually** and enter the IPv4 address shown on the TV. Check that both devices can reach each other on the LAN. |
-| Pairing expired | Start **Pair a device** again for fresh words. |
-| Connection failed | Turn on the TV and select **Retry connection**. Wake-on-LAN depends on the TV and a saved Ethernet address. |
-| Paired but no video | Check HDMI signal, close competing capture apps and check the LAN firewall. Control uses TCP 45820 and media uses a dynamically assigned UDP port. |
+| The `.local` address does not open | Use the IP address shown next to it on the TV. Check that the PC and TV are on the same LAN. |
+| Pairing expired | Choose **Pair a device** on the TV again for fresh words. |
+| Connection failed | Turn on the TV and reload the page. Wake-on-LAN depends on the TV and a saved Ethernet address. |
+| Paired but no video | Check the HDMI signal, close competing capture apps and check the LAN firewall. The TV uses TCP 80 and UDP 45821 and 45823. |
 | Missing capture role | Reinstall the complete IPK through Homebrew Channel. Copying the executable alone cannot register the service. |
 | Slow TV menus | The fallback screenshot path ran at about 6 fps on the B5. [Capture measurements](research/capture.md) |
 

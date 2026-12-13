@@ -151,6 +151,9 @@ func runBrowserBridge(ctx context.Context, ip string, args []string) error {
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Cache-Control", "no-store")
+			if serveVersion(w, r) {
+				return
+			}
 			files.ServeHTTP(w, r)
 		}),
 	}
@@ -700,6 +703,9 @@ func runPlayerPage(ctx context.Context, args []string) error {
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Cache-Control", "no-store")
+			if serveVersion(w, r) {
+				return
+			}
 			files.ServeHTTP(w, r)
 		}),
 	}
@@ -709,10 +715,21 @@ func runPlayerPage(ctx context.Context, args []string) error {
 	}
 	go func() { <-ctx.Done(); page.Close() }()
 	fmt.Printf("Player page: http://localhost:%d/\n", port)
-	fmt.Println("On the TV, choose Pair a device and open the browser address it shows. Press Ctrl+C to stop.")
+	fmt.Println("On the TV, set the gear's Streaming client URL to the local development client, choose Pair a device and open the address it shows. Press Ctrl+C to stop.")
 	if err := page.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
 }
 
+// serveVersion answers /version.json with this helper's version. The player
+// page shows it; the published site gets the same file from
+// tools/release/build-site.py.
+func serveVersion(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path != "/version.json" {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"version": version})
+	return true
+}

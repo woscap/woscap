@@ -179,6 +179,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 #more > :is(button, a):hover:not(:disabled), #more > :is(button, a):focus-visible { background: var(--hover); outline: none; }
 #more [aria-checked=true] { color: var(--accent); }
 #more .destructive:not(:disabled) { color: var(--error); }
+#more .versions { margin: 4px 10px 6px; font-size: 0.85em; color: var(--muted, #9a9a9a); font-variant-numeric: tabular-nums; }
+#more .versions.mismatch { color: var(--error); }
 #more .sep { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
 
 /* ---- The picture ---- */

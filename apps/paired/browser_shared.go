@@ -61,6 +61,7 @@ type browserEvent struct {
 	Reply        b64u         `json:"reply,omitempty"`
 	TV           b64u         `json:"tv,omitempty"`
 	TVName       string       `json:"tvName,omitempty"`
+	TVVersion    string       `json:"tvVersion,omitempty"`
 	Nonce        b64u         `json:"nonce,omitempty"`
 	Signature    b64u         `json:"signature,omitempty"`
 	Certificates []certRecord `json:"certificates,omitempty"`

@@ -42,12 +42,13 @@ tools/dev/tv.sh build-ipk
 
 The first build downloads the toolchain and codecs. It writes a verified TV
 package and checksum under `build/tv/paired/`. No TV connection is needed.
-Install the IPK through Homebrew Channel. See the [TV build details](docs/development.md#build-a-tv-package),
-[Linux desktop build](docs/development.md#desktop-build) and [usage guide](docs/guide.md).
+Install the IPK through Homebrew Channel. See [Building woscap](docs/build.md) for the requirements,
+installing from the PC and the client, the [TV build details](docs/development.md#build-a-tv-package),
+[legacy desktop client](docs/development.md#legacy-native-desktop-client) and [usage guide](docs/guide.md).
 
 ## Project guides
 
-- **Development** — [Build and update](docs/development.md), [tests](docs/testing.md),
+- **Development** — [Build](docs/build.md), [development and updates](docs/development.md), [tests](docs/testing.md),
   [architecture](docs/architecture.md) and [protocol](docs/protocol.md)
 - **Distribution** — [Initial release plan](docs/initial-release.md), [release review](docs/release-review.md) and [credits](docs/credits.md)
 - **Research** — [Hardware and codec results](docs/research/README.md) and [GPU build history](docs/handoff.md)

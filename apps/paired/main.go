@@ -52,7 +52,7 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("stream worker has no local control interface")
 		}
 		if len(args) < 3 || len(args) > 4 {
-			return errors.New("usage: local STATE_DIR pair|pair-cancel|computers|forget|browsers|browser-forget|browser-origins [ARG]")
+			return errors.New("usage: local STATE_DIR pair|pair-cancel|computers|forget|browsers|browser-forget|browser-origins|version [ARG]")
 		}
 		conn, err := net.DialTimeout("unix", filepath.Join(args[1], "control.sock"), time.Second)
 		if err != nil {

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Build, package, update and control woscap on the TV.
 #
-#   tv.sh build | test | capture       build or test the paired tools (containers)
+# The three everyday commands (see docs/development.md):
+#   tv.sh build-ipk                    build the complete TV package in Podman
+#   tv.sh build-install TV_IP          build-ipk, then install it on the TV
+#   tv.sh client                       build the PC helper and the browser site
+#
+#   tv.sh build | test | capture       build or test the paired tools (needs WEBOS_SDK)
 #   tv.sh build-ipk [--ares]          build a complete TV package in Podman
 #   tv.sh package [--ares]            package existing outputs with H264_GPU_BINARY
 #   tv.sh check TV_IP                  read-only: what is out of date, and where
@@ -16,6 +21,9 @@ here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
 out="$root/build/paired"
 image=docker.io/library/golang:1.26
+# The package version, stamped into every Go binary (apps/paired/version.go).
+version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$root/apps/tv/webos-app/appinfo.json")
+stamp="-X main.version=$version"
 go_in_container() {
     mkdir -p "$out/cache" "$out/modules" "$out/home"
     podman run --rm --pull=never --userns=keep-id --security-opt label=disable \
@@ -28,15 +36,25 @@ case "${1:-}" in
         exec "$here/tv-deploy.sh" "$@"
         ;;
     build)
-        go_in_container sh -ec '
-            CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../../build/paired/woscap .
-            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvcontrol -o ../../build/paired/woscap-control-arm64 .
-            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvworker -o ../../build/paired/woscap-worker-arm64 .
+        go_in_container env STAMP="$stamp" sh -ec '
+            CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$STAMP" -o ../../build/paired/woscap .
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -tags tvcontrol -o ../../build/paired/woscap-control-arm64 .
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -tags tvworker -o ../../build/paired/woscap-worker-arm64 .
         '
         "$here/tv-capture.sh"
         ;;
     capture)
         exec "$here/tv-capture.sh"
+        ;;
+    client)
+        go_in_container env CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$stamp" -o ../../build/paired/woscap .
+        python3 "$root/tools/release/build-site.py"
+        printf '%s\n%s\n' "$out/woscap" "$root/build/site"
+        ;;
+    build-install)
+        [[ $# == 2 ]] || { echo "Usage: $0 build-install TV_IP" >&2; exit 2; }
+        ipk=$("$root/tools/tv-build/build.sh")
+        exec "$here/tv-deploy.sh" install "$2" "$ipk"
         ;;
     check)
         exec "$here/tv-check.sh" "${@:2}"

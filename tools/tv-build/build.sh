@@ -27,4 +27,10 @@ ipk=$("${run[@]}" --network=none "$image" bash -ec '
     sha256sum "$(basename "$ipk")" >"$(basename "$ipk").sha256"
     echo "$ipk"
 ' bash "$@")
+# The PC helper must speak the same protocol as the TV's controller and worker:
+# install the one this build made, and stage the browser site from the same tree.
+mkdir -p "$root/build/paired"
+cp -f "$out/paired/woscap" "$root/build/paired/woscap.new"
+mv -f "$root/build/paired/woscap.new" "$root/build/paired/woscap"
+python3 "$root/tools/release/build-site.py" >&2
 printf '%s/paired/%s\n' "$out" "${ipk##*/}"

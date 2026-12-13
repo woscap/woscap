@@ -10,8 +10,13 @@ Status: in preparation. The B5 is the only TV with end-to-end test evidence.
 4. Compare the GPU sender with the B5-tested baseline. Resolve the current mismatch between the default package build and the accepted `build/gpu-live/gpu-shared` sender before allowing a release tag to publish the IPK.
 5. Choose a license for project code; inventory redistribution notices for bundled codecs, shaders and model assets. Add complete notices to the package and source archive.
 6. Test IPK first install, pairing, browser and desktop playback, reboot, upgrade, revocation and uninstall on the B5. Record exact model and firmware. Do not claim support for other models until their owners test them.
-7. Create a version tag matching `apps/tv/webos-app/appinfo.json`, attach the verified IPK and checksum to a draft GitHub release, then publish the release after review. A portable Linux desktop package remains separate work; the source build is available now.
+7. Create a version tag matching `apps/tv/webos-app/appinfo.json` and prepare a draft GitHub release. Generate `org.webosbrew.woscap.manifest.json` with `tools/release/make-manifest.py` and attach it with the verified IPK and checksum.
+8. Publish the release after reviewing those assets. The static `https://woscap.github.io/repo.json` catalog remains empty until a public release with both the manifest and IPK exists. A portable Linux desktop package remains separate work; the source build is available now.
 
 The [release review](release-review.md) contains other code and packaging risks,
 including request validation before stream replacement and TV capability
 negotiation. Close those before calling the release stable.
+
+## First CI candidate
+
+The clean build from source commit `b809193` passed in [Actions run 49062848649](https://github.com/woscap/woscap/actions/runs/49062848649). The IPK SHA-256 is `2d4bb8403072fff6045d2e7c1c9f4becfae109b45474de6f2af55ae80d602950`. Its embedded GPU sender SHA-256 is `c6e0299cce3178b6625135a9e8e7c01046b203f3e39e5ec5d059fba49ebf447f`; the local B5-accepted `gpu-live` sender is `4938692dca0c43891cb3fc1eb800b49a9a3f87b86947e20267ae1a461c91e987`. The binary mismatch blocks publishing this candidate.

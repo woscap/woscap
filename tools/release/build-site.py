@@ -12,6 +12,7 @@ if destination.exists():
 shutil.copytree(source, destination)
 shutil.copy2(root / "site/coi.js", destination / "coi.js")
 shutil.copy2(root / "site/coi-sw.js", destination / "coi-sw.js")
+shutil.copy2(root / "site/icon.png", destination / "icon.png")
 index = destination / "index.html"
 html = index.read_text()
 old = '<script type="module" src="main.js"></script>'

@@ -16,6 +16,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y podman
       - name: Build and verify TV package
         run: tools/dev/tv.sh build-ipk
+      - name: Create Homebrew Channel manifest candidate
+        run: |
+          ipk=$(find build/tv/paired -maxdepth 1 -name "org.webosbrew.woscap_*.ipk" -print -quit)
+          python3 tools/release/make-manifest.py "$ipk" "v$(python3 -c 'import json; print(json.load(open("apps/tv/webos-app/appinfo.json"))["version"])')" build/tv/paired/org.webosbrew.woscap.manifest.json
       - name: Check package checksum
         run: |
           cd build/tv/paired
@@ -26,5 +30,6 @@ jobs:
           path: |
             build/tv/paired/*.ipk
             build/tv/paired/*.ipk.sha256
+            build/tv/paired/*.manifest.json
           if-no-files-found: error
           retention-days: 30

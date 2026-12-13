@@ -10,7 +10,7 @@ Status: in preparation. The B5 is the only TV with end-to-end test evidence.
 4. Compare the GPU sender with the B5-tested baseline. Resolve the current mismatch between the default package build and the accepted `build/gpu-live/gpu-shared` sender before allowing a release tag to publish the IPK.
 5. Choose a license for project code; inventory redistribution notices for bundled codecs, shaders and model assets. Add complete notices to the package and source archive.
 6. Test IPK first install, pairing, browser and desktop playback, reboot, upgrade, revocation and uninstall on the B5. Record exact model and firmware. Do not claim support for other models until their owners test them.
-7. Create a version tag matching `apps/tv/webos-app/appinfo.json` and prepare a draft GitHub release. Generate `org.webosbrew.woscap.manifest.json` with `tools/release/make-manifest.py` and attach it with the verified IPK and checksum.
+7. Create a version tag matching `apps/tv/webos-app/appinfo.json`. Run **Prepare TV release draft** with the successful package candidate run ID and tag. Its gates require a license, matching source commit, checksum, manifest and B5-tested GPU sender hash.
 8. Publish the release after reviewing those assets. The static `https://woscap.github.io/repo.json` catalog remains empty until a public release with both the manifest and IPK exists. A portable Linux desktop package remains separate work; the source build is available now.
 
 The [release review](release-review.md) contains other code and packaging risks,

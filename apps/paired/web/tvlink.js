@@ -84,12 +84,14 @@ function verifiedCertificates(tvIdentity, records, now = Date.now() / 1000) {
     try {
       const hash = fromB64u(record.hash), signature = fromB64u(record.signature);
       if (hash.length !== 32 || !(record.notAfter > now)) continue;
-      const message = new Uint8Array(26 + 32 + 16);
-      message.set(utf8("woscap/transport-cert/1"));
-      message.set(hash, 26);
+      // Must match certRecordMessage in transport.go: prefix, hash, notBefore, notAfter.
+      const prefix = utf8("woscap/transport-cert/1");
+      const message = new Uint8Array(prefix.length + 32 + 16);
+      message.set(prefix);
+      message.set(hash, prefix.length);
       const view = new DataView(message.buffer);
-      view.setBigUint64(58, BigInt(record.notBefore));
-      view.setBigUint64(66, BigInt(record.notAfter));
+      view.setBigUint64(prefix.length + 32, BigInt(record.notBefore));
+      view.setBigUint64(prefix.length + 40, BigInt(record.notAfter));
       if (ed25519.verify(signature, message, tvIdentity)) {
         out.push({ hash, notBefore: record.notBefore, notAfter: record.notAfter });
       }

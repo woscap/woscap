@@ -123,7 +123,7 @@ func FuzzCPaceResponder(f *testing.F) {
 }
 
 func FuzzDiscoveryDisplayName(f *testing.F) {
-	f.Add("TV\\ Stream\\ 0123abcd")
+	f.Add("woscap\\ 0123abcd")
 	f.Add("\\000\\001")
 	f.Fuzz(func(t *testing.T, s string) {
 		name := discoveryDisplayName(s)

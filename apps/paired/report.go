@@ -1,7 +1,7 @@
 package main
 
 // TV report (docs/tv-capabilities.md): on request, the controller runs
-// tv-stream-probe and keeps its output, and tv-stream-connect --report
+// woscap-probe and keeps its output, and woscap --report
 // saves it on the computer. The probe's output goes to a file while it runs.
 // If the TV hangs or restarts, the next report includes that file, and the
 // section that did not finish is skipped until the app version changes.
@@ -69,9 +69,9 @@ func (c *controller) startReport(req request) (json.RawMessage, error) {
 	if streaming {
 		return nil, errors.New("Stop the stream before making a TV report.")
 	}
-	probe := filepath.Join(c.assets, "tv-stream-probe")
+	probe := filepath.Join(c.assets, "woscap-probe")
 	if _, err := os.Stat(probe); err != nil {
-		return nil, errors.New("This version of TV Stream on the TV cannot make a TV report. Update the app on the TV.")
+		return nil, errors.New("This version of woscap on the TV cannot make a TV report. Update the app on the TV.")
 	}
 	dir := filepath.Join(c.dir, "reports")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -132,7 +132,7 @@ func makeReport(probe string, args []string, dir, version string) (string, error
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", append([]string{probe}, args...)...)
 	cmd.Stdout, cmd.Stderr = out, stderr
-	cmd.Env = append(os.Environ(), "TVSTREAM_PROBE_SKIP="+strings.Join(reportSkips(dir, version), " "))
+	cmd.Env = append(os.Environ(), "WOSCAP_PROBE_SKIP="+strings.Join(reportSkips(dir, version), " "))
 	// The probe starts helpers; a timeout stops all of them.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -167,7 +167,7 @@ func makeReport(probe string, args []string, dir, version string) (string, error
 	// Only a finished run removes the partial file.
 	_ = os.Remove(partial)
 	pruneReports(dir)
-	if runErr != nil && !strings.HasPrefix(text, "tv-stream-report") {
+	if runErr != nil && !strings.HasPrefix(text, "woscap-report") {
 		return text, runErr
 	}
 	return text, nil
@@ -282,7 +282,7 @@ func requestReport(ctx context.Context, id identity, tv savedTV, req request) er
 		options += " hw-encoder"
 	}
 	if _, err := call(request{Op: "report", Report: options}); err != nil {
-		if err.Error() == "unknown TV Stream operation" {
+		if err.Error() == "unknown woscap operation" {
 			return errors.New("Update the app on the TV to make a TV report.")
 		}
 		return err

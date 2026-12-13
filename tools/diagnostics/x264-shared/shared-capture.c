@@ -18,7 +18,7 @@ static void notify(struct frame_ring *ring)
 
 struct frame_ring *shared_capture_open(const char *path, int width, int height)
 {
-    static const char prefix[] = "/tmp/tvstream-x264.";
+    static const char prefix[] = "/tmp/woscap-x264.";
     if (width != RING_WIDTH || height != RING_HEIGHT || !path ||
         strncmp(path, prefix, sizeof(prefix) - 1) ||
         strlen(path + sizeof(prefix) - 1) != 6 ||

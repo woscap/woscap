@@ -3,10 +3,10 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$here/../../.." && pwd)
-legacy=${TVSTREAM_LEGACY_LAUNCHER:-"$root/../tv-stream/tv-stream.sh"}
+legacy=${WOSCAP_LEGACY_LAUNCHER:-"$root/../woscap/woscap.sh"}
 run_legacy() {
   if [[ ! -x "$legacy" ]]; then
-    printf 'Legacy TV launcher is missing at %s. Set TVSTREAM_LEGACY_LAUNCHER to its path.\n' "$legacy" >&2
+    printf 'Legacy TV launcher is missing at %s. Set WOSCAP_LEGACY_LAUNCHER to its path.\n' "$legacy" >&2
     exit 1
   fi
   exec "$legacy" "$@"
@@ -47,7 +47,7 @@ while (( $# )); do
     *) exit 2 ;;
   esac
 done
-if [[ "$send_only" == 1 && -n "${TVSTREAM_DIRECT_MJPEG:-}" ]]; then
+if [[ "$send_only" == 1 && -n "${WOSCAP_DIRECT_MJPEG:-}" ]]; then
   # The GUI owns the write end. EOF also arrives when the GUI is killed.
   sender_group=$$
   (
@@ -58,7 +58,7 @@ if [[ "$send_only" == 1 && -n "${TVSTREAM_DIRECT_MJPEG:-}" ]]; then
 fi
 release_capture() {
   # 720p H.264 and the 1080p JPEG modes use separate TV capture services
-  # (tvstream and tvstream4k). A service keeps HDMI capture after its session
+  # (woscap and woscap). A service keeps HDMI capture after its session
   # ends, even after a stop request, and the other service then receives no
   # frames. Restart the other mode's service; webOS starts it on demand.
   ssh -n -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" \
@@ -77,14 +77,14 @@ export STREAM_RECEIVER
 run_with_pcm() {
   local pcm= video status=0
   if [[ "$audio" == 1 && "$shared_pcm" == 1 ]]; then
-    local pcm_sender=${TVSTREAM_PCM_SENDER:-"$root/build/4k30-test/build/pcm-sender"}
+    local pcm_sender=${WOSCAP_PCM_SENDER:-"$root/build/4k30-test/build/pcm-sender"}
     if [[ ! -x "$pcm_sender" ]]; then
       echo "Build the PCM sender first: tools/diagnostics/jpeg-shared/build.sh" >&2
       exit 1
     fi
-    scp -q -o BatchMode=yes "$pcm_sender" "root@$tv:/tmp/tvstream-pcm-sender"
+    scp -q -o BatchMode=yes "$pcm_sender" "root@$tv:/tmp/woscap-pcm-sender"
     ssh -n -tt -o BatchMode=yes -o ServerAliveInterval=5 "root@$tv" \
-      "exec /tmp/tvstream-pcm-sender $STREAM_RECEIVER $(( ${STREAM_PORT:-5600} + 1 ))" &
+      "exec /tmp/woscap-pcm-sender $STREAM_RECEIVER $(( ${STREAM_PORT:-5600} + 1 ))" &
     pcm=$!
   fi
   "$@" &
@@ -101,7 +101,7 @@ run_with_pcm() {
 }
 
 if [[ "$send_only" == 1 && "$codec" == h264 ]]; then
-  release_capture tvstream4k
+  release_capture woscap
   # The legacy launcher does not know --shared-pcm.
   legacy_args=()
   for argument in "${args[@]}"; do
@@ -119,7 +119,7 @@ if [[ "$send_only" == 1 && ( "$codec" == h264-software || "$codec" == h264-softw
     frames|mpegts) ;;
     *) echo "Unsupported X264_TRANSPORT: $X264_TRANSPORT (expected frames or mpegts)" >&2; exit 2 ;;
   esac
-  release_capture tvstream
+  release_capture woscap
   fps=30
   encode_options=deblock=1:cabac=1
   if [[ "$codec" == h264-software-60 ]]; then
@@ -130,7 +130,7 @@ if [[ "$send_only" == 1 && ( "$codec" == h264-software || "$codec" == h264-softw
   vbv_kbit=$(( bitrate * 1000 * 2 / fps ))
   export X264_PARAMS=${X264_PARAMS:-$encode_options:intra-refresh=1:keyint=$fps:vbv-bufsize=$vbv_kbit}
   export STREAM_PORT=${STREAM_PORT:-5600}
-  export TVSTREAM_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-86400}
+  export WOSCAP_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-86400}
   run_with_pcm "$here/../x264-shared/run.sh" "root@$tv"
 fi
 if [[ "$send_only" == 1 && "$codec" == h264-gpu-60 ]]; then
@@ -139,11 +139,11 @@ if [[ "$send_only" == 1 && "$codec" == h264-gpu-60 ]]; then
   # qp=14 lets calm scenes use the spare bitrate.
   export X264_SHARED_BINARY=${H264_GPU_BINARY:-"$root/build/gpu-mpeg2/gpu-shared"}
   [[ -x "$X264_SHARED_BINARY" ]] || { echo "Build the GPU sender first: tools/diagnostics/gpu-mpeg2/build-gpu.sh" >&2; exit 1; }
-  release_capture tvstream
+  release_capture woscap
   export X264_TRANSPORT=frames X264_DIRECT=0 X264_RT=0 X264_STATIC_HINTS=0 X264_SYNC_SEND=0
   export STREAM_FPS=60 X264_MBPS="$bitrate" X264_THREADS=3 X264_PARAMS=${H264_GPU_PARAMS:-half=0:qp=14}
   export STREAM_PORT=${STREAM_PORT:-5600}
-  export TVSTREAM_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-86400}
+  export WOSCAP_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-86400}
   run_with_pcm "$here/../x264-shared/run.sh" "root@$tv"
 fi
 if [[ "$send_only" != 1 || ( "$codec" == mjpeg && "$audio" == 1 && "$shared_pcm" == 0 ) ]]; then
@@ -169,15 +169,15 @@ case "$codec" in
     export JPEG_TARGET_MBPS=${JPEG_TARGET_MBPS:-60} ;;
   *) echo "Unsupported stream codec $codec" >&2; exit 2 ;;
 esac
-release_capture tvstream
+release_capture woscap
 if [[ "$size" == 1920x1080 ]]; then
   export JPEG_Q="$quality" JPEG_OPT="$mode" JPEG_AUDIO="$((audio && shared_pcm))" STREAM_PORT=${STREAM_PORT:-5600}
-  export TVSTREAM_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-86400}
+  export WOSCAP_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-86400}
   exec "$here/../jpeg-shared/run.sh" "root@$tv"
 fi
 [[ "$mode" == 0 ]] || { echo "This JPEG mode requires 1080p." >&2; exit 2; }
 export STOP_PICCAP=1 CAPTURE=local ENCODER=mjpeg STREAM_SIZE="$size" STREAM_FPS=60
 export HDMI_AUDIO=0 PICCAP_VSYNC=off LATEST_FRAME=0 MJPEG_QUALITY="$quality" PLAYBACK=none
 # test-direct.sh accepts at most 999 s; it is not patched like the 1080p runners.
-export TVSTREAM_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-999}
+export WOSCAP_HDMI_INPUT="$input" DIRECT_PREVIEW_SECONDS=${DIRECT_PREVIEW_SECONDS:-999}
 exec "$root/build/4k30-test/test-direct.sh" "root@$tv"

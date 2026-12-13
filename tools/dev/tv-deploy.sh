@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update TV Stream on an installed development TV over SSH. Run through tv.sh.
+# Update woscap on an installed development TV over SSH. Run through tv.sh.
 set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
@@ -89,17 +89,17 @@ build_all() {
 
 if [[ "$mode" == deploy ]]; then
     sources=(
-        "$root/build/paired/tv-stream-control-arm64"
-        "$root/build/paired/tv-stream-worker-arm64"
-        "$root/build/paired/tv-stream-capture-arm32"
+        "$root/build/paired/woscap-control-arm64"
+        "$root/build/paired/woscap-worker-arm64"
+        "$root/build/paired/woscapd-arm32"
         "$root/build/paired/capture-1440p-arm32.so"
         "$root/build/1440p-stream/x264-shared"
         "$root/build/1440p-stream/jpeg-1440p"
         "$root/build/paired/tv-probe-arm32"
-        "$root/apps/tv/probe/tv-stream-probe.sh"
+        "$root/apps/tv/probe/woscap-probe.sh"
     )
-    targets=(bin/tv-stream-control bin/tv-stream-worker service/tv-stream-capture
-             service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p bin/tv-probe bin/tv-stream-probe)
+    targets=(bin/woscap-control bin/woscap-worker service/woscapd
+             service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p bin/tv-probe bin/woscap-probe)
     if [[ -n "$gpu" ]]; then
         sources+=("$gpu")
         targets+=(bin/gpu-shared)
@@ -125,7 +125,7 @@ elif [[ "$mode" == install ]]; then
         exit 2
     fi
     version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$root/apps/tv/webos-app/appinfo.json")
-    [[ -n "$ipk" ]] || ipk="$root/build/paired/org.webosbrew.tvstream4k_${version}_all.ipk"
+    [[ -n "$ipk" ]] || ipk="$root/build/paired/org.webosbrew.woscap_${version}_all.ipk"
     if "$dry_run"; then
         printf 'TV %s\n' "$tv"
         "$build" && printf 'Run deploy builds and package existing 1080p senders with GPU sender %s.\n' "$gpu"
@@ -137,7 +137,7 @@ elif [[ "$mode" == install ]]; then
         H264_GPU_BINARY=$gpu "$here/tv-package.sh" >/dev/null
     fi
     [[ -s "$ipk" ]] || { echo "Missing package $ipk. Build it with tools/dev/tv.sh package." >&2; exit 1; }
-    for input in "$root"/build/paired/{tv-stream-control-arm64,tv-stream-worker-arm64,tv-stream-capture-arm32,capture-1440p-arm32.so,tv-probe-arm32} \
+    for input in "$root"/build/paired/{woscap-control-arm64,woscap-worker-arm64,woscapd-arm32,capture-1440p-arm32.so,tv-probe-arm32} \
         "$root"/build/1440p-stream/{x264-shared,jpeg-1440p}; do
         if [[ -e "$input" && "$input" -nt "$ipk" ]]; then
             echo "$input is newer than $ipk. Package again, or use install --build." >&2
@@ -149,7 +149,7 @@ elif [[ "$mode" == install ]]; then
     printf 'Package %s, version %s\n' "$ipk" "$package_version"
 elif "$dry_run"; then
     if [[ "$mode" == restart ]]; then
-        printf 'Restart the TV Stream controller on %s.\n' "$tv"
+        printf 'Restart the woscap controller on %s.\n' "$tv"
     else
         printf 'Restore %s on %s and save a backup of the current binaries.\n' "$backup" "$tv"
     fi
@@ -160,13 +160,13 @@ fi
 # A stream is a running worker. Ask over SSH, so an unpaired PC can update
 # the TV too, for example to test pairing itself.
 workers() {
-    ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" 'pidof tv-stream-worker || :'
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" 'pidof woscap-worker || :'
 }
 running=$(workers) || { echo "Cannot reach root@$tv over SSH." >&2; exit 1; }
 if [[ -n "$running" ]]; then
     echo "Stopping the active stream for this update."
     ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" \
-        'for pid in $(pidof tv-stream-worker); do kill -TERM "$pid"; done' || :
+        'for pid in $(pidof woscap-worker); do kill -TERM "$pid"; done' || :
     for attempt in $(seq 1 20); do
         sleep 0.5
         running=$(workers) || :
@@ -174,7 +174,7 @@ if [[ -n "$running" ]]; then
     done
 fi
 if [[ -n "$running" ]]; then
-    echo "The TV must be idle. tv-stream-worker is still running: $running" >&2
+    echo "The TV must be idle. woscap-worker is still running: $running" >&2
     exit 1
 fi
 
@@ -202,7 +202,7 @@ tar -C "$work" -cf - . | ssh -o BatchMode=yes -o ConnectTimeout=5 \
     -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "root@$tv" "
         set -eu
         umask 077
-        base=/media/developer/apps/.tv-stream-deploy
+        base=/media/developer/apps/.woscap-deploy
         mkdir -p \"\$base\"
         stage=\$(mktemp -d \"\$base/upload.XXXXXX\")
         trap 'rm -rf \"\$stage\"' EXIT

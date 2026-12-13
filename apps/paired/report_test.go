@@ -13,9 +13,9 @@ func TestLastReportSection(t *testing.T) {
 		section  string
 		finished bool
 	}{
-		{"tv-stream-report 1\n[cpu]\nx\nstatus: done\n[gpu]\nhalf", "gpu", false},
-		{"tv-stream-report 1\n[cpu]\nstatus: done\n", "cpu", true},
-		{"tv-stream-report 1\n[cpu]\nstatus: done\n\n[end]\n", "", true},
+		{"woscap-report 1\n[cpu]\nx\nstatus: done\n[gpu]\nhalf", "gpu", false},
+		{"woscap-report 1\n[cpu]\nstatus: done\n", "cpu", true},
+		{"woscap-report 1\n[cpu]\nstatus: done\n\n[end]\n", "", true},
 		{"", "", true},
 	} {
 		section, finished := lastReportSection(test.text)
@@ -36,7 +36,7 @@ func TestReportArgs(t *testing.T) {
 
 func writeProbe(t *testing.T, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "tv-stream-probe")
+	path := filepath.Join(t.TempDir(), "woscap-probe")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -46,11 +46,11 @@ func writeProbe(t *testing.T, body string) string {
 func TestMakeReportSkipsUnfinishedSection(t *testing.T) {
 	dir := t.TempDir()
 	// An earlier run stopped inside [vulkan], as if the TV had restarted.
-	partial := "tv-stream-report 1\n[cpu]\nstatus: done\n[vulkan]\nlibrary: x\n"
+	partial := "woscap-report 1\n[cpu]\nstatus: done\n[vulkan]\nlibrary: x\n"
 	if err := os.WriteFile(filepath.Join(dir, "running.txt"), []byte(partial), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	probe := writeProbe(t, `echo "tv-stream-report 1"; echo "skip=$TVSTREAM_PROBE_SKIP args=$*"; echo "[end]"`)
+	probe := writeProbe(t, `echo "woscap-report 1"; echo "skip=$WOSCAP_PROBE_SKIP args=$*"; echo "[end]"`)
 	text, err := makeReport(probe, []string{"--hw-encoder"}, dir, "1.0")
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestMakeReportKeepsThree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	probe := writeProbe(t, `echo "tv-stream-report 1"; echo oops >&2; exit 3`)
+	probe := writeProbe(t, `echo "woscap-report 1"; echo oops >&2; exit 3`)
 	text, err := makeReport(probe, nil, dir, "1.0")
 	if err != nil {
 		t.Fatalf("a probe that printed a report should not fail the run: %v", err)

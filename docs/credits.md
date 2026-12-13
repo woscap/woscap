@@ -14,7 +14,7 @@ in the application's `licenses/` directory.
 The browser player embeds AMD's [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575)
 headers in `apps/paired/web/fsr/`, under the [MIT license](../apps/paired/web/fsr/LICENSE.txt)
 (Copyright 2021 Advanced Micro Devices). The bridge serves them to the
-browser, so they ship inside `tv-stream-connect`.
+browser, so they ship inside `woscap`.
 
 These references identify the sources used by the original prototype.
 Before distribution, inventory the linked encoder libraries, desktop

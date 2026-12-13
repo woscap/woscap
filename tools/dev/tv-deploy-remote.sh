@@ -15,21 +15,21 @@ backup_id=$3
 tv=${4:-TV_IP}
 base=${stage%/*}
 palm=/media/developer/apps/usr/palm
-app=$palm/applications/org.webosbrew.tvstream4k
-service=$palm/services/org.webosbrew.tvstream4k.service
-ctl=$app/bin/tv-stream-control
-state=$app/.tv-stream-state
-app_id=org.webosbrew.tvstream4k
-lock=/var/lib/webosbrew/tv-stream/.capture-test.lock
-recovery=/var/lib/webosbrew/tv-stream/.capture-recovery.lock
+app=$palm/applications/org.webosbrew.woscap
+service=$palm/services/org.webosbrew.woscap.service
+ctl=$app/bin/woscap-control
+state=$app/.woscap-state
+app_id=org.webosbrew.woscap
+lock=/var/lib/webosbrew/woscap/.capture-test.lock
+recovery=/var/lib/webosbrew/woscap/.capture-recovery.lock
 
 destination() {
     case "$1" in
-        bin/tv-stream-control|bin/tv-stream-worker|bin/x264-1440p|bin/jpeg-1440p|bin/gpu-shared)
+        bin/woscap-control|bin/woscap-worker|bin/x264-1440p|bin/jpeg-1440p|bin/gpu-shared)
             printf '%s/%s\n' "$app" "$1" ;;
-        service/tv-stream-capture|service/capture-1440p.so)
+        service/woscapd|service/capture-1440p.so)
             printf '%s/%s\n' "$service" "${1#service/}" ;;
-        *) echo "Unexpected TV Stream file: $1" >&2; return 1 ;;
+        *) echo "Unexpected woscap file: $1" >&2; return 1 ;;
     esac
 }
 
@@ -55,7 +55,7 @@ stop_controller() {
         if ! runtime_pid "$ctl" serve >/dev/null; then return 0; fi
         sleep 1
     done
-    echo "The TV Stream controller did not stop." >&2
+    echo "The woscap controller did not stop." >&2
     return 1
 }
 
@@ -67,7 +67,7 @@ start_controller() {
         fi
         sleep 1
     done
-    echo "The TV Stream controller did not start. See /var/lib/webosbrew/tv-stream-paired.log on the TV." >&2
+    echo "The woscap controller did not start. See /var/lib/webosbrew/woscap-paired.log on the TV." >&2
     return 1
 }
 
@@ -77,7 +77,7 @@ apply_snapshot() {
         path=$(destination "$relative") || return 1
         source=$snapshot/files/$relative
         if [ -f "$source" ]; then
-            next=$(mktemp "${path%/*}/.tv-stream-update.XXXXXX") || return 1
+            next=$(mktemp "${path%/*}/.woscap-update.XXXXXX") || return 1
             if ! cp -p "$source" "$next" || ! mv -f "$next" "$path"; then
                 rm -f "$next"
                 return 1
@@ -109,7 +109,7 @@ unowned_files() {
 
 install_package() {
     # Install from /tmp, where earlier manual installs succeeded.
-    ipk=/tmp/tv-stream-install.ipk
+    ipk=/tmp/woscap-install.ipk
     cp "$incoming/package.ipk" "$ipk"
     chmod 644 "$ipk"
     want=$(cat "$incoming/version")
@@ -165,11 +165,11 @@ install_package() {
 }
 
 [ -x "$ctl" ] && [ -d "$state" ] && [ -x "$app/manage.sh" ] || {
-    echo "Install and pair TV Stream on this TV first." >&2
+    echo "Install and pair woscap on this TV first." >&2
     exit 1
 }
 [ "$("$app/manage.sh" setup)" = '{}' ] || {
-    echo "The installed TV Stream capture service is missing its Luna role." >&2
+    echo "The installed woscap capture service is missing its Luna role." >&2
     exit 1
 }
 case "$mode" in
@@ -211,7 +211,7 @@ trap 'exit 1' HUP INT TERM
 start=$(sed 's/^.*) //' "/proc/$$/stat" | awk '{print $20}')
 printf '%s %s\n' "$$" "$start" > "$lock/owner"
 [ ! -d "$recovery" ] || { echo "Capture recovery is active." >&2; exit 1; }
-if runtime_pid "$app/bin/tv-stream-worker" worker >/dev/null; then
+if runtime_pid "$app/bin/woscap-worker" worker >/dev/null; then
     echo "A paired stream is starting or stopping. Wait for it to finish." >&2
     exit 1
 fi
@@ -219,7 +219,7 @@ fi
 if [ "$mode" = restart ]; then
     stop_controller
     start_controller
-    echo "The TV Stream controller restarted."
+    echo "The woscap controller restarted."
     exit 0
 fi
 if [ "$mode" = install ]; then
@@ -234,7 +234,7 @@ if [ "$mode" = install ]; then
     # The installer replaced the files but not the running controller.
     stop_controller
     start_controller
-    printf 'TV Stream %s is running. Deploy backups made before this install hold older builds.\n' \
+    printf 'woscap %s is running. Deploy backups made before this install hold older builds.\n' \
         "$(installed_version)"
     exit 0
 fi
@@ -274,4 +274,4 @@ restore=true
 apply_snapshot "$incoming"
 start_controller
 restore=false
-printf 'TV Stream is ready. To undo this update:\n  tools/dev/tv.sh rollback %s %s\n' "$tv" "${saved##*/}"
+printf 'woscap is ready. To undo this update:\n  tools/dev/tv.sh rollback %s %s\n' "$tv" "${saved##*/}"

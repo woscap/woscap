@@ -3,7 +3,7 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 repo=$(cd -- "$here/../../.." && pwd)
-sdk=${WEBOS_SDK:-"$repo/../tv-stream/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
+sdk=${WEBOS_SDK:-"$repo/../woscap/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
 compiler="$sdk/bin/arm-webos-linux-gnueabi-g++"
 tv=${1:-192.168.1.166}
 mkdir -p "$repo/build/raw-1440p-capture"
@@ -22,9 +22,9 @@ fi
 cat > "$result/run-tv.sh" <<'REMOTE'
 #!/bin/sh
 set -eu
-lock=/var/lib/webosbrew/tv-stream/.capture-test.lock
-recovery=/var/lib/webosbrew/tv-stream/.capture-recovery.lock
-installed=/media/developer/apps/usr/palm/services/org.webosbrew.tvstream4k.service/tv-stream-capture
+lock=/var/lib/webosbrew/woscap/.capture-test.lock
+recovery=/var/lib/webosbrew/woscap/.capture-recovery.lock
+installed=/media/developer/apps/usr/palm/services/org.webosbrew.woscap.service/woscap-capture
 if [ -d "$recovery" ] || ! mkdir "$lock"; then
     echo "TV capture is busy." >&2
     exit 1
@@ -42,7 +42,7 @@ printf '%s %s\n' "$$" "$start" > "$lock/owner"
 run() {
     name=$1
     settings=$2
-    timeout -k 2 15 env TVSTREAM_RAW_PROBE="$settings:$name" LD_PRELOAD="$PWD/probe.so" \
+    timeout -k 2 15 env WOSCAP_RAW_PROBE="$settings:$name" LD_PRELOAD="$PWD/probe.so" \
         "$installed" > "$name.log" 2>&1 || :
 }
 run direct-1440p60 2560x1440:60:2:copy

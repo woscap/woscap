@@ -16,7 +16,7 @@ playback, the remote, the pointer, inputs and the panel. Pairing needs
 someone at the TV with the remote. The TV owner can revoke a browser at any
 time.
 
-The PC bridge (`tv-stream-connect browser`) stays as the development path.
+The PC bridge (`woscap browser`) stays as the development path.
 Its link token keeps working for that mode only.
 
 ## What the user does
@@ -25,7 +25,7 @@ Its link token keeps working for that mode only.
    browser has paired before, the page signs in to the saved TV and stops
    here. A sign-in also downloads the TV's certificate schedule for the next
    three months.
-2. Otherwise the page says: open TV Stream on the TV and choose
+2. Otherwise the page says: open woscap on the TV and choose
    **Pair a device**.
 3. The TV shows three words and a table of where to open it: per network,
    its own name (`http://tv-eth0.local`), its IP address and the network
@@ -80,9 +80,9 @@ use a dedicated origin with a strict CSP and no third-party scripts.
 | 45821 | UDP | always | Browser control: WebTransport, path `/tv`. |
 | 80 | TCP | always | Plain-HTTP redirect to the player page; a waiting page while pairing is closed. |
 | 45822 | TCP | when 80 cannot be bound | The same, for a controller that is not root (development). |
-| 5353 | UDP | always | mDNS: the `_tv-stream._tcp` advert, and the host name `tv.local` and `tv-IFACE.local` (`mdnshost.go`). |
+| 5353 | UDP | always | mDNS: the `_woscap._tcp` advert, and the host name `tv.local` and `tv-IFACE.local` (`mdnshost.go`). |
 | 45823 | UDP | during a browser stream | Media: WebTransport in the worker, path `/media`. |
-| 45830 | TCP | development only, on the PC | The bridge and `tv-stream-connect player`. |
+| 45830 | TCP | development only, on the PC | The bridge and `woscap player`. |
 
 IANA lists 45679–45823 as unassigned. 45824 (dai-shell) and 45825
 (qdb2service) are assigned, so stay below them. Nothing else on the B5
@@ -118,10 +118,10 @@ multicast, so a PC resolving the TV's name is still to be tested on the B5.
 | --- | --- | --- |
 | TV identity | `identity.json` (existing) | Ed25519, long-term, the same key native pairing pins. |
 | Transport certificates | `transport.json` in the state directory | ECDSA P-256, self-signed, made ahead (schedule below). The keys never leave the state directory. |
-| Certificate record | sent to browsers | `{hash, notBefore, notAfter, signature}`. The TV identity signs `"tv-stream/transport-cert/1" ‖ hash ‖ u64be(notBefore) ‖ u64be(notAfter)`. |
-| Browser key | the browser's IndexedDB (`tv-stream` database) | ECDSA P-256 from `generateKey(..., extractable=false)`. IndexedDB stores the `CryptoKey` directly. |
+| Certificate record | sent to browsers | `{hash, notBefore, notAfter, signature}`. The TV identity signs `"woscap/transport-cert/1" ‖ hash ‖ u64be(notBefore) ‖ u64be(notAfter)`. |
+| Browser key | the browser's IndexedDB (`woscap` database) | ECDSA P-256 from `generateKey(..., extractable=false)`. IndexedDB stores the `CryptoKey` directly. |
 | Paired browsers | `browsers.json` | Keyed by `hex(SHA-256(SPKI))`: `{name, origin, key, added, lastSeen}`. Kept apart from `peers.json`, so native pairing is unchanged. |
-| Player origins | `browser-origins.json` | The origins allowed to connect. The default is the development player, `http://localhost:45830` and `http://127.0.0.1:45830`. Set it with `tv-stream-control local STATE browser-origins '[...]'`. Only https, or http on localhost or 127.0.0.1, is accepted. |
+| Player origins | `browser-origins.json` | The origins allowed to connect. The default is the development player, `http://localhost:45830` and `http://127.0.0.1:45830`. Set it with `woscap-control local STATE browser-origins '[...]'`. Only https, or http on localhost or 127.0.0.1, is accepted. |
 
 ### Certificate schedule
 
@@ -187,7 +187,7 @@ redirect's hashes. The TV checks the origin against the allowed list.
      is the initiator (`web/cpace.js`) and the TV the responder
      (`mendsec/cpace`, as in native pairing).
    - `PRS` is the three words, lower case, separated by single spaces.
-   - `CI` is `"tv-stream/browser-pair/1\0" ‖ field(origin) ‖
+   - `CI` is `"woscap/browser-pair/1\0" ‖ field(origin) ‖
      field(pinList)`. Native pairing binds to the TLS exporter instead.
    - `ADa` is `{"name":"Chrome on Linux","key":"<b64u SPKI>"}`, and `ADb` is
      the TV's identity. CPace authenticates both.
@@ -208,16 +208,16 @@ certificate records that identity signed, and saves the TV.
 1. The page pins its saved hashes and connects.
 2. **Browser → TV**: `{"op":"hello","browser":ID,"nonce":…,"pins":[…]}`
 3. **TV → Browser**: `{"state":"challenge","tv":…,"nonce":…,"signature":…}`
-   - `R = SHA-256(field("tv-stream/browser-auth/1") ‖ field(origin) ‖
+   - `R = SHA-256(field("woscap/browser-auth/1") ‖ field(origin) ‖
      field(tvIdentity) ‖ field(pinList) ‖ field(browserKey) ‖
      field(browserNonce) ‖ field(tvNonce))`.
-   - The TV signs `"tv-stream/browser-auth/1/tv" ‖ R` with Ed25519. The
+   - The TV signs `"woscap/browser-auth/1/tv" ‖ R` with Ed25519. The
      browser checks the identity and the signature before it signs
      anything.
    - An unknown browser gets `{"error":…,"unpaired":true}`; a browser paired
      from another origin is refused.
 4. **Browser → TV**: `{"op":"auth","signature":…}`, ECDSA P-256 over
-   `"tv-stream/browser-auth/1/browser" ‖ R`. Web Crypto returns IEEE P1363
+   `"woscap/browser-auth/1/browser" ‖ R`. Web Crypto returns IEEE P1363
    (`r‖s`); Go splits it and verifies.
 5. **TV → Browser**: `{"state":"ready","tv":…,"tvName":…,"certificates":[…]}`
 
@@ -327,7 +327,7 @@ Rejected alternatives, so later sessions need not reopen them:
    WebTransport from the release origin and word the help text for it. The
    same permission would let an HTTPS page `fetch` the plain-HTTP redirect
    directly, a possible later shortcut for Chrome only.
-3. **TV name.** "TV Stream" plus the identity's fingerprint prefix, as now,
+3. **TV name.** "woscap" plus the identity's fingerprint prefix, as now,
    or the webOS device name.
 
 ## Security review checklist

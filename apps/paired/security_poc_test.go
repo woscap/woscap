@@ -104,7 +104,7 @@ func guessPairing(ctx context.Context, id identity, ip, guess string) error {
 	conn := raw.(*tls.Conn)
 	defer conn.Close()
 	state := conn.ConnectionState()
-	exporter, err := state.ExportKeyingMaterial("TV Stream pairing v1", nil, 32)
+	exporter, err := state.ExportKeyingMaterial("woscap pairing v1", nil, 32)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func guessPairing(ctx context.Context, id identity, ip, guess string) error {
 	_, _ = rand.Read(session)
 	ad, _ := json.Marshal(peer{Name: "attacker", Key: id.public()})
 	init, hello, err := cpace.NewInitiator(cpace.Config{PRS: []byte(guess),
-		CI: append([]byte("tv-stream/playback/1\x00"), exporter...), SID: session, AD: ad})
+		CI: append([]byte("woscap/playback/1\x00"), exporter...), SID: session, AD: ad})
 	if err != nil {
 		return err
 	}

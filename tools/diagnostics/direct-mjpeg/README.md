@@ -19,10 +19,10 @@ Omitting `mjpegQuality` selects the inherited local TCP capture mode.
 The direct path currently covers 720p and 1080p video. Audio was disabled
 for the experiment.
 
-The source and Luna integration patch apply to the staged TV Stream test
+The source and Luna integration patch apply to the staged woscap test
 app under `build/4k30-test/hyperion-webos`. The test IPK bundles the webOS
 SDK's 32-bit `libturbojpeg.so.0` under the service's `lib/` directory, using
-the existing origin-relative RPATH. The original TV Stream app uses the
+the existing origin-relative RPATH. The original woscap app uses the
 old ARM64 helper. Comparing them measures the overall architecture change
 and also includes differences between the two TurboJPEG builds.
 

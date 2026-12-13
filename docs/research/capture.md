@@ -16,7 +16,7 @@ backlog. The following timings separate capture from remote input.
 The framebuffer backend uses `HAL_GAL_CaptureFrameBuffer` from
 `libhalgal.so.1`. It avoids one process and one file per picture.
 
-`tv-stream-capture RING 30|60 ui-framebuffer` captures the UI with
+`woscap-capture RING 30|60 ui-framebuffer` captures the UI with
 HAL_GAL and converts it to NV12 itself. The worker uses it for `ui` and `auto`
 sources and falls back to Luna screenshots (`ui` mode) if the process exits. On the
 B5 at 1080p it runs at 30.1 fps: capture 9.8 ms, convert 23.4 ms, capture_to_sent

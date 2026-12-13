@@ -24,7 +24,7 @@ frame_bytes=$((1920 * 1080 * 3 / 2))
 printf 'Benchmark output: %s\n' "$run"
 remote=$(cat <<'REMOTE'
 set -e
-dir=$(mktemp -d /tmp/tvstream-jpegli.XXXXXX)
+dir=$(mktemp -d /tmp/woscap-jpegli.XXXXXX)
 trap 'rm -rf -- "$dir"' EXIT
 cd "$dir"
 tar -xf -

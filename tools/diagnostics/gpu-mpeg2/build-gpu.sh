@@ -9,7 +9,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../../.." && pwd -P)
 out=${GPU_BUILD_DIR:-"$root/build/gpu-mpeg2"}
 headers=${VULKAN_HEADERS:-"$root/build/gpu-mpeg2/include"}
-sdk=${WEBOS_SDK:-"$root/../tv-stream/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
+sdk=${WEBOS_SDK:-"$root/../woscap/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
 mkdir -p "$out/spv"
 # The build container mounts only resolved paths, not the /home symlink.
 out=$(cd -- "$out" && pwd -P)
@@ -17,7 +17,7 @@ width=${TV_WIDTH:-1920} height=${TV_HEIGHT:-1080}
 padded=$(( (height + 15) / 16 * 16 )) mb_w=$(( width / 16 ))
 mb_h=$(( padded / 16 ))
 size="-DWIDTH=$width -DHEIGHT=$height -DPADDED=$padded -DMB_W=$mb_w -DMB_H=$mb_h -DWIDE_W=$(( mb_w / 4 )) -DWIDE_H=$(( (mb_h + 3) / 4 )) -DCOARSE_W=$(( mb_w / 2 )) -DCOARSE_H=$(( (mb_h + 1) / 2 ))"
-csize="-DTV_WIDTH=$width -DTV_HEIGHT=$height -DTVSTREAM_RING_WIDTH=$width -DTVSTREAM_RING_HEIGHT=$height"
+csize="-DTV_WIDTH=$width -DTV_HEIGHT=$height -DWOSCAP_RING_WIDTH=$width -DWOSCAP_RING_HEIGHT=$height"
 runner=("$root/tools/dev/desktop.sh" exec)
 programs=(gpu-bench gpu-h264 gpu-shared ring-replay ring-record)
 if [[ ${TV_SENDER_ONLY:-0} == 1 ]]; then

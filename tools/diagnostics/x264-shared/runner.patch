@@ -51,22 +51,22 @@
  capture_started=false
 +X264_RING=
  sender=
- lock=/var/lib/webosbrew/tv-stream/.capture-test.lock
- if [ -d /var/lib/webosbrew/tv-stream/.capture-recovery.lock ]; then
+ lock=/var/lib/webosbrew/woscap/.capture-test.lock
+ if [ -d /var/lib/webosbrew/woscap/.capture-recovery.lock ]; then
 @@ -375,6 +388,7 @@
      wait "$sender" 2>/dev/null || :
    fi
-   rm -rf -- "$TVSTREAM_STAGE"
+   rm -rf -- "$WOSCAP_STAGE"
 +  if [ -n "$X264_RING" ]; then rm -f -- "$X264_RING"; fi
    rm -f "$lock/owner" "$lock/stage"
    rmdir "$lock"
  }
 @@ -505,7 +519,11 @@
-     echo "Could not verify TV Stream was stopped before startup. Last Luna reply: ${state:-<empty>}" >&2
+     echo "Could not verify woscap was stopped before startup. Last Luna reply: ${state:-<empty>}" >&2
      exit 1
    fi
 -  sleep "$DIRECT_PREVIEW_SECONDS" &
-+  X264_RING=$(mktemp /tmp/tvstream-x264.XXXXXX)
++  X264_RING=$(mktemp /tmp/woscap-x264.XXXXXX)
 +  export X264_RING
 +  destination=$(node -p 'const c=require("./config.json"); "udp://" + c.receiver + ":" + c.outputPort + "?pkt_size=1316"')
 +  x264_args=$(node -p 'require("./config.json").x264.join(" ")')

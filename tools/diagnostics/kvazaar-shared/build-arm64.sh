@@ -9,7 +9,7 @@ test "$(git -C "$source_dir" rev-parse HEAD)" = f49af6386c9c7cddaa9d00e85cfe30cf
 mkdir -p "$out"
 podman run --rm --pull=never --network=none \
   -v "$source_dir:/kvazaar:ro,Z" -v "$here/../x264-shared:/bench:ro,Z" -v "$out:/out:Z" \
-  localhost/lg-tv-stream-encoder:latest sh -ec '
+  localhost/lg-woscap-encoder:latest sh -ec '
     cp -r /kvazaar/src /tmp/kv
     cd /tmp/kv
     sed -e s/@PROJECT_VERSION@/2.3.1/g -e s/@KVZ_COMPILER_STRING@/GCC/g \

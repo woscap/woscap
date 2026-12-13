@@ -1,9 +1,9 @@
 # Paired protocol version 1
 
-- Discovery uses DNS-SD `_tv-stream._tcp.local.`. The instance advertises
+- Discovery uses DNS-SD `_woscap._tcp.local.`. The instance advertises
   version and public identity as hints. Peers authenticate the public identity
   through pairing or a previously pinned key.
-- Control on TCP 45820 uses TLS 1.3 with ALPN `tv-stream-control/1` and Ed25519 client and TV
+- Control on TCP 45820 uses TLS 1.3 with ALPN `woscap-control/1` and Ed25519 client and TV
   identities. Each connection opens with a four-byte big-endian length
   followed by a UTF-8 JSON request, up to 128 KiB. Responses use the same
   framing and report failures in `error`. Commands include `status`, `inputs`,
@@ -13,7 +13,7 @@
   returns at once. Its `report` field holds the options: `probe`, optionally with
   `hw-encoder`. The TV refuses while a stream runs. `report-status` returns `state`
   (`idle`, `running`, `done` or `failed`), the current `step`, and at the end the
-  report `text`, at most 64 KiB. `tv-stream-connect TV_IP --report DIR [--report-hw-encoder]`
+  report `text`, at most 64 KiB. `woscap TV_IP --report DIR [--report-hw-encoder]`
   saves it as `tv-report-MODEL-DATE.txt`.
 - `hdmi-status` returns the foreground HDMI port (`current`, with `0` for
   Home or apps) and webOS's input labels, cable state, and signal state.
@@ -26,7 +26,7 @@
   pinned key. The one-time phrase is never sent as a control field.
 - The helper sends `start-capture` for Auto or UI and `start` for HDMI.
   Both return a UDP port on success for a single worker, scoped to the
-  requesting client key. The worker uses QUIC with ALPN `tv-stream-media/1`,
+  requesting client key. The worker uses QUIC with ALPN `woscap-media/1`,
   mutual public-key pinning, and no early data. Video and audio use datagrams.
   The media prefix holds track (one byte), packet sequence (four bytes,
   big-endian), fragment index (one byte), and fragment count (one byte).
@@ -64,7 +64,7 @@ picture when a newer one arrives and report loss as for whole pictures.
 
 Desktop buttons reuse an active pointer stream. Without one the desktop
 sends a separate button request. The helper reports `hdmi` or `ui` over
-`TVSTREAM_STATUS_FD` so the desktop can disable pointer input on HDMI.
+`WOSCAP_STATUS_FD` so the desktop can disable pointer input on HDMI.
 
 The controller drives the TV's `networkinput` pointer socket (32-bit big-endian
 length prefix, then `type:move`, `type:click` or `type:button` text). webOS

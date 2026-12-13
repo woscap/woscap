@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TV Stream</title>
+<title>woscap</title>
 <style>
   :root { color-scheme: dark; background: #10171e; color: #f0f5f7; font: 28px system-ui, sans-serif; }
   [hidden] { display: none !important; }
@@ -50,7 +50,7 @@
   #pair-status { font-size: 1.1rem; }
 </style>
 <main>
-  <header id="brand"><img src="icon.png" width="80" height="80" alt=""><h1>TV Stream</h1></header>
+  <header id="brand"><img src="icon.png" width="80" height="80" alt=""><h1>woscap</h1></header>
 
   <!-- Home: pair a new device, and the devices already paired. -->
   <section id="home">
@@ -110,7 +110,7 @@
   const addresses = document.querySelector('#addresses tbody');
   const addressTable = $('addresses');
   const openText = $('open-text');
-  const helper = '/media/developer/apps/usr/palm/applications/org.webosbrew.tvstream4k/manage.sh';
+  const helper = '/media/developer/apps/usr/palm/applications/org.webosbrew.woscap/manage.sh';
   const PAIRING_MS = 120000;
   let session = 0; // the pairing in progress; 0 when none
   let known = null; // device keys before pairing began
@@ -119,7 +119,7 @@
 
   function request(action, key, done) {
     if (typeof PalmServiceBridge !== 'function') {
-      done(new Error('Run TV Stream on a rooted webOS TV with Homebrew Channel installed.'));
+      done(new Error('Run woscap on a rooted webOS TV with Homebrew Channel installed.'));
       return;
     }
     if (key && !/^[0-9a-f]{64}$/.test(key)) {
@@ -132,7 +132,7 @@
       try {
         const response = JSON.parse(message);
         if (!response.returnValue || response.error) {
-          throw new Error(response.errorText || response.error || 'The TV could not start TV Stream.');
+          throw new Error(response.errorText || response.error || 'The TV could not start woscap.');
         }
         result = JSON.parse(response.stdoutString);
       } catch (error) {
@@ -234,7 +234,7 @@
     const mine = ++session;
     status.textContent = '';
     pairDetails.hidden = true;
-    pairStatus.textContent = 'Starting TV Stream…';
+    pairStatus.textContent = 'Starting woscap…';
     showView(pairing);
     // webOS turns the remote's Back into history.back(): one history entry
     // for this view makes Back cancel pairing instead of leaving the app.

@@ -1,10 +1,10 @@
-// TV Stream's capture-only process. The LG libvtcapture call sequence is
+// woscap's capture-only process. The LG libvtcapture call sequence is
 // adapted from webOS Brew's MIT-licensed hyperion-webos libvtcapture backend.
 #include "shared-capture.h"
 #include "gpu-input.h"
 #include "vtCaptureApi_c.h"
 
-#if TVSTREAM_RING_WIDTH == 2560 && TVSTREAM_RING_HEIGHT == 1440
+#if WOSCAP_RING_WIDTH == 2560 && WOSCAP_RING_HEIGHT == 1440
 #include "nv12-1440p.hpp"
 #endif
 
@@ -164,7 +164,7 @@ public:
     void start(int fps)
     {
         // Retain the caller token used by the working backend for the vendor
-        // API. The process and its lifetime belong to TV Stream.
+        // API. The process and its lifetime belong to woscap.
         check(api.init(driver, "hyperion-webos_service", client), "acquire the capture device");
         initialized = true;
         constexpr VT_DUMP_T display_output = 2;
@@ -198,7 +198,7 @@ public:
     // Returns false if the TV changed the buffer during the copy, which can tear.
     bool submit(struct frame_ring* ring, const _LibVtCaptureBufferInfo& frame, [[maybe_unused]] GpuInput* gpu)
     {
-#if TVSTREAM_RING_WIDTH == 2560 && TVSTREAM_RING_HEIGHT == 1440
+#if WOSCAP_RING_WIDTH == 2560 && WOSCAP_RING_HEIGHT == 1440
         if (frame.size0 < (source_height - 1) * stride + source_width ||
             frame.size1 < (source_height / 2 - 1) * stride + source_width)
             throw std::runtime_error("LG supplied a short 4K capture buffer.");
@@ -542,8 +542,8 @@ int capture_ui_framebuffer(struct frame_ring* ring, int fps)
 }
 } // namespace
 
-#ifdef TVSTREAM_CAPTURE_MODULE
-extern "C" int tv_stream_capture_1440p(int argc, char** argv)
+#ifdef WOSCAP_CAPTURE_MODULE
+extern "C" int woscap_capture_1440p(int argc, char** argv)
 #else
 int main(int argc, char** argv)
 #endif
@@ -558,7 +558,7 @@ int main(int argc, char** argv)
         }
         int result = 1;
         try {
-            const auto run = load_symbol<int (*)(int, char**)>(module, "tv_stream_capture_1440p");
+            const auto run = load_symbol<int (*)(int, char**)>(module, "woscap_capture_1440p");
             char* args[] = {argv[0], argv[1], argv[2], argc == 6 ? argv[5] : nullptr, nullptr};
             result = run(argc - 2, args);
         } catch (const std::exception& error) {
@@ -578,7 +578,7 @@ int main(int argc, char** argv)
     }
     if (argc < 3 || argc > 4 || (std::strcmp(argv[2], "30") && std::strcmp(argv[2], "60")) ||
         (argc == 4 && !timer && !direct && !keep_ring)) {
-        std::fputs("Usage: tv-stream-capture RING_PATH 30|60 [timer|direct|ui|ui-framebuffer|keep-ring]\n", stderr);
+        std::fputs("Usage: woscapd RING_PATH 30|60 [timer|direct|ui|ui-framebuffer|keep-ring]\n", stderr);
         return 2;
     }
     std::signal(SIGTERM, stop);

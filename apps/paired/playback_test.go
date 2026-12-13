@@ -39,7 +39,7 @@ func TestPlaybackConnUsesInheritedSocket(t *testing.T) {
 	defer player.Close()
 	port := player.LocalAddr().(*net.UDPAddr).Port
 	fd, source := inherited(t, port)
-	t.Setenv("TVSTREAM_MEDIA_FDS", strconv.Itoa(fd)+",0")
+	t.Setenv("WOSCAP_MEDIA_FDS", strconv.Itoa(fd)+",0")
 
 	conn, err := playbackConn(0, port)
 	if err != nil {
@@ -62,16 +62,16 @@ func TestPlaybackConnUsesInheritedSocket(t *testing.T) {
 
 func TestPlaybackConnRejectsMisdirectedSocket(t *testing.T) {
 	fd, _ := inherited(t, 9)
-	t.Setenv("TVSTREAM_MEDIA_FDS", strconv.Itoa(fd)+",0")
+	t.Setenv("WOSCAP_MEDIA_FDS", strconv.Itoa(fd)+",0")
 	if conn, err := playbackConn(0, 5600); err == nil {
 		conn.Close()
 		t.Fatal("accepted a socket connected to another port")
 	}
 	for _, list := range []string{"3", "x,4", "1,4", "3,4,5"} {
-		t.Setenv("TVSTREAM_MEDIA_FDS", list)
+		t.Setenv("WOSCAP_MEDIA_FDS", list)
 		if conn, err := playbackConn(0, 5600); err == nil {
 			conn.Close()
-			t.Fatalf("accepted TVSTREAM_MEDIA_FDS=%q", list)
+			t.Fatalf("accepted WOSCAP_MEDIA_FDS=%q", list)
 		}
 	}
 }

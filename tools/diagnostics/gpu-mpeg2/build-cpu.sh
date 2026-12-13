@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$here/../../.." && pwd)
 out="$root/build/gpu-mpeg2"
-image=localhost/lg-tv-stream-encoder:latest
+image=localhost/lg-woscap-encoder:latest
 mkdir -p "$out"
 rm -f "$out/cpu-bench" "$out/cpu-bench-c"
 patched=$(mktemp -d)

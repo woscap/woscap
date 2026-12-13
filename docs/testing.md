@@ -5,7 +5,7 @@ For hardware tests, check `tools/dev/tv.sh "$TV_IP" status` first. A new
 stream interrupts the current viewer. Save the sender log before starting
 another stream.
 
-## Testing TV Stream in Beanjar
+## Testing woscap in Beanjar
 
 LG provides firmware as a USB update ZIP under **Manuals & Software** on
 the support page for the TV's full model number and region. The U.S.
@@ -25,14 +25,14 @@ ARM32 capture service. Replace the placeholders with your EPK and built IPK.
 beanjar create b5 --firmware /path/to/firmware.epk --layers normal,gl,devmode,hbchannel --mode direct
 beanjar config set b5 forward=45820
 beanjar start b5
-beanjar ares-install -d b5 /path/to/tv-stream.ipk
-beanjar ares-launch -d b5 org.webosbrew.tvstream4k
+beanjar ares-install -d b5 /path/to/woscap.ipk
+beanjar ares-launch -d b5 org.webosbrew.woscap
 beanjar viewer open b5 --remote
 ```
 
 The Bazzite trial runs Beanjar in a rootless Debian 13 Podman container named
-`tv-stream-beanjar-lab`. Run `tools/dev/beanjar.sh` from the repo to open the
-browser viewer. Select **b5** and use the viewer's remote to open **TV Stream**
+`woscap-beanjar-lab`. Run `tools/dev/beanjar.sh` from the repo to open the
+browser viewer. Select **b5** and use the viewer's remote to open **woscap**
 and choose **Pair a device**. Enter the displayed words when prompted.
 
 ```sh
@@ -56,27 +56,27 @@ its pairing words. `tv.local` does not cross the VM's NAT; test the
 name on the B5. Native tools still use 127.0.1.1 for TCP 45820.
 
 ```sh
-tv-stream-connect player --port 45831
-podman exec tv-stream-beanjar-lab beanjar shell b5 -- sh -c \
-  'A=/media/developer/apps/usr/palm/applications/org.webosbrew.tvstream4k;
-   $A/bin/tv-stream-control local $A/.tv-stream-state browser-origins "[\"http://localhost:45831\"]"'
+woscap player --port 45831
+podman exec woscap-beanjar-lab beanjar shell b5 -- sh -c \
+  'A=/media/developer/apps/usr/palm/applications/org.webosbrew.woscap;
+   $A/bin/woscap-control local $A/.woscap-state browser-origins "[\"http://localhost:45831\"]"'
 ```
 
 Beanjar has no SSH port on the host. To run `tools/dev/tv.sh install` or
 `check` against it, put an `ssh` wrapper first in `PATH` that runs the
 command for `root@127.0.1.1` with
-`podman exec -i tv-stream-beanjar-lab beanjar shell b5 -- sh -c "$cmd"`.
+`podman exec -i woscap-beanjar-lab beanjar shell b5 -- sh -c "$cmd"`.
 The 2026-12-12 trial installed 0.2.13 with browser pairing that way.
 
 On the Bazzite host, use
-`podman exec tv-stream-beanjar-lab beanjar list --local` to check the VM.
+`podman exec woscap-beanjar-lab beanjar list --local` to check the VM.
 The local image recipe and VM files are under `build/beanjar/`. Inside that
 container, start the private display with `beanjar vnc start b5` before
 sending keys with `beanjar remote press b5 HOME`. Run
 `beanjar screenshot b5 /work/b5-screen.png` to save the screen to
 `build/beanjar/b5-screen.png` on the host.
 
-The trial installed TV Stream 0.2.9, passed its capture registration check,
+The trial installed woscap 0.2.9, passed its capture registration check,
 paired a disposable desktop client, and reconnected that client after a
 VM reboot. The guest reported all four HDMI ports with no signal.
 
@@ -99,7 +99,7 @@ and file read, before stream encoding or network transfer. This path does not
 meet a 30 fps target on the B5. That measurement covers only the fallback.
 
 Use the remote to check initial focus, pairing and retry navigation. Press
-Home during pairing and reopen TV Stream to check what the user sees on
+Home during pairing and reopen woscap to check what the user sees on
 return. After pairing a test client, reboot the VM and verify the existing
 pairing still works. Try a VM without the Homebrew layer or run a firmware
 with different capture capabilities to check setup failure and recovery.

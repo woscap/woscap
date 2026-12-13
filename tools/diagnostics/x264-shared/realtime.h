@@ -62,7 +62,7 @@ static inline void rt_raise_capture(struct rt_capture *capture)
             continue;
         snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
         if (!rt_read(path, text, sizeof(text)) ||
-            !strstr(text, "org.webosbrew.tvstream4k.service/hyperion-webos"))
+            !strstr(text, "org.webosbrew.woscap.service/hyperion-webos"))
             continue;
         snprintf(path, sizeof(path), "/proc/%d/task", (int)pid);
         DIR *tasks = opendir(path);

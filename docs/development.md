@@ -56,7 +56,7 @@ these layers. Go downloads and verifies modules using the repository's
 `go.sum` and local quic-go fork. The [Makefile](../tools/tv-build/Makefile)
 then compiles without network access. It rebuilds the controller, worker,
 probe, capture, GPU shaders and sender, JPEG, PCM, x264 and HTJ2K. The
-matching Linux helper is `build/tv/paired/tv-stream-connect`.
+matching Linux helper is `build/tv/paired/woscap`.
 
 The default packager normalizes archive order, ownership and timestamps.
 The build checks the app and native service metadata, icons, permissions
@@ -76,7 +76,7 @@ TV runtime and paired CLI, install the [webOS Brew native SDK](https://www.webos
 and run its `relocate-sdk.sh` after extraction. Set `VULKAN_HEADERS` to the
 include directory containing `vulkan/vulkan.h` for the TV probe.
 Set `WEBOS_SDK` to the webOS ARM32 SDK directory. The default assumes a
-sibling `tv-stream` checkout with the SDK under `build/sdk/`.
+sibling `woscap` checkout with the SDK under `build/sdk/`.
 
 ```sh
 podman pull docker.io/library/golang:1.26
@@ -88,8 +88,8 @@ This step builds the helper, TV controller, worker, capture binaries and probe.
 
 ### Encoder prerequisites
 
-Only the individual diagnostic scripts below expect local Podman images `localhost/lg-tv-stream-encoder:latest` and
-`localhost/lg-tv-stream-codec-benchmark:latest`, the libjpeg-turbo source
+Only the individual diagnostic scripts below expect local Podman images `localhost/lg-woscap-encoder:latest` and
+`localhost/lg-woscap-codec-benchmark:latest`, the libjpeg-turbo source
 and ARM64 archives under `build/turbojpeg-quality/`, and the webOS SDK.
 HTJ2K requires `turbo-clang23/libturbojpeg.a`. The 1080p JPEG build
 defaults to `turbo-arm64`. Set `JPEG_BUILD=turbo-clang23` to use the same archive.
@@ -113,7 +113,7 @@ executable path against the installer-generated role.
 ### Optional deployment with ares-cli-rs
 
 Put the [ares-cli-rs v0.7.3 binaries](https://github.com/webosbrew/ares-cli-rs/releases/tag/v0.7.3)
-on PATH. TV Stream needs a rooted TV with Homebrew Channel. Use the TV's
+on PATH. woscap needs a rooted TV with Homebrew Channel. Use the TV's
 address and the SSH key already authorized for root. Register it once.
 
 ```sh
@@ -135,7 +135,7 @@ restart, health checks and binary rollback.
 
 ```sh
 ares-install -d stream-tv "$IPK"  # set IPK to the printed package path
-ares-launch -d stream-tv org.webosbrew.tvstream4k
+ares-launch -d stream-tv org.webosbrew.woscap
 ```
 
 ## Paired CLI
@@ -207,7 +207,7 @@ controller's local socket and queries it with the saved pairing. If the swap
 or restart fails, it restores the saved files.
 
 Use the backup ID printed by deploy to roll back. Rollback also saves the
-current binaries first. Backups live in `/media/developer/apps/.tv-stream-deploy/`
+current binaries first. Backups live in `/media/developer/apps/.woscap-deploy/`
 on the TV and record which files were first added. Deploy does not change the
 registered package version, and the app keeps its Luna capture role and pairings.
 
@@ -239,7 +239,7 @@ restarts itself when idle, and opening the app restarts an older one. See
 path, `tools/dev/tv.sh install "$TV_IP" --no-restart` installs without
 restarting the controller; then open the app on the TV. On failure it prints the
 installer's replies and the `appinstalld` lines from `/var/log/messages`, and
-keeps the full reply log in `/media/developer/apps/.tv-stream-deploy/last-install.log`.
+keeps the full reply log in `/media/developer/apps/.woscap-deploy/last-install.log`.
 It also lists files in the app directories that the installed package does
 not own, such as files a deploy added. The installer may refuse to overwrite
 them.
@@ -297,7 +297,7 @@ If the option is missing, run `tools/dev/desktop.sh image` and then
 `tools/dev/desktop.sh build` to pick up the Vulkan-enabled ncnn
 dependency. The build places the RIFE v4.6 model beside the executable.
 
-Runtime output goes to `tv-stream-desktop.log`, with separate logs for
+Runtime output goes to `woscap-desktop.log`, with separate logs for
 HDMI labels and panel commands.
 
 ## Experimental direct GPU input

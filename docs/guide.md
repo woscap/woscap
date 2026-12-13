@@ -1,4 +1,4 @@
-# Using TV Stream
+# Using woscap
 
 This preview has been tested on a rooted 2025 LG B5 OLED48B5PUA with
 Homebrew Channel and a Linux PC on the same LAN. Other models and firmware
@@ -11,7 +11,7 @@ The browser client is still a [proposal](browser-client.md).
    [development build](development.md). There is no standalone installer yet.
    The TV app uses the earlier 4K Test package ID, so installing it can
    replace that preview.
-2. Install the IPK through Homebrew Channel. Open **TV Stream** and choose
+2. Install the IPK through Homebrew Channel. Open **woscap** and choose
    **Pair a device**. Pairing enables the controller at boot.
 3. From the repository root on the PC, run `tools/dev/desktop.sh run-paired`.
    Select the TV and enter its three words within two minutes. Keep the

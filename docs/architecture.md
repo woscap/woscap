@@ -10,19 +10,19 @@ This division keeps playback work off the B5's four Cortex-A73 cores.
 ```mermaid
 flowchart LR
   subgraph PC["Linux PC (containers)"]
-    UI["tv-stream-desktop<br/>SDL3 + ImGui + GStreamer<br/>apps/desktop"]
-    CONNECT["tv-stream-connect<br/>paired helper (Go)<br/>apps/paired"]
+    UI["woscap-desktop<br/>SDL3 + ImGui + GStreamer<br/>apps/desktop"]
+    CONNECT["woscap<br/>paired helper (Go)<br/>apps/paired"]
     UI -- "spawns; stdin = lifetime pipe<br/>fds 3,4 = media sockets" --> CONNECT
     CONNECT -- "loopback UDP<br/>video + PCM" --> UI
   end
 
   subgraph TV["LG webOS TV (root)"]
     APP["webOS app<br/>index.html + manage.sh<br/>apps/tv/webos-app"]
-    CTL["tv-stream-control<br/>controller, resident"]
-    WORKER["tv-stream-worker<br/>one per stream"]
+    CTL["woscap-control<br/>controller, resident"]
+    WORKER["woscap-worker<br/>one per stream"]
     ENC["encoder sender<br/>jpeg-shared / x264-shared /<br/>gpu-shared / htj2k-shared /<br/>x264-1440p / jpeg-1440p"]
     PCM["pcm-sender"]
-    CAP["tv-stream-capture<br/>native Luna service, ARM32<br/>apps/tv/capture"]
+    CAP["woscapd<br/>native Luna service, ARM32<br/>apps/tv/capture"]
     LG["LG libvtcapture.so.1<br/>V4L2 /dev/video60"]
     APP -- "Homebrew exec:<br/>setup / pair / forget" --> CTL
     CTL -- "spawns" --> WORKER
@@ -35,10 +35,10 @@ flowchart LR
 
   CONNECT <-- "control: TLS 1.3, TCP 45820" --> CTL
   WORKER -- "media: QUIC datagrams,<br/>ephemeral UDP port" --> CONNECT
-  CONNECT -. "mDNS _tv-stream._tcp" .-> CTL
+  CONNECT -. "mDNS _woscap._tcp" .-> CTL
 ```
 
-A browser can also pair with the TV directly, without `tv-stream-connect`
+A browser can also pair with the TV directly, without `woscap`
 ([browser-pairing.md](browser-pairing.md)). The controller serves
 WebTransport for it on UDP 45821, and a plain-HTTP redirect on TCP 80
 (`http://tv-eth0.local`, an mDNS host name the controller answers for). The worker serves that browser's media over
@@ -47,10 +47,10 @@ WebTransport on UDP 45823.
 | Part | Source | Runs as | Role |
 | --- | --- | --- | --- |
 | Desktop client | `apps/desktop/` | PC, in a distrobox from the dev image | Menus, decoding, display, audio, upscaling, RIFE, recording |
-| Paired helper `tv-stream-connect` | `apps/paired/` (default build tags) | PC | Discovery, pairing, control requests, QUIC media receive, CLI |
-| Controller `tv-stream-control` | `apps/paired/` (`-tags tvcontrol`) | TV, ARM64, started at boot | Paired TLS control server, mDNS advert, pairing window, HDMI status and switching, remote buttons and pointer (webOS `networkinput` socket), starts workers |
-| Worker `tv-stream-worker` | `apps/paired/` (`-tags tvworker`) | TV, ARM64, one per stream | QUIC media server, capture lock, launches capture, encoder and PCM sender, relays their packets |
-| Capture `tv-stream-capture` | `apps/tv/capture/` | TV, ARM32 native Luna service | Loads LG's 32-bit `libvtcapture.so.1`, copies NV12 frames into the shared ring or GPU input planes. `capture-1440p.so` adds the 4K→1440p downscale |
+| Paired helper `woscap` | `apps/paired/` (default build tags) | PC | Discovery, pairing, control requests, QUIC media receive, CLI |
+| Controller `woscap-control` | `apps/paired/` (`-tags tvcontrol`) | TV, ARM64, started at boot | Paired TLS control server, mDNS advert, pairing window, HDMI status and switching, remote buttons and pointer (webOS `networkinput` socket), starts workers |
+| Worker `woscap-worker` | `apps/paired/` (`-tags tvworker`) | TV, ARM64, one per stream | QUIC media server, capture lock, launches capture, encoder and PCM sender, relays their packets |
+| Capture `woscapd` | `apps/tv/capture/` | TV, ARM32 native Luna service | Loads LG's 32-bit `libvtcapture.so.1`, copies NV12 frames into the shared ring or GPU input planes. `capture-1440p.so` adds the 4K→1440p downscale |
 | Encoders | `tools/diagnostics/{jpeg-shared,x264-shared,gpu-mpeg2,htj2k}` | TV; GPU sender is ARM32 (32-bit `libmali.so`), the rest ARM64 | Read the ring, encode, send framed UDP to the worker |
 | PCM sender | `tools/diagnostics/jpeg-shared` | TV, ARM64 | Captures audio and sends raw PCM packets |
 | webOS app | `apps/tv/webos-app/` | TV launcher | Pairing screen, setup check, boot hook (`startup.sh` → `manage.sh boot`) |
@@ -70,28 +70,28 @@ from the installed path.
 
 ```
 /media/developer/apps/usr/palm/
-├── applications/org.webosbrew.tvstream4k/
+├── applications/org.webosbrew.woscap/
 │   ├── appinfo.json, index.html, manage.sh, startup.sh, icons
-│   ├── bin/  tv-stream-control  tv-stream-worker  pcm-sender
+│   ├── bin/  woscap-control  woscap-worker  pcm-sender
 │   │         jpeg-shared  x264-shared  htj2k-shared  gpu-shared
 │   │         x264-1440p  jpeg-1440p
-│   └── .tv-stream-state/   identity, paired peers and browsers, transport
+│   └── .woscap-state/   identity, paired peers and browsers, transport
 │                           certificates, control.sock (not in the IPK)
-├── services/org.webosbrew.tvstream4k.service/
-│   └── tv-stream-capture  capture-1440p.so  services.json
-└── packages/org.webosbrew.tvstream4k/packageinfo.json   installed version
+├── services/org.webosbrew.woscap.service/
+│   └── woscapd  capture-1440p.so  services.json
+└── packages/org.webosbrew.woscap/packageinfo.json   installed version
 
-/var/lib/webosbrew/init.d/55-tv-stream -> .../startup.sh   boot hook (made at first pairing)
-/var/lib/webosbrew/tv-stream-paired.log                     controller log
-/var/lib/webosbrew/tv-stream/.capture-test.lock             capture lock (directory)
-/media/developer/apps/.tv-stream-deploy/                    deploy backups and logs
+/var/lib/webosbrew/init.d/55-woscap -> .../startup.sh   boot hook (made at first pairing)
+/var/lib/webosbrew/woscap-paired.log                     controller log
+/var/lib/webosbrew/woscap/.capture-test.lock             capture lock (directory)
+/media/developer/apps/.woscap-deploy/                    deploy backups and logs
 ```
 
 ### Controller lifecycle
 
 Homebrew Channel runs the boot hook at startup. The hook starts
-`manage.sh boot`, which starts `tv-stream-control serve` in the background,
-but only if the app has been paired once (`.tv-stream-state` exists) and the
+`manage.sh boot`, which starts `woscap-control serve` in the background,
+but only if the app has been paired once (`.woscap-state` exists) and the
 capture role is installed. The controller then runs until the TV reboots or
 someone stops it.
 
@@ -103,11 +103,11 @@ so a user only has to install the update:
 
 ```mermaid
 flowchart LR
-  U["IPK update<br/>(Homebrew Channel or tv.sh install)"] --> F["new tv-stream-control<br/>on disk"]
+  U["IPK update<br/>(Homebrew Channel or tv.sh install)"] --> F["new woscap-control<br/>on disk"]
   F --> W{"controller checks its<br/>binary every 5 s"}
   W -->|"replaced, unchanged for 5 s,<br/>no stream running"| X["exec new binary<br/>same PID, same pairings"]
   W -->|"stream running"| W
-  F --> L["user opens TV Stream:<br/>manage.sh setup"]
+  F --> L["user opens woscap:<br/>manage.sh setup"]
   L -->|"controller binary replaced<br/>and no stream"| R["stop it, manage.sh boot"]
 ```
 
@@ -128,14 +128,14 @@ The TV app talks to the controller only through `manage.sh`, via Homebrew
 Channel's exec service. It calls `setup` (the read-only capture role check),
 `pair` (open a pairing window, return the three words), `computers` and
 `forget`. These go over the controller's local Unix socket
-(`tv-stream-control local`).
+(`woscap-control local`).
 
 ### A stream
 
 ```mermaid
 sequenceDiagram
   participant D as Desktop
-  participant C as tv-stream-connect
+  participant C as woscap
   participant K as Controller (TV)
   participant W as Worker (TV)
   participant E as Encoder
@@ -166,7 +166,7 @@ sequenceDiagram
   Even a rejected request can interrupt playback. See the [release review](release-review.md).
 - **Capture lock.** Only one capture may run at a time. The worker, and
   every deploy, install or restart, takes
-  `/var/lib/webosbrew/tv-stream/.capture-test.lock`. Deploys, installs and
+  `/var/lib/webosbrew/woscap/.capture-test.lock`. Deploys, installs and
   restarts stop an active stream first.
 - **Sources.** The desktop uses Auto. It captures HDMI while the
   foreground input has signal, and otherwise captures the TV UI. The worker
@@ -179,7 +179,7 @@ sequenceDiagram
   into the GPU sender's DMA-BUF planes instead. The ring then carries only
   timestamps and slot ownership. The capture program and GPU sender must come
   from the same version.
-- **Pacing.** The worker paces video at 82 Mbps (`TVSTREAM_PACE_MBPS`). That
+- **Pacing.** The worker paces video at 82 Mbps (`WOSCAP_PACE_MBPS`). That
   leaves room on the 100 Mbps link for audio and QUIC overhead.
 - **Logs.** The controller keeps the latest stream's sender log. Read it with
   `tools/dev/tv.sh TV_IP logs`.
@@ -204,7 +204,7 @@ The TV's hardware H.264 encoder (720p only) is not used in paired mode. See
 
 ```mermaid
 flowchart LR
-  Q["QUIC datagrams"] --> CONNECT["tv-stream-connect"]
+  Q["QUIC datagrams"] --> CONNECT["woscap"]
   CONNECT -->|"fd 3: video UDP"| V["video receive<br/>reassembly, loss feedback"]
   CONNECT -->|"fd 4: PCM UDP"| A["pcm-player<br/>jitter buffer"]
   V --> DEC{"codec"}
@@ -216,17 +216,17 @@ flowchart LR
   V -. "optional" .-> REC["recordings/*.h264 + .txt"]
 ```
 
-- **Process model.** `tv-stream-desktop` starts `tv-stream-connect` as a child
+- **Process model.** `woscap-desktop` starts `woscap` as a child
   (`apps/desktop/sender.cpp`). It opens two loopback UDP sockets connected to
   its player ports and passes them as descriptors 3 and 4
-  (`TVSTREAM_MEDIA_FDS=3,4`). The player drops packets from any other source
+  (`WOSCAP_MEDIA_FDS=3,4`). The player drops packets from any other source
   port. Local media packets are unencrypted and stay on loopback.
-- **Lifetime.** The child watches its stdin pipe (`TVSTREAM_WATCH_PARENT`). If
+- **Lifetime.** The child watches its stdin pipe (`WOSCAP_WATCH_PARENT`). If
   the desktop exits, the helper stops the stream on the TV.
 - **Builds.** Both PC programs build in containers, never with host libraries.
   The desktop builds in the Fedora image from `.devcontainer/Dockerfile` and
   runs in a distrobox made from the same image. The Go code builds in
-  `golang:1.26`. The `tv-stream-connect` binary must match the TV's
+  `golang:1.26`. The `woscap` binary must match the TV's
   controller and worker protocol, so rebuild both together (`tv.sh build`
   does).
 

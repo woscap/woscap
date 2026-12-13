@@ -30,7 +30,7 @@
 +    config["x264Tune"] = tune
 +    config["videoBitrate"] = bitrate + "M"
 +    config["x264Buffer"] = str(int(bitrate) * 125) + "k"
-+    config["ffmpeg"] = "/var/lib/webosbrew/tv-stream/ffmpeg"
++    config["ffmpeg"] = "/var/lib/webosbrew/woscap/ffmpeg"
 +elif hardware_capture and encoder not in ("hardware", "mjpeg"):
      sys.exit("Native and local capture require the hardware encoder.")
  if encoder not in ("software", "hardware", "mjpeg"):

@@ -3,7 +3,7 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
-container=tv-stream-beanjar-lab
+container=woscap-beanjar-lab
 vm=b5
 viewer=http://127.0.0.1:8059
 
@@ -33,8 +33,8 @@ forward_port() {
     fi
 }
 
-forward_port tv-stream-beanjar-web 127.0.0.1 8059
-forward_port tv-stream-beanjar-control 127.0.1.1 45820
+forward_port woscap-beanjar-web 127.0.0.1 8059
+forward_port woscap-beanjar-control 127.0.1.1 45820
 
 # The browser player's ports. The TV app in the VM shows the guest's NAT
 # address, 10.0.2.15, which the host cannot reach. Give the host's loopback
@@ -43,18 +43,18 @@ forward_port tv-stream-beanjar-control 127.0.1.1 45820
 # browser ports there: TCP 45822 to the guest's port 80 (the pairing
 # redirect; a rootless host cannot bind 80) and UDP 45821 and 45823
 # (WebTransport). Beanjar forwards only TCP, so beanjar-relay.py enters the
-# VM's network namespace through podman. mDNS (tvstream.local) does not
+# VM's network namespace through podman. mDNS (woscap.local) does not
 # cross the VM's NAT; test the name against the real TV.
 if ! ip -4 -o addr show dev lo | grep -q ' 10\.0\.2\.15/'; then
     nmcli device modify lo +ipv4.addresses 10.0.2.15/32 >/dev/null
 fi
-if ! systemctl --user is-active --quiet tv-stream-beanjar-redirect; then
-    systemd-run --user --unit=tv-stream-beanjar-redirect --collect \
+if ! systemctl --user is-active --quiet woscap-beanjar-redirect; then
+    systemd-run --user --unit=woscap-beanjar-redirect --collect \
         socat TCP4-LISTEN:45822,bind=10.0.2.15,reuseaddr,fork \
         "EXEC:python3 $here/beanjar-relay.py --tcp 80"
 fi
-if ! systemctl --user is-active --quiet tv-stream-beanjar-udp; then
-    systemd-run --user --unit=tv-stream-beanjar-udp --collect \
+if ! systemctl --user is-active --quiet woscap-beanjar-udp; then
+    systemd-run --user --unit=woscap-beanjar-udp --collect \
         python3 "$here/beanjar-relay.py" 45821 45823
 fi
 

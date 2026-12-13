@@ -83,7 +83,7 @@ browser's stage menu) gets **TV report…** with these choices:
 The controller gets a `report` operation that starts the run and returns a job
 ID, and `report-status` that returns progress and, at the end, the file. The
 existing `logs` operation is the model. The probe ships in the IPK as
-`tv-stream-probe` (shell plus small static helpers).
+`woscap-probe` (shell plus small static helpers).
 
 ### What it collects, and where each item came from
 
@@ -231,14 +231,14 @@ traced to a specific shader.
 ### Report format
 
 Plain text that reads well in an issue and parses line by line: a header
-line `tv-stream-report 1`, then `[section]` headings and `key: value`
+line `woscap-report 1`, then `[section]` headings and `key: value`
 lines, with each step's status (`ok`, `failed: reason`, `skipped: reason`,
 `timeout`) and duration. The client saves it as
 `tv-report-MODEL-DATE.txt`, and the TV keeps the last three.
 
 ### Built so far (2026-12-12, not yet run on a TV)
 
-- `apps/tv/probe/tv-stream-probe.sh` (installed as `bin/tv-stream-probe`) and its
+- `apps/tv/probe/woscap-probe.sh` (installed as `bin/woscap-probe`) and its
   helper `apps/tv/probe/tv-probe.c` (`bin/tv-probe`, generic ARMv7, built by
   `tools/dev/tv-capture.sh`). The helper reads ELF headers, queries Vulkan
   without creating a device, and, for the hardware encoder option, makes the

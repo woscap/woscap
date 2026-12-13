@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, package, update and control TV Stream on the TV.
+# Build, package, update and control woscap on the TV.
 #
 #   tv.sh build | test | capture       build or test the paired tools (containers)
 #   tv.sh build-ipk [--ares]          build a complete TV package in Podman
@@ -9,7 +9,7 @@
 #   tv.sh install TV_IP [IPK] [--build --gpu FILE]  install an IPK and restart
 #   tv.sh restart TV_IP                restart the controller
 #   tv.sh rollback TV_IP BACKUP_ID     undo a deploy
-#   tv.sh TV_IP status | logs | ...    paired client commands (tv-stream-connect)
+#   tv.sh TV_IP status | logs | ...    paired client commands (woscap)
 #   tv.sh pair TV_IP | discover        pair or find TVs
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
@@ -29,9 +29,9 @@ case "${1:-}" in
         ;;
     build)
         go_in_container sh -ec '
-            CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../../build/paired/tv-stream-connect .
-            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvcontrol -o ../../build/paired/tv-stream-control-arm64 .
-            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvworker -o ../../build/paired/tv-stream-worker-arm64 .
+            CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../../build/paired/woscap .
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvcontrol -o ../../build/paired/woscap-control-arm64 .
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvworker -o ../../build/paired/woscap-worker-arm64 .
         '
         "$here/tv-capture.sh"
         ;;
@@ -62,7 +62,7 @@ case "${1:-}" in
         exec "$here/tv-package.sh" "${@:2}"
         ;;
     *)
-        [[ -x "$out/tv-stream-connect" ]] || { echo "Build the paired client first with $0 build." >&2; exit 1; }
-        exec "$out/tv-stream-connect" "$@"
+        [[ -x "$out/woscap" ]] || { echo "Build the paired client first with $0 build." >&2; exit 1; }
+        exec "$out/woscap" "$@"
         ;;
 esac

@@ -6,8 +6,8 @@ int capture_main(int argc, char** argv);
 // Use the installed service's Luna role for this test process.
 __attribute__((constructor)) static void start_capture()
 {
-    if (char* ring = std::getenv("TVSTREAM_TEST_RING")) {
-        char name[] = "tv-stream-capture";
+    if (char* ring = std::getenv("WOSCAP_TEST_RING")) {
+        char name[] = "woscap-capture";
         char rate[] = "30";
         char* args[] = {name, ring, rate, nullptr};
         _exit(capture_main(3, args));

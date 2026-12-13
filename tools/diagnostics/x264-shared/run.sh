@@ -8,7 +8,7 @@
 # X264_THREADS (1-4, default 4), X264_PRESET (ultrafast, superfast,
 # veryfast), X264_TUNE (zerolatency or default), X264_PARAMS (extra
 # libx264 options such as "deblock=1:cabac=1"), STREAM_PORT,
-# STREAM_RECEIVER, TVSTREAM_HDMI_INPUT, DIRECT_PREVIEW_SECONDS and
+# STREAM_RECEIVER, WOSCAP_HDMI_INPUT, DIRECT_PREVIEW_SECONDS and
 # X264_SHARED_BINARY. X264_TRANSPORT=frames sends each encoded frame in the
 # JPEG senders' size-carrying UDP fragments instead of MPEG-TS, so the
 # receiver can decode a frame as soon as it arrives. X264_SYNC_SEND=1

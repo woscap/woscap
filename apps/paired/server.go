@@ -119,11 +119,11 @@ func (c *controller) pair(conn *tls.Conn, req request, key ed25519.PublicKey) er
 	c.mu.Unlock()
 	defer clear(current.words)
 	state := conn.ConnectionState()
-	binding, err := state.ExportKeyingMaterial("TV Stream pairing v1", nil, 32)
+	binding, err := state.ExportKeyingMaterial("woscap pairing v1", nil, 32)
 	if err != nil {
 		return err
 	}
-	pairID := append([]byte("tv-stream/playback/1\x00"), binding...)
+	pairID := append([]byte("woscap/playback/1\x00"), binding...)
 	responder, reply, err := cpace.NewResponder(cpace.Config{
 		PRS: current.words, CI: pairID, SID: req.Session, AD: c.id.public(),
 	}, req.Message)
@@ -466,7 +466,7 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 	case "report-status":
 		result.Data, err = c.reportStatus()
 	default:
-		err = errors.New("unknown TV Stream operation")
+		err = errors.New("unknown woscap operation")
 	}
 	_ = writeResponse(conn, result, err)
 }
@@ -592,7 +592,7 @@ func runServer(ctx context.Context, dir, assets, listen string) error {
 	}
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.New("TV Stream control service is already running")
+		return errors.New("woscap control service is already running")
 	}
 	c := &controller{id: id, dir: dir, assets: assets, peers: map[string]peer{},
 		browserPort: mustPort(browserControlPort), callbackPort: mustPort(browserCallbackPort)}
@@ -635,7 +635,7 @@ func runServer(ctx context.Context, dir, assets, listen string) error {
 		return err
 	}
 	if port := lan.Addr().(*net.TCPAddr).Port; lan.Addr().(*net.TCPAddr).IP.IsUnspecified() {
-		name := "TV Stream " + fingerprint(id.public())[:8]
+		name := "woscap " + fingerprint(id.public())[:8]
 		advert, err := zeroconf.Register(name, discovery, "local.", port, append([]string{"v=1", "id=" + fingerprint(id.public())}, addressTXT()...), nil)
 		if err == nil {
 			defer advert.Shutdown()
@@ -798,7 +798,7 @@ func (c *controller) startWorker(ctx context.Context, who string, req request, b
 	if _, err := senderArgs(req, "", 0); err != nil {
 		return response{}, err
 	}
-	executable := filepath.Join(c.assets, "tv-stream-worker")
+	executable := filepath.Join(c.assets, "woscap-worker")
 	if buildRole == "desktop" {
 		// The host binary can exercise the entire protocol in the local smoke test.
 		var err error

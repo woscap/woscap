@@ -20,9 +20,9 @@ import (
 
 const (
 	controlPort  = "45820"
-	controlALPN  = "tv-stream-control/1"
-	mediaALPN    = "tv-stream-media/1"
-	discovery    = "_tv-stream._tcp"
+	controlALPN  = "woscap-control/1"
+	mediaALPN    = "woscap-media/1"
+	discovery    = "_woscap._tcp"
 	controlLimit = 128 << 10
 	controlWait  = 12 * time.Second
 )
@@ -55,7 +55,7 @@ type request struct {
 
 	// TV report options: "probe", optionally with "hw-encoder" (report.go).
 	Report string `json:"report,omitempty"`
-	// Where tv-stream-connect saves the report; never sent.
+	// Where woscap saves the report; never sent.
 	reportPath string
 }
 
@@ -209,7 +209,7 @@ func tlsConfig(id identity, alpn string, server bool, pinned ed25519.PublicKey) 
 		VerifyConnection: func(state tls.ConnectionState) error {
 			key := peerKey(state)
 			if len(key) != ed25519.PublicKeySize || (len(pinned) != 0 && !bytes.Equal(key, pinned)) {
-				return errors.New("unexpected TV Stream identity")
+				return errors.New("unexpected woscap identity")
 			}
 			return nil
 		},

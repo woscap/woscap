@@ -9,10 +9,10 @@
 #include "tile-decoder.h"
 #include "deblock.h"
 #include "tile-experiment.h"
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
 #include "webp-atlas.h"
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
 #include "jxl-atlas.h"
 #endif
 
@@ -44,10 +44,10 @@ static void usage(void)
         "  --tile N --refine-q Q --refine-qc Q --refine-after N --refine-per-frame N\n"
         "  --refresh-per-frame N --sad N --max N --parts N\n"
         "  --aq N --budget-bytes N --motion\n"
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
         "  --webp-method 0..6 --webp-threads\n"
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
         "  --jxl-effort 1..9\n"
 #endif
         "  --recon FILE  --sizes FILE  --deblock (apply deblock.h to --recon output)\n");
@@ -60,10 +60,10 @@ int main(int argc, char **argv)
     int tables = JENC_TABLES_ANNEX_K, huffman = JENC_HUFFMAN_STANDARD, refresh = 60;
     int quality = 50, chroma_quality = -1, deblock = 0;
     int motion_enabled = 0, budget = 0;
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
     int webp_method = -1, webp_threads = 0;
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
     int jxl_effort = 0;
 #endif
     const char *input = NULL, *recon_path = NULL, *sizes_path = NULL;
@@ -94,14 +94,14 @@ int main(int argc, char **argv)
         else if (OPT("--aq")) params.protected_quality = atoi(v);
         else if (OPT("--budget-bytes")) budget = atoi(v);
         else if (!strcmp(a, "--motion")) motion_enabled = 1;
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
         else if (OPT("--webp-method")) {
             webp_method = atoi(v);
             if (webp_method < 0 || webp_method > 6)
                 usage();
         } else if (!strcmp(a, "--webp-threads")) webp_threads = 1;
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
         else if (OPT("--jxl-effort")) {
             jxl_effort = atoi(v);
             if (jxl_effort < 1 || jxl_effort > 9)
@@ -120,14 +120,14 @@ int main(int argc, char **argv)
         (!tiles && (motion_enabled || budget || params.protected_quality)) ||
         (motion_enabled && deblock))
         usage();
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
     if ((webp_method >= 0 && (!tiles || deblock || chroma_quality >= 0)) ||
         (webp_threads && webp_method < 0))
         usage();
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
     if (jxl_effort && (!tiles || deblock || chroma_quality >= 0 || quality < 1 || quality > 100
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
                        || webp_method >= 0
 #endif
                       ))
@@ -188,7 +188,7 @@ int main(int argc, char **argv)
         tiler.update_budget = (size_t)budget;
         tiler.base_tile_bytes = tiler.refine_tile_bytes = 512;
     }
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
     WebPMemoryWriter webp[TILE_MAX_PARTS];
     uint8_t *webp_scratch = NULL;
     if (webp_method >= 0) {
@@ -198,7 +198,7 @@ int main(int argc, char **argv)
     }
 #endif
 
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
     struct jxl_atlas jxl[TILE_MAX_PARTS];
     uint8_t *jxl_rgb = NULL, *jxl_yuv = NULL;
     if (jxl_effort) {
@@ -261,7 +261,7 @@ int main(int argc, char **argv)
                     const struct tile_part *part = &tiler.parts[k];
                     const uint8_t *atlas[3] = {part->planes[0], part->planes[1], part->planes[2]};
                     const double t0 = now_ms();
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
                     if (webp_method >= 0) {
                         if (!webp_encode_atlas(part, params.tile, webp_method, webp_threads, &webp[k])) {
                             fprintf(stderr, "WebP encode failed at frame %d part %d\n", n, k);
@@ -270,7 +270,7 @@ int main(int argc, char **argv)
                         jpeg_size[k] = webp[k].size;
                     } else
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
                     if (jxl_effort) {
                         jxl[k] = (struct jxl_atlas){0};
                         if (!jxl_encode_atlas(part, params.tile, jxl_effort, jxl_rgb, &jxl[k])) {
@@ -311,7 +311,7 @@ int main(int argc, char **argv)
                 const int copied = motion_enabled ? motion_apply(&motion, &tiler, &dec) : 0;
                 moved_tiles += (unsigned int)copied;
                 if (parts) {
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
                     if (webp_method >= 0) {
                         bytes = tile_container_bytes(&tiler, jpeg_size);
                         if (!tile_decoder_resize(&dec, width, height))
@@ -326,7 +326,7 @@ int main(int argc, char **argv)
                         dec.have_frame = true;
                     } else
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
                     if (jxl_effort) {
                         bytes = tile_container_bytes(&tiler, jpeg_size);
                         if (!tile_decoder_resize(&dec, width, height))
@@ -403,10 +403,10 @@ int main(int argc, char **argv)
     free(motion.previous_decoded);
     free(motion.selected);
     free(container);
-#ifdef TVSTREAM_WEBP_BENCH
+#ifdef WOSCAP_WEBP_BENCH
     free(webp_scratch);
 #endif
-#ifdef TVSTREAM_JXL_BENCH
+#ifdef WOSCAP_JXL_BENCH
     free(jxl_rgb);
     free(jxl_yuv);
 #endif

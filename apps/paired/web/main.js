@@ -276,7 +276,7 @@ function onWorkerMessage({ data }) {
       connected = true;
       if (data.tvName) {
         ui.tvName.textContent = data.tvName;
-        document.title = `${data.tvName} · TV Stream`;
+        document.title = `${data.tvName} · woscap`;
         ui.forgetTV.disabled = false;
       }
       updateSubtitle();
@@ -375,7 +375,7 @@ function saveLog() {
   const link = document.createElement("a");
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   link.href = URL.createObjectURL(blob);
-  link.download = `tv-stream-log-${stamp}.txt`;
+  link.download = `woscap-log-${stamp}.txt`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -742,7 +742,7 @@ const setupCopy = {
     title: "Pair this browser with your TV",
     text: "",
     steps: [
-      "On the TV, open TV Stream and choose Pair a device.",
+      "On the TV, open woscap and choose Pair a device.",
       "On this computer, open the browser address the TV shows, such as http://192.168.1.20:45822.",
       "Enter the three words shown on the TV.",
     ],
@@ -751,7 +751,7 @@ const setupCopy = {
     title: "Reconnect to your TV",
     text: "Check that the TV is on. If it still cannot be reached, its address may have changed:",
     steps: [
-      "On the TV, open TV Stream and choose Pair a device.",
+      "On the TV, open woscap and choose Pair a device.",
       "On this computer, open the browser address the TV shows. You will not need the words.",
     ],
   },
@@ -831,8 +831,8 @@ function init() {
     if (active) stop();
     ui.forgetTV.disabled = true;
     connected = false;
-    ui.tvName.textContent = "TV Stream";
-    document.title = "TV Stream";
+    ui.tvName.textContent = "woscap";
+    document.title = "woscap";
     updateSubtitle();
     worker.postMessage({ type: "forget-tv" });
   });

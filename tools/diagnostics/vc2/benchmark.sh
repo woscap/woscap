@@ -33,7 +33,7 @@ ln -s -- "$(realpath -- "$binary")" "$run/ffmpeg-vc2"
 printf 'Benchmark output: %s\n' "$run"
 remote=$(cat <<'REMOTE'
 set -e
-dir=$(mktemp -d /tmp/tvstream-vc2.XXXXXX)
+dir=$(mktemp -d /tmp/woscap-vc2.XXXXXX)
 trap 'rm -rf -- "$dir"' EXIT
 cd "$dir"
 tar -xf -

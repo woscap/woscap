@@ -11,7 +11,7 @@ import { Initiator, AuthFailed, concat } from "./cpace.js";
 import { ed25519, sha256 } from "./vendor/noble.js";
 
 const utf8 = (text) => new TextEncoder().encode(text);
-const AUTH = "tv-stream/browser-auth/1";
+const AUTH = "woscap/browser-auth/1";
 
 export const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export function fromB64u(text) {
@@ -47,7 +47,7 @@ export class LinkError extends Error {
 
 function database() {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open("tv-stream", 1);
+    const open = indexedDB.open("woscap", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("tv");
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
@@ -85,7 +85,7 @@ function verifiedCertificates(tvIdentity, records, now = Date.now() / 1000) {
       const hash = fromB64u(record.hash), signature = fromB64u(record.signature);
       if (hash.length !== 32 || !(record.notAfter > now)) continue;
       const message = new Uint8Array(26 + 32 + 16);
-      message.set(utf8("tv-stream/transport-cert/1"));
+      message.set(utf8("woscap/transport-cert/1"));
       message.set(hash, 26);
       const view = new DataView(message.buffer);
       view.setBigUint64(58, BigInt(record.notBefore));
@@ -223,7 +223,7 @@ export async function pair(link, words, origin, address) {
   const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey));
   const sid = crypto.getRandomValues(new Uint8Array(16));
-  const ci = concat(utf8("tv-stream/browser-pair/1\0"), field(utf8(origin)), field(pinList(link.pins)));
+  const ci = concat(utf8("woscap/browser-pair/1\0"), field(utf8(origin)), field(pinList(link.pins)));
   const ad = utf8(JSON.stringify({ name: browserName(), key: b64u(spki) }));
   const initiator = new Initiator({ prs: utf8(phrase), ci, sid, ad });
   link.send({ op: "pair", start: b64u(initiator.start()), sid: b64u(sid), pins: link.pins.map(b64u) });
@@ -264,7 +264,7 @@ export async function signIn(link, tv, origin, address) {
   const identity = fromB64u(challenge.tv);
   if (!equal(identity, tv.tvIdentity)) {
     link.close();
-    throw new LinkError("This is a different TV, or TV Stream was reinstalled on it.", { otherTV: true });
+    throw new LinkError("This is a different TV, or woscap was reinstalled on it.", { otherTV: true });
   }
   const h = sha256.create();
   for (const part of [utf8(AUTH), utf8(origin), identity, pinList(link.pins), tv.spki, nonce, fromB64u(challenge.nonce)]) {

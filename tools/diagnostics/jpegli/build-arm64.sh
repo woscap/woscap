@@ -19,7 +19,7 @@ out="$root/build/jpegli"
 mkdir -p "$out"
 podman run --rm --pull=never --network=none \
   -v "$source_dir:/src:ro,Z" -v "$here:/bench:ro,Z" -v "$out:/out:Z" \
-  localhost/lg-tv-stream-codec-benchmark:latest sh -ec '
+  localhost/lg-woscap-codec-benchmark:latest sh -ec '
     cmake -S /bench -B /out/arm64-bench -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
       -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
       -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DJPEGLI_ENABLE_TOOLS=OFF \

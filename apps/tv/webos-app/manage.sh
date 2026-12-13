@@ -2,16 +2,16 @@
 set -eu
 umask 077
 palm=/media/developer/apps/usr/palm
-app_id=org.webosbrew.tvstream4k
+app_id=org.webosbrew.woscap
 app=$palm/applications/$app_id
 capture_id=$app_id.service
 capture_dir=$palm/services/$capture_id
-capture=$capture_dir/tv-stream-capture
+capture=$capture_dir/woscapd
 hook_dir=/var/lib/webosbrew/init.d
-hook=$hook_dir/55-tv-stream
-ctl=$app/bin/tv-stream-control
-state=$app/.tv-stream-state
-log=/var/lib/webosbrew/tv-stream-paired.log
+hook=$hook_dir/55-woscap
+ctl=$app/bin/woscap-control
+state=$app/.woscap-state
+log=/var/lib/webosbrew/woscap-paired.log
 
 capture_configured() {
     [ -x "$capture" ] || return 1
@@ -29,7 +29,7 @@ capture_configured() {
 # Prints the PID of a controller whose binary an update replaced. Updated
 # controllers restart themselves; this catches ones from before that change.
 replaced_controller() {
-    for pid in $(pidof tv-stream-control 2>/dev/null); do
+    for pid in $(pidof woscap-control 2>/dev/null); do
         [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$ctl (deleted)" ] || continue
         [ "$(tr '\000' '\n' < "/proc/$pid/cmdline" 2>/dev/null | sed -n 2p)" = serve ] || continue
         printf '%s\n' "$pid"
@@ -42,7 +42,7 @@ restart_replaced_controller() {
     [ -d "$state" ] || return 0
     pid=$(replaced_controller) || return 0
     # Never interrupt a stream; the next app launch tries again.
-    [ -z "$(pidof tv-stream-worker 2>/dev/null)" ] || return 0
+    [ -z "$(pidof woscap-worker 2>/dev/null)" ] || return 0
     printf 'Restarting the controller after an app update.\n' >>"$log"
     kill -TERM "$pid" 2>/dev/null || return 0
     for attempt in 1 2 3 4 5 6; do
@@ -59,7 +59,7 @@ case "${1:-}" in
         if capture_configured; then
             printf '{}\n'
         else
-            printf '{"setupError":"webOS did not register HDMI capture for TV Stream. Reinstall the TV Stream package and try again."}\n'
+            printf '{"setupError":"webOS did not register HDMI capture for woscap. Reinstall the woscap package and try again."}\n'
         fi
         ;;
     interfaces)
@@ -76,7 +76,7 @@ case "${1:-}" in
             printf 'The installed capture executable or its Luna role is missing.\n' >>"$log"
             exit 1
         fi
-        export TVSTREAM_CAPTURE_EXECUTABLE="$capture"
+        export WOSCAP_CAPTURE_EXECUTABLE="$capture"
         "$ctl" serve "$state" "$app/bin" >>"$log" 2>&1 &
         ;;
     pair)

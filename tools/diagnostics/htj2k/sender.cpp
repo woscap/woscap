@@ -28,7 +28,7 @@ struct Picture {
 
 unsigned worker_count()
 {
-    const char* value = std::getenv("TVSTREAM_HTJ2K_WORKERS");
+    const char* value = std::getenv("WOSCAP_HTJ2K_WORKERS");
     return value && value[0] >= '1' && value[0] <= '4' && !value[1] ? value[0] - '0' : 4;
 }
 

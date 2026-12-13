@@ -29,10 +29,10 @@ static inline uint64_t pacer_now_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
-// TVSTREAM_PACE_MBPS overrides the default wire rate; 0 disables pacing.
+// WOSCAP_PACE_MBPS overrides the default wire rate; 0 disables pacing.
 static inline void pacer_init(struct pacer *p, double default_mbps)
 {
-    const char *value = getenv("TVSTREAM_PACE_MBPS");
+    const char *value = getenv("WOSCAP_PACE_MBPS");
     const double mbps = value && *value ? atof(value) : default_mbps;
     p->next_ns = 0;
     p->ns_per_byte = mbps > 0 ? 8000.0 / mbps : 0;

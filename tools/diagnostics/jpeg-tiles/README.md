@@ -6,14 +6,14 @@ shared-memory MJPEG path, plus the tools used to measure them.
 ## Cached Huffman tables
 
 [jpeg-encoder.h](jpeg-encoder.h) encodes raw 4:2:0 planes through the
-libjpeg API. Every so often (`TVSTREAM_HUFFMAN_REFRESH` encodes per
+libjpeg API. Every so often (`WOSCAP_HUFFMAN_REFRESH` encodes per
 worker, default 120) it runs an optimized two-pass encode and keeps the
 resulting tables. It gives every symbol a baseline encoder can emit a
 code, then reuses those tables at default-Huffman speed. Each JPEG still
 carries its own DQT and DHT segments, so receivers need no change.
 
 The shared sender now uses this for fixed and adaptive quality. Set
-`TVSTREAM_STANDARD_HUFFMAN=1` to restore the Annex K tables for an A/B
+`WOSCAP_STANDARD_HUFFMAN=1` to restore the Annex K tables for an A/B
 test. The optimized mode (`JPEG_OPT=1`) is unchanged. The sender also
 raises its UDP send buffer with `SO_SNDBUFFORCE`, because the B5 caps
 `SO_SNDBUF` at `net.core.wmem_max`, which is 212,992 bytes.
@@ -59,7 +59,7 @@ finished updates with blocking sends. When the link is the bottleneck,
 the capture ring drops whole frames instead of UDP dropping packets. The
 desktop client decodes TVT1 updates itself and keeps the GStreamer path
 for plain JPEG. Environment overrides on the TV are
-`TVSTREAM_TILE_SIZE`, `_REFINE_Q`, `_REFINE_CHROMA_Q`, `_CHROMA_Q`,
+`WOSCAP_TILE_SIZE`, `_REFINE_Q`, `_REFINE_CHROMA_Q`, `_CHROMA_Q`,
 `_REFINE_AFTER`, `_REFINE_PER_FRAME`, `_REFRESH_PER_FRAME`, `_SAD`
 (1/16 levels), `_MAX` and `_PARTS`.
 
@@ -116,7 +116,7 @@ The sender keeps a 0.5 s time-weighted average of the update payload
 rate. Every 250 ms it lowers quality by 6 when the average exceeds 1.3x
 the target (60 Mbps in the paired worker). It
 lowers it by 3 when the average exceeds the target, or when an update
-outlasted `TVSTREAM_TILE_BURST_MS` (12 ms) on the wire or waited more
+outlasted `WOSCAP_TILE_BURST_MS` (12 ms) on the wire or waited more
 than 2 ms for the sender. It raises quality by 1 after each second
 below 0.75x the target. The floor is Q30. Refined still tiles keep
 their quality.
@@ -127,7 +127,7 @@ pacing rate. The sender used to encode each capture while up to two
 earlier updates waited to send. It now skips a capture when more data
 remains to send than one plan-and-encode takes; `busy_skips` counts
 these. That way the encoded frame is the newest one. Set
-`TVSTREAM_TILE_QUEUE=1` to restore queueing.
+`WOSCAP_TILE_QUEUE=1` to restore queueing.
 
 [tile-replay.c](tile-replay.c) replays an NV12 clip through the
 threaded sender on the PC. These runs used the menu clip with a
@@ -215,12 +215,12 @@ These switches are available in `jpeg-bench --mode tiles`:
   alternate decoders compose their output in the benchmark.
 
 The standard build needs libjpeg. Build the optional paths with
-`-DTVSTREAM_WEBP_BENCH` and/or `-DTVSTREAM_JXL_BENCH` and link the
+`-DWOSCAP_WEBP_BENCH` and/or `-DWOSCAP_JXL_BENCH` and link the
 corresponding development libraries. The atlas run used libwebp 1.6.0
 and libjxl 0.11.2.
 
 ```sh
-cc -O3 -Wall -Wextra -Werror -DTVSTREAM_WEBP_BENCH -DTVSTREAM_JXL_BENCH \
+cc -O3 -Wall -Wextra -Werror -DWOSCAP_WEBP_BENCH -DWOSCAP_JXL_BENCH \
   tools/diagnostics/jpeg-tiles/jpeg-bench.c \
   $(pkg-config --cflags --libs libjpeg libwebp libjxl) -o build/jpeg-bench
 build/jpeg-bench --mode tiles --format nv12 --huffman cached \

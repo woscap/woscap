@@ -319,9 +319,9 @@ Versions 0.2.5 and 0.2.6 were used to investigate texture flicker and drops.
   ends. Three live runs (34-44 s, 60 Mbps setting, with audio) had no relay drops and no
   incomplete pictures. The B5 had counted 1,239 UDP receive-buffer drops before the
   update; which socket lost them is unknown. The saved live streams decoded without
-  errors. `tv-stream-client.log` now has
+  errors. `woscap-client.log` now has
   `incomplete` and `missing` pictures per second.
-- **Capture.** `tv-stream-capture` waits for LG to switch buffers, and falls back to the
+- **Capture.** `woscap-capture` waits for LG to switch buffers, and falls back to the
   timer if that never happens. A third argument `timer` forces the timer. It logs fps,
   late pictures, copy time and `changed_during_copy` (possible tearing) every 10 s.
 

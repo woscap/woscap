@@ -3,7 +3,7 @@
 Set `TV_IP` to the IPv4 address of the test TV. These commands target
 the [diagnostic environment](../../../docs/research/README.md).
 
-This prototype reuses the installed 32-bit TV Stream capture service and
+This prototype reuses the installed 32-bit woscap capture service and
 the three-slot shared NV12 ring from the [x264 diagnostic](../x264-shared/README.md).
 A separate statically linked AArch64 sender consumes the newest slot and
 hands it to JPEG workers. The build defaults to three workers. They use
@@ -294,7 +294,7 @@ The ALSA device honours 5 ms periods. The B5's Ethernet driver does not
 use byte queue limits, so a video burst fills the NIC transmit ring.
 Queued audio then waits behind it however the qdisc prioritises it. Both
 senders now pace video with [pacer.h](../jpeg-tiles/pacer.h).
-`TVSTREAM_PACE_MBPS` overrides the 92 Mbps default, and 0 disables
+`WOSCAP_PACE_MBPS` overrides the 92 Mbps default, and 0 disables
 pacing. Pacing adds about 1.2 ms to a 160 KB frame's wire time.
 `capture_to_udp` now includes that wire time, so it reads about 16 ms
 higher than before. Previously the same time was spent unmeasured in the

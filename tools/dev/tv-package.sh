@@ -5,9 +5,9 @@ root=$(cd -- "$here/../.." && pwd -P)
 sources="$root/apps/tv"
 out="$root/build/paired"
 stage="$root/build/4k30-test/build"
-control="$out/tv-stream-control-arm64"
-worker="$out/tv-stream-worker-arm64"
-capture="$out/tv-stream-capture-arm32"
+control="$out/woscap-control-arm64"
+worker="$out/woscap-worker-arm64"
+capture="$out/woscapd-arm32"
 capture_1440p="$out/capture-1440p-arm32.so"
 probe_helper="$out/tv-probe-arm32"
 x264_1440p="$root/build/1440p-stream/x264-shared"
@@ -21,7 +21,7 @@ if [[ -z "$gpu" ]]; then
     echo "docs/handoff.md (Builds) names the accepted one." >&2
     exit 2
 fi
-app_id=org.webosbrew.tvstream4k
+app_id=org.webosbrew.woscap
 service_id=$app_id.service
 for file in "$control" "$worker" "$capture" "$capture_1440p" "$x264_1440p" "$jpeg_1440p" "$probe_helper" \
     "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$gpu"; do
@@ -40,9 +40,9 @@ printf '{"id":"%s","version":"%s","app":"%s","services":["%s"]}\n' \
 install -m 644 "$sources/webos-app/"{appinfo.json,index.html} "$app/"
 install -m 755 "$sources/webos-app/"{manage.sh,startup.sh} "$app/"
 install -m 644 "$sources/webos-app/services.json" "$service/"
-install -D -m 755 "$control" "$app/bin/tv-stream-control"
-install -m 755 "$worker" "$app/bin/tv-stream-worker"
-install -m 755 "$capture" "$service/tv-stream-capture"
+install -D -m 755 "$control" "$app/bin/woscap-control"
+install -m 755 "$worker" "$app/bin/woscap-worker"
+install -m 755 "$capture" "$service/woscapd"
 install -m 644 "$capture_1440p" "$service/capture-1440p.so"
 install -m 644 "$sources/capture/"LICENSE.* "$app/licenses/"
 install -m 755 "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$app/bin/"
@@ -50,7 +50,7 @@ install -m 755 "$x264_1440p" "$app/bin/x264-1440p"
 install -m 755 "$jpeg_1440p" "$app/bin/jpeg-1440p"
 install -m 755 "$gpu" "$app/bin/gpu-shared"
 install -m 755 "$probe_helper" "$app/bin/tv-probe"
-install -m 755 "$sources/probe/tv-stream-probe.sh" "$app/bin/tv-stream-probe"
+install -m 755 "$sources/probe/woscap-probe.sh" "$app/bin/woscap-probe"
 for item in icon:80 largeIcon:130 store-icon:400; do
     name=${item%%:*}
     size=${item##*:}

@@ -41,11 +41,11 @@ with archive("data") as data:
     require(json.loads(read(app + "appinfo.json")) == info, "appinfo.json")
     manifest = json.loads(read(service + "services.json"))
     require(manifest["id"] == service_id and manifest["engine"] == "native"
-            and manifest["executable"] == "tv-stream-capture", "native service")
+            and manifest["executable"] == "woscapd", "native service")
     read(app + info["main"])
     for key in ("icon", "largeIcon", "splashBackground"):
         require(read(app + info[key]).startswith(b"\x89PNG\r\n\x1a\n"), key)
-    for script in ("startup.sh", "manage.sh", "bin/tv-stream-probe"):
+    for script in ("startup.sh", "manage.sh", "bin/woscap-probe"):
         read(app + script, True)
 
     def elf(path, bits):
@@ -56,8 +56,8 @@ with archive("data") as data:
 
     for name in ("gpu-shared", "tv-probe"):
         elf(app + "bin/" + name, 32)
-    for name in ("tv-stream-capture", "capture-1440p.so"):
+    for name in ("woscapd", "capture-1440p.so"):
         elf(service + name, 32)
-    for name in ("tv-stream-control", "tv-stream-worker", "htj2k-shared", "pcm-sender",
+    for name in ("woscap-control", "woscap-worker", "htj2k-shared", "pcm-sender",
                  "jpeg-shared", "jpeg-1440p", "x264-shared", "x264-1440p"):
         elf(app + "bin/" + name, 64)

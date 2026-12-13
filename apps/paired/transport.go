@@ -104,7 +104,7 @@ type certRecord struct {
 }
 
 func certRecordMessage(hash []byte, notBefore, notAfter int64) []byte {
-	message := []byte("tv-stream/transport-cert/1")
+	message := []byte("woscap/transport-cert/1")
 	message = append(message, hash...)
 	message = binary.BigEndian.AppendUint64(message, uint64(notBefore))
 	return binary.BigEndian.AppendUint64(message, uint64(notAfter))
@@ -192,7 +192,7 @@ func newTransportCert(start time.Time) (transportCert, error) {
 	start = start.Truncate(time.Second)
 	template := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: "TV Stream"},
+		Subject:      pkix.Name{CommonName: "woscap"},
 		NotBefore:    start,
 		NotAfter:     start.Add(transportValidity),
 		KeyUsage:     x509.KeyUsageDigitalSignature,

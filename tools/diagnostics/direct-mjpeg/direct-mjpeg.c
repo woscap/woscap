@@ -1,6 +1,6 @@
 #include "direct-mjpeg.h"
 #include "log.h"
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
 #include <arm_neon.h>
 #else
 #include <libyuv/planar_functions.h>
@@ -18,7 +18,7 @@
 #include <turbojpeg.h>
 #include <unistd.h>
 
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
 #include "optimized.h"
 #include "adaptive-quality.h"
 #include "jpeg-encoder.h"
@@ -26,16 +26,16 @@
 #include <stdatomic.h>
 #endif
 
-#ifndef TVSTREAM_JPEG_WORKERS
-#define TVSTREAM_JPEG_WORKERS 2
+#ifndef WOSCAP_JPEG_WORKERS
+#define WOSCAP_JPEG_WORKERS 2
 #endif
-enum { worker_count = TVSTREAM_JPEG_WORKERS, payload_bytes = 1200 };
+enum { worker_count = WOSCAP_JPEG_WORKERS, payload_bytes = 1200 };
 
 struct worker {
     direct_mjpeg *owner;
     pthread_t thread;
     tjhandle encoder;
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
     struct jpeg_compress_struct optimized;
     struct jpeg_error_mgr jpeg_error;
     bool use_optimized;
@@ -62,7 +62,7 @@ struct direct_mjpeg {
     int udp, width, height, quality;
     uint32_t received, completed, sent, newest, busy_drops, stale, encode_errors, udp_errors;
     uint64_t handoff_sum, encode_sum, send_sum, age_sum, jpeg_bytes;
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
     struct huffman_profile profile;
     unsigned int profiled_frames;
     struct adaptive_quality adaptive;
@@ -90,7 +90,7 @@ static bool send_jpeg(const struct worker *worker, const unsigned char *data, un
             { (void *)(data + offset), length },
         };
         const struct msghdr packet = { .msg_iov = vectors, .msg_iovlen = 2 };
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
         pacer_wait(&worker->owner->pacer, sizeof(header) + length);
 #endif
         if (sendmsg(worker->owner->udp, &packet, MSG_DONTWAIT) < 0)
@@ -121,7 +121,7 @@ static void *encode(void *argument)
         int result = 0;
         int quality = s->quality;
         const unsigned char *data = worker->jpeg;
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
         quality = atomic_load_explicit(&s->frame_quality, memory_order_relaxed);
         struct huffman_profile sample = {0};
         bool profile_frame = false;
@@ -140,7 +140,7 @@ static void *encode(void *argument)
         const uint64_t encoded = now_us();
 
         pthread_mutex_lock(&s->output);
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
         if (profile_frame) {
             ++s->profiled_frames;
             s->profile.setup_us += sample.setup_us;
@@ -176,7 +176,7 @@ static void *encode(void *argument)
             if (s->udp_errors == 1 || s->udp_errors % 120 == 0)
                 WARN("Direct MJPEG UDP failed: %s (%d), JPEG %lu bytes", strerror(error), error, size);
         }
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
         if (s->adaptive.budget && !result && size) {
             adaptive_update(&s->adaptive, size, sizeof(uint32_t) * 3, send_failed);
             atomic_store_explicit(&s->frame_quality, s->adaptive.quality, memory_order_relaxed);
@@ -196,7 +196,7 @@ static void *encode(void *argument)
 // Called with the output lock held or after all the workers have joined.
 static void report(const direct_mjpeg *s, unsigned int received, unsigned int dropped)
 {
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
     if (s->adaptive.budget)
         INFO("Adaptive JPEG quality=%u ceiling=%u average_payload=%u target_payload=%u bytes/frame",
              s->adaptive.quality, s->adaptive.ceiling, s->adaptive.average, s->adaptive.budget);
@@ -222,7 +222,7 @@ void direct_mjpeg_stop(direct_mjpeg *s)
         pthread_join(s->workers[i].thread, NULL);
     if (s->received)
         report(s, s->received, s->busy_drops);
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
     if (s->profiled_frames) {
         const struct huffman_profile *p = &s->profile;
         const double divisor = s->profiled_frames * 1000.0;
@@ -237,7 +237,7 @@ void direct_mjpeg_stop(direct_mjpeg *s)
 #endif
     for (unsigned int i = 0; i < worker_count; ++i) {
         struct worker *worker = &s->workers[i];
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
         if (worker->use_optimized)
             jpeg_destroy_compress(&worker->optimized);
         if (worker->use_cached)
@@ -271,10 +271,10 @@ direct_mjpeg *direct_mjpeg_start(const char *address, int port, int width, int h
     s->width = width;
     s->height = height;
     s->quality = quality;
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
     atomic_init(&s->frame_quality, quality);
     pacer_init(&s->pacer, 92);
-    const char *target = getenv("TVSTREAM_JPEG_TARGET_MBPS");
+    const char *target = getenv("WOSCAP_JPEG_TARGET_MBPS");
     if (target) {
         s->adaptive = (struct adaptive_quality){
             .quality = quality, .ceiling = quality, .floor = quality < 25 ? quality : 25,
@@ -307,12 +307,12 @@ direct_mjpeg *direct_mjpeg_start(const char *address, int port, int width, int h
             goto failed;
         worker->jpeg = tjAlloc(worker->capacity);
         worker->encoder = tjInitCompress();
-#ifdef TVSTREAM_JPEG_SHARED
-        if (getenv("TVSTREAM_OPTIMIZE_HUFFMAN")) {
+#ifdef WOSCAP_JPEG_SHARED
+        if (getenv("WOSCAP_OPTIMIZE_HUFFMAN")) {
             init_optimized(&worker->optimized, &worker->jpeg_error, width, height, quality);
             worker->use_optimized = true;
-        } else if (!getenv("TVSTREAM_STANDARD_HUFFMAN")) {
-            const char *refresh = getenv("TVSTREAM_HUFFMAN_REFRESH");
+        } else if (!getenv("WOSCAP_STANDARD_HUFFMAN")) {
+            const char *refresh = getenv("WOSCAP_HUFFMAN_REFRESH");
             jenc_init(&worker->cached, JENC_TABLES_ANNEX_K, JENC_HUFFMAN_CACHED,
                       refresh ? (unsigned int)atoi(refresh) : 120);
             worker->use_cached = true;
@@ -351,7 +351,7 @@ void direct_mjpeg_submit(direct_mjpeg *s, int width, int height, const uint8_t *
         uint8_t *cr = cb + luma / 4;
         for (int row = 0; row < height; ++row)
             memcpy(worker->pixels + (size_t)row * width, y + (size_t)row * y_stride, width);
-#ifdef TVSTREAM_JPEG_SHARED
+#ifdef WOSCAP_JPEG_SHARED
         for (int row = 0; row < height / 2; ++row) {
             for (int x = 0; x < width / 2; x += 16) {
                 uint8x16x2_t pair = vld2q_u8(uv + row * uv_stride + 2 * x);

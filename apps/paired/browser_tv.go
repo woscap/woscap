@@ -55,7 +55,7 @@ import (
 
 // Player origins the TV accepts until the owner sets others. The release
 // origin is not chosen yet (docs/browser-pairing.md, Open decisions); the
-// default is the development page from `tv-stream-connect player`.
+// default is the development page from `woscap player`.
 var defaultPlayerOrigins = []string{"http://localhost:45830", "http://127.0.0.1:45830"}
 
 const (
@@ -65,7 +65,7 @@ const (
 	// yet. Signed-in pages (tabs, the installed app) only count in the first.
 	browserSlots       = 32
 	browserSlotsPerIP  = 4
-	browserAuthVersion = "tv-stream/browser-auth/1"
+	browserAuthVersion = "woscap/browser-auth/1"
 )
 
 var errUnpaired = errors.New("This browser is not paired with the TV.")
@@ -112,7 +112,7 @@ func verifyP1363(key *ecdsa.PublicKey, message, signature []byte) bool {
 // carries what the browser pinned, in place of the TLS exporter that native
 // pairing uses and page scripts cannot read.
 func browserPairCI(origin string, pins [][]byte) []byte {
-	return slices.Concat([]byte("tv-stream/browser-pair/1\x00"), field([]byte(origin)), field(pinList(pins)))
+	return slices.Concat([]byte("woscap/browser-pair/1\x00"), field([]byte(origin)), field(pinList(pins)))
 }
 
 // browserAuthTranscript is R in docs/browser-pairing.md.
@@ -278,10 +278,10 @@ const waitingPage = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="2">
-<title>TV Stream</title>
+<title>woscap</title>
 <style>body{font:20px system-ui,sans-serif;margin:12vh 8vw;max-width:36em;color:#10171e}a{color:#08746c}</style>
-<h1>TV Stream</h1>
-<p>On the TV, open <b>TV Stream</b> and choose <b>Pair a device</b>.
+<h1>woscap</h1>
+<p>On the TV, open <b>woscap</b> and choose <b>Pair a device</b>.
 This page continues by itself when you do.</p>
 <p>Already paired this browser? <a href="%s">Open the player</a>.</p>
 `
@@ -355,7 +355,7 @@ func (c *controller) serveCallback(w http.ResponseWriter, r *http.Request) {
 	h.Set("Location", target)
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusSeeOther)
-	fmt.Fprintf(w, "<!doctype html><meta charset=\"utf-8\"><title>TV Stream</title><p><a href=\"%s\">Continue to TV Stream</a></p>\n", html.EscapeString(target))
+	fmt.Fprintf(w, "<!doctype html><meta charset=\"utf-8\"><title>woscap</title><p><a href=\"%s\">Continue to woscap</a></p>\n", html.EscapeString(target))
 }
 
 // ---- WebTransport endpoint -------------------------------------------------
@@ -560,7 +560,7 @@ func (c *controller) serveBrowser(parent context.Context, session *webtransport.
 	c.browserControls(ctx, link, id, origin)
 }
 
-func (c *controller) tvName() string { return "TV Stream " + fingerprint(c.id.public())[:8] }
+func (c *controller) tvName() string { return "woscap " + fingerprint(c.id.public())[:8] }
 
 // pairBrowser runs CPace with the words of the open pairing window. The
 // browser is the initiator; the TV's associated data is its identity, so
@@ -577,7 +577,7 @@ func (c *controller) pairBrowser(ctx context.Context, link *browserLink, first b
 	if time.Now().After(c.pairing.expires) || c.pairing.remaining <= 0 {
 		c.endPairingLocked()
 		c.mu.Unlock()
-		return "", errors.New("Pairing is not open. Open TV Stream on the TV and choose Pair a device.")
+		return "", errors.New("Pairing is not open. Open woscap on the TV and choose Pair a device.")
 	}
 	if c.pairing.perAddr[ip] >= attemptsPerAddr {
 		c.mu.Unlock()

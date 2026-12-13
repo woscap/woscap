@@ -45,7 +45,7 @@ The optional reconstruction output is raw NV12.
 Build against [OpenHTJ2K](https://github.com/osamu620/OpenHTJ2K) revision
 `e60aa56d564d0c934289a51bea7d1bc4ec2bbc04`. From the repo root, put that
 checkout in `build/htj2k/OpenHTJ2K`, then run the following in
-`localhost/lg-tv-stream-codec-benchmark:latest` with the repo mounted.
+`localhost/lg-woscap-codec-benchmark:latest` with the repo mounted.
 
 ```sh
 d=build/htj2k

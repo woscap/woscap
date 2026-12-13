@@ -69,7 +69,7 @@ func senderFilename(codec string) string {
 }
 
 func senderEnv(req request) []string {
-	env := []string{"TVSTREAM_PACE_MBPS=82"}
+	env := []string{"WOSCAP_PACE_MBPS=82"}
 	if req.X264Direct || req.Codec == x2641440p {
 		env = append(env, "X264_DIRECT=1")
 	}
@@ -148,7 +148,7 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 }
 
 func quicConfig() *quic.Config {
-	// The worker paces video itself (TVSTREAM_PACE_MBPS), so quic-go's
+	// The worker paces video itself (WOSCAP_PACE_MBPS), so quic-go's
 	// congestion window and pacer only delay pictures. This option comes
 	// from the patched copy in third_party/quic-go.
 	return &quic.Config{EnableDatagrams: true, MaxIdleTimeout: mediaIdle, KeepAlivePeriod: 5 * time.Second, MaxIncomingStreams: 1,
@@ -254,7 +254,7 @@ func clearStaleCaptureLock(path string) {
 }
 
 func acquireCapture(ctx context.Context) (func(), error) {
-	const path = "/var/lib/webosbrew/tv-stream/.capture-test.lock"
+	const path = "/var/lib/webosbrew/woscap/.capture-test.lock"
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func acquireCapture(ctx context.Context) (func(), error) {
 		cleanup()
 		return nil, err
 	}
-	if _, err := os.Stat("/var/lib/webosbrew/tv-stream/.capture-recovery.lock"); !os.IsNotExist(err) {
+	if _, err := os.Stat("/var/lib/webosbrew/woscap/.capture-recovery.lock"); !os.IsNotExist(err) {
 		cleanup()
 		return nil, errors.New("capture recovery is active")
 	}
@@ -398,7 +398,7 @@ func capture(ctx context.Context, conn mediaConn, config workerConfig, assets st
 			return err
 		}
 	}
-	dir, err := os.MkdirTemp("", "tv-stream-ring-")
+	dir, err := os.MkdirTemp("", "woscap-ring-")
 	if err != nil {
 		return err
 	}
@@ -485,9 +485,9 @@ waiting:
 	if config.Request.Codec == "h264-software" || scaledCapture(config.Request.Codec) {
 		fps = 30
 	}
-	captureBinary := os.Getenv("TVSTREAM_CAPTURE_EXECUTABLE")
+	captureBinary := os.Getenv("WOSCAP_CAPTURE_EXECUTABLE")
 	if captureBinary == "" {
-		captureBinary = filepath.Join(assets, "tv-stream-capture")
+		captureBinary = filepath.Join(assets, "woscapd")
 	}
 	captureArgs := []string{ring, strconv.Itoa(fps)}
 	if scaledCapture(config.Request.Codec) {

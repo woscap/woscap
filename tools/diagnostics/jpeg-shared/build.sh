@@ -10,7 +10,7 @@ default_jpeg_build=turbo-arm64
 if [[ ${1:-} == --1440p ]]; then
   out="$root/build/1440p-stream"
   sender=jpeg-1440p
-  dimensions=(-DTVSTREAM_RING_WIDTH=2560 -DTVSTREAM_RING_HEIGHT=1440)
+  dimensions=(-DWOSCAP_RING_WIDTH=2560 -DWOSCAP_RING_HEIGHT=1440)
   if [[ -f "$jpeg/turbo-clang23/libturbojpeg.a" ]]; then
     default_jpeg_build=turbo-clang23
   fi
@@ -25,10 +25,10 @@ workers=${JPEG_WORKERS:-3}
 mkdir -p "$out"
 podman run --rm --pull=never --network=none --security-opt label=disable -v "$here/..:/diag:ro" \
   -e JPEG_WORKERS="$workers" -e JPEG_BUILD="$jpeg_build" -e JPEG_SENDER="$sender" \
-  -v "$jpeg:/jpeg:ro" -v "$out:/out" localhost/lg-tv-stream-codec-benchmark:latest sh -ec '
+  -v "$jpeg:/jpeg:ro" -v "$out:/out" localhost/lg-woscap-codec-benchmark:latest sh -ec '
     aarch64-linux-gnu-gcc -O3 -Wall -Wextra -Werror -mtune=cortex-a73 -static -pthread \
       "$@" \
-      -DTVSTREAM_JPEG_SHARED -DTVSTREAM_JPEG_WORKERS="$JPEG_WORKERS" -I/diag/jpeg-shared -I/diag/jpeg-tiles -I/diag/direct-mjpeg -I/diag/x264-shared \
+      -DWOSCAP_JPEG_SHARED -DWOSCAP_JPEG_WORKERS="$JPEG_WORKERS" -I/diag/jpeg-shared -I/diag/jpeg-tiles -I/diag/direct-mjpeg -I/diag/x264-shared \
       -I/jpeg/libjpeg-turbo-2.1.4 -I"/jpeg/$JPEG_BUILD" \
       /diag/jpeg-shared/main.c /diag/direct-mjpeg/direct-mjpeg.c /diag/jpeg-tiles/tile-sender.c \
       "/jpeg/$JPEG_BUILD/libturbojpeg.a" -o "/out/$JPEG_SENDER"

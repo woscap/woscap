@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 
-CONTAINER = "tv-stream-beanjar-lab"
+CONTAINER = "woscap-beanjar-lab"
 GUEST = "10.0.2.15"
 HEAD = struct.Struct(">HIH")
 # Runs a command in the VM's user and network namespaces: those of the

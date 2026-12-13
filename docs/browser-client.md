@@ -7,7 +7,7 @@ only after measuring both paths.
 
 ## Prototype: browser player through a PC bridge
 
-`tv-stream-connect browser TV_IP [--port 45830]` tests the browser half
+`woscap browser TV_IP [--port 45830]` tests the browser half
 before the TV changes. The helper keeps its native, pinned connection to the
 TV and relays the TV's media datagrams unchanged to a browser on the same PC
 over WebTransport. The browser does the reassembly, decoding and loss
@@ -190,7 +190,7 @@ the endpoint onto the TV waits for the reviewed handshake in [browser-pairing.md
 
 ## What the user sees
 
-1. Open **TV Stream → Pair a browser** on the TV. The TV displays a QR code
+1. Open **woscap → Pair a browser** on the TV. The TV displays a QR code
    and a short-lived invitation.
 2. Scan the QR code, or open the player website on a computer and scan the
    code with its camera. Allow local network access if prompted.

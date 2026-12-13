@@ -5,7 +5,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 repo=$(cd -- "$here/../../.." && pwd)
 shared="$repo/tools/diagnostics/x264-shared"
 capture="$repo/apps/tv/capture"
-sdk=${WEBOS_SDK:-"$repo/../tv-stream/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
+sdk=${WEBOS_SDK:-"$repo/../woscap/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
 toolchain="$sdk/bin/arm-webos-linux-gnueabi"
 tv=${1:-192.168.1.166}
 seconds=${STREAM_SECONDS:-15}
@@ -34,7 +34,7 @@ if [[ ! -x "$out/x264-shared" ]]; then
 fi
 result=$(mktemp -d "$out/run.XXXXXX")
 flags=(-O3 -mcpu=cortex-a73 -mfloat-abi=softfp -mfpu=neon -Wall -Wextra -Werror -fPIC
-       -DTVSTREAM_RING_WIDTH=2560 -DTVSTREAM_RING_HEIGHT=1440)
+       -DWOSCAP_RING_WIDTH=2560 -DWOSCAP_RING_HEIGHT=1440)
 "$toolchain-gcc" "${flags[@]}" -c "$shared/shared-capture.c" -o "$result/ring.o"
 "$toolchain-g++" "${flags[@]}" -std=c++17 -I"$shared" -Dmain=capture_main \
     -c "$capture/main.cpp" -o "$result/capture.o"
@@ -53,9 +53,9 @@ set -eu
     read -r params
 } < settings
 receiver=${SSH_CONNECTION%% *}
-lock=/var/lib/webosbrew/tv-stream/.capture-test.lock
-recovery=/var/lib/webosbrew/tv-stream/.capture-recovery.lock
-installed=/media/developer/apps/usr/palm/services/org.webosbrew.tvstream4k.service/tv-stream-capture
+lock=/var/lib/webosbrew/woscap/.capture-test.lock
+recovery=/var/lib/webosbrew/woscap/.capture-recovery.lock
+installed=/media/developer/apps/usr/palm/services/org.webosbrew.woscap.service/woscap-capture
 if [ -d "$recovery" ] || ! mkdir "$lock"; then
     echo "TV capture is busy." >&2
     exit 1
@@ -82,7 +82,7 @@ printf '%s %s\n' "$$" "$start" > "$lock/owner"
 timeout -k 3 "$((seconds + 12))" env X264_DIRECT=1 ./x264-shared "$PWD/ring" \
     "frames://$receiver:$port" 30 "$mbps" 4 ultrafast zerolatency "$seconds" "$params" >&2 &
 sender=$!
-timeout -k 3 "$((seconds + 14))" env TVSTREAM_TEST_RING="$PWD/ring" \
+timeout -k 3 "$((seconds + 14))" env WOSCAP_TEST_RING="$PWD/ring" \
     LD_PRELOAD="$PWD/capture.so" "$installed" >&2 &
 capture=$!
 wait "$sender"
@@ -102,7 +102,7 @@ trap stop_receiver EXIT
 if [[ "$preview" == 1 ]]; then
     (
         tail -c +1 -f --sleep-interval=0.02 --pid="$receiver" "$result/stream.264" |
-            ffplay -hide_banner -loglevel warning -autoexit -window_title "TV Stream 1440p30" \
+            ffplay -hide_banner -loglevel warning -autoexit -window_title "woscap 1440p30" \
                 -x 1280 -y 720 -probesize 65536 -analyzeduration 100000 -f h264 -framerate 30 -i pipe:0
     ) > "$result/preview.log" 2>&1 &
     player=$!

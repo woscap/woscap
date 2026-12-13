@@ -1,4 +1,4 @@
-/* Read-only helper for tv-stream-probe. It never submits GPU work, never
+/* Read-only helper for woscap-probe. It never submits GPU work, never
  * creates a Vulkan device, and never sets a V4L2 format or requests buffers.
  *
  *   tv-probe elf FILE...         ELF class, machine, float ABI and interpreter

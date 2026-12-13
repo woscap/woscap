@@ -1,17 +1,17 @@
 #!/bin/sh
 # TV report, probe level: read-only facts about this TV for docs/tv-capabilities.md.
 #
-#   tv-stream-probe [--hw-encoder]
+#   woscap-probe [--hw-encoder]
 #
 # Writes the report to stdout. The controller runs it (the "report" operation)
 # and keeps its output while it runs, so a section that hangs the TV is named
-# in the next report. TVSTREAM_PROBE_SKIP lists sections to skip.
+# in the next report. WOSCAP_PROBE_SKIP lists sections to skip.
 #
 # Rules: nothing here changes the TV, submits GPU work, opens a capture device
 # or encodes. No serial numbers, MAC or IP addresses, network or device names.
 bin=$(cd "$(dirname "$0")" && pwd)
 app=$(dirname "$bin")
-service=$(dirname "$(dirname "$app")")/services/org.webosbrew.tvstream4k.service
+service=$(dirname "$(dirname "$app")")/services/org.webosbrew.woscap.service
 helper=$bin/tv-probe
 hw_encoder=0
 [ "$1" = "--hw-encoder" ] && hw_encoder=1
@@ -38,7 +38,7 @@ luna() { # method json
 
 run() { # section function
     printf '\n[%s]\n' "$1"
-    case " $TVSTREAM_PROBE_SKIP " in
+    case " $WOSCAP_PROBE_SKIP " in
         *" $1 "*)
             echo "status: skipped: an earlier run did not finish this section"
             return
@@ -67,10 +67,10 @@ environment() {
     printf 'app_version: %s\n' "$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$app/appinfo.json")"
     [ -d /media/developer/apps/usr/palm/applications/org.webosbrew.hbchannel ] &&
         echo "homebrew_channel: yes" || echo "homebrew_channel: no"
-    [ -e /var/lib/webosbrew/init.d/55-tv-stream ] && echo "boot_hook: yes" || echo "boot_hook: no"
+    [ -e /var/lib/webosbrew/init.d/55-woscap ] && echo "boot_hook: yes" || echo "boot_hook: no"
     role=no
     for luna_dir in /var/luna-service2-dev /var/luna-service2; do
-        file=$luna_dir/roles.d/org.webosbrew.tvstream4k.service.service.json
+        file=$luna_dir/roles.d/org.webosbrew.woscap.service.service.json
         grep -Fq '"com.webos.rm.client.*"' "$file" 2>/dev/null && role=yes
     done
     echo "capture_luna_role: $role"
@@ -78,7 +78,7 @@ environment() {
     for loader in /lib/ld-*.so* /lib64/ld-*.so*; do [ -e "$loader" ] && printf ' %s' "$loader"; done
     echo
     probe elf /usr/lib/libmali.so /usr/lib/libvtcapture.so.1 /usr/lib/libdile_vt.so /usr/lib/libhalgal.so.1 \
-        /usr/bin/luna-send "$bin/tv-stream-control" "$bin/gpu-shared" "$service/tv-stream-capture" 2>&1 |
+        /usr/bin/luna-send "$bin/woscap-control" "$bin/gpu-shared" "$service/woscapd" 2>&1 |
         grep -v ': missing$'
     echo "installed_files:"
     for file in "$bin"/* "$service"/*; do
@@ -176,7 +176,7 @@ hw_encoder() {
     probe v4l2
 }
 
-echo "tv-stream-report 1"
+echo "woscap-report 1"
 printf 'created: %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 printf 'level: probe%s\n' "$([ "$hw_encoder" = 1 ] && echo ', hardware encoder')"
 run identity identity

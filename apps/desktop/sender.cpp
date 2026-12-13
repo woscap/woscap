@@ -18,7 +18,7 @@
 extern char** environ;
 
 namespace {
-constexpr char media_fds_variable[] = "TVSTREAM_MEDIA_FDS";
+constexpr char media_fds_variable[] = "WOSCAP_MEDIA_FDS";
 
 // Reserve the helper's source port before launch so the player can filter
 // loopback traffic. Keep the parent descriptor above the child's fixed slots.
@@ -89,7 +89,7 @@ bool Sender::start(const std::string& launcher, const std::string& address,
         media.push_back(fd);
     }
     const bool started = launch(std::move(arguments), log,
-                                "The TV sender exited. See tv-stream-desktop.log for details.", true, {}, media);
+                                "The TV sender exited. See woscap-desktop.log for details.", true, {}, media);
     for (const int fd : media)
         close(fd);
     if (started) {
@@ -103,14 +103,14 @@ bool Sender::set_panel(const std::string& launcher, const std::string& address,
                        bool on, const std::string& log)
 {
     return launch({launcher, address, "--panel", on ? "on" : "off"}, log,
-                  "Panel command failed. See tv-stream-panel.log for details.");
+                  "Panel command failed. See woscap-panel.log for details.");
 }
 
 bool Sender::list_inputs(const std::string& launcher, const std::string& address,
                          const std::string& log)
 {
     return launch({launcher, address, "--list-inputs"}, log,
-                  "Could not read the HDMI labels. See tv-stream-inputs.log.");
+                  "Could not read the HDMI labels. See woscap-inputs.log.");
 }
 
 bool Sender::hdmi_status(const std::string& launcher, const std::string& address, const std::string& log)
@@ -135,7 +135,7 @@ bool Sender::tv_report(const std::string& launcher, const std::string& address, 
     std::vector<std::string> arguments = {launcher, address, "--report", directory};
     if (hw_encoder)
         arguments.emplace_back("--report-hw-encoder");
-    return launch(std::move(arguments), log, "Could not make the TV report. See tv-stream-report.log.");
+    return launch(std::move(arguments), log, "Could not make the TV report. See woscap-report.log.");
 }
 
 bool Sender::pair(const std::string& launcher, const std::string& address,
@@ -162,7 +162,7 @@ bool Sender::check_connection(const std::string& launcher, const std::string& ad
 bool Sender::start_pointer(const std::string& launcher, const std::string& address, const std::string& log)
 {
     return launch({launcher, "pointer-stream", address}, log,
-                  "Could not connect to the TV pointer. See tv-stream-pointer.log.", true, {}, {}, true);
+                  "Could not connect to the TV pointer. See woscap-pointer.log.", true, {}, {}, true);
 }
 
 int Sender::pointer_hdmi()
@@ -254,7 +254,7 @@ bool Sender::launch(std::vector<std::string> arguments, const std::string& log, 
                 status[1] = moved;
             }
         }
-        environment.push_back("TVSTREAM_STATUS_FD=" + std::to_string(status_descriptor));
+        environment.push_back("WOSCAP_STATUS_FD=" + std::to_string(status_descriptor));
     }
     std::vector<char*> envp;
     for (auto& entry : environment)

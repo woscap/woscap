@@ -19,12 +19,12 @@ import (
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: tv-stream-connect pair|discover|TV_IP")
+		return errors.New("usage: woscap pair|discover|TV_IP")
 	}
 	switch args[0] {
 	case "interfaces":
 		if buildRole == "worker" || len(args) != 1 {
-			return errors.New("usage: tv-stream-control interfaces")
+			return errors.New("usage: woscap-control interfaces")
 		}
 		return json.NewEncoder(os.Stdout).Encode(localInterfaces())
 	case "serve":
@@ -96,17 +96,17 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	case "browser":
 		if buildRole != "desktop" || len(args) < 2 {
-			return errors.New("usage: tv-stream-connect browser TV_IP [--port PORT]")
+			return errors.New("usage: woscap browser TV_IP [--port PORT]")
 		}
 		return runBrowserBridge(ctx, args[1], args[2:])
 	case "player":
 		if buildRole != "desktop" {
-			return errors.New("usage: tv-stream-connect player [--port PORT]")
+			return errors.New("usage: woscap player [--port PORT]")
 		}
 		return runPlayerPage(ctx, args[1:])
 	case "pointer-stream":
 		if buildRole != "desktop" || len(args) != 2 {
-			return errors.New("usage: tv-stream-connect pointer-stream TV_IP")
+			return errors.New("usage: woscap pointer-stream TV_IP")
 		}
 		return runPointerStream(ctx, args[1])
 	case "known":
@@ -148,15 +148,15 @@ func run(ctx context.Context, args []string) error {
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if os.Getenv("TVSTREAM_WATCH_PARENT") != "" && len(os.Args) > 2 && os.Args[2] == "--send-only" {
+	if os.Getenv("WOSCAP_WATCH_PARENT") != "" && len(os.Args) > 2 && os.Args[2] == "--send-only" {
 		go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
 	}
 	if err := run(ctx, os.Args[1:]); err != nil && ctx.Err() == nil {
 		var remote *quic.ApplicationError
 		if errors.As(err, &remote) && remote.ErrorMessage != "" {
-			fmt.Fprintln(os.Stderr, "TV Stream:", remote.ErrorMessage)
+			fmt.Fprintln(os.Stderr, "woscap:", remote.ErrorMessage)
 		} else {
-			fmt.Fprintln(os.Stderr, "TV Stream:", err)
+			fmt.Fprintln(os.Stderr, "woscap:", err)
 		}
 		os.Exit(1)
 	}

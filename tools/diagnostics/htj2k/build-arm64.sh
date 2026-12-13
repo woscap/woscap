@@ -15,7 +15,7 @@ fi
 }
 mkdir -p build/4k30-test/build
 podman run --rm --pull=never --network=none --security-opt label=disable \
-  -v "$root:/repo" -w /repo localhost/lg-tv-stream-codec-benchmark:latest sh -ec '
+  -v "$root:/repo" -w /repo localhost/lg-woscap-codec-benchmark:latest sh -ec '
     out=build/htj2k/aarch64
     cmake -S build/htj2k/OpenHTJ2K -B "$out" \
       -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
@@ -30,7 +30,7 @@ podman run --rm --pull=never --network=none --security-opt label=disable \
     turbo="$jpeg/turbo-clang23"
     for src in jpeg-shared/main direct-mjpeg/direct-mjpeg jpeg-tiles/tile-sender; do
       aarch64-linux-gnu-gcc -O3 -Wall -Wextra -Werror -mcpu=cortex-a73 -pthread \
-        -DTVSTREAM_HTJ2K_SHARED -DTVSTREAM_JPEG_SHARED -DTVSTREAM_JPEG_WORKERS=3 \
+        -DWOSCAP_HTJ2K_SHARED -DWOSCAP_JPEG_SHARED -DWOSCAP_JPEG_WORKERS=3 \
         -I"$diag/htj2k" -I"$diag/jpeg-shared" -I"$diag/jpeg-tiles" -I"$diag/direct-mjpeg" \
         -I"$diag/x264-shared" -I"$headers" -I"$turbo" -c "$diag/$src.c" -o "$out/${src##*/}.o"
     done

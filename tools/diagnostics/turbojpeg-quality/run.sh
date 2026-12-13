@@ -5,7 +5,7 @@ root=$(cd -- "$here/../../.." && pwd)
 out="$root/build/turbojpeg-quality"
 target=${1:?TV SSH target required}
 input=$(realpath -- "${2:?1080p planar YUV420 input required}")
-sdk=${WEBOS_SDK:-"$root/../tv-stream/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
+sdk=${WEBOS_SDK:-"$root/../woscap/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
 bytes=$(stat -c %s -- "$input")
 (( bytes > 0 && bytes % 3110400 == 0 ))
 mkdir -p "$out"
@@ -18,7 +18,7 @@ cp -L "$libs/libjpeg.so.8" "$libs/libturbojpeg.so.0" "$run/"
 ln -s "$input" "$run/input.yuv"
 remote=$(cat <<'REMOTE'
 set -e
-dir=$(mktemp -d /tmp/tvstream-turbo-quality.XXXXXX)
+dir=$(mktemp -d /tmp/woscap-turbo-quality.XXXXXX)
 trap 'rm -rf -- "$dir"' EXIT
 cd "$dir"
 tar -xf -

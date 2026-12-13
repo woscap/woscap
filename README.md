@@ -1,18 +1,12 @@
-# TV Stream
+# woscap
 
-Watch and control a rooted LG webOS TV from a Linux desktop on the same LAN.
-The TV captures HDMI video or its own interface. Control uses TLS over TCP.
-Video and optional audio travel over QUIC.
+woscap is a WebOS Virtual Capture Card for LG TVs.
 
-**Developer preview.** The tested TV is a 2025 LG B5 OLED48B5PUA with Homebrew
-Channel. The package includes model-specific native code. Compatibility with
-other TVs is unknown. There is no standalone desktop release yet.
+woscap lets you capture your TV picture and stream it to your device. You can
+record that stream, or use a wireless controller to play your devices.
 
-## Get started
-
-[Install, pair and troubleshoot](docs/guide.md). Pair only computers you
-trust. A paired computer can view the TV interface, control the TV and
-replace another stream.
+On an LG OLED B5, woscap can reach a 1080p 60 fps H.264 stream at playable
+latency by encoding on the GPU.
 
 ## Build from source
 

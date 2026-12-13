@@ -26,7 +26,7 @@ motion before relying on it.
   names `tv.local`, `tv-eth0.local` (192.168.1.166) and `tv-wlan0.local`
   (192.168.1.153), all checked from the PC. The B5 has Ethernet and Wi-Fi
   up on one subnet. The redirect goes to `http://localhost:45830`, so run
-  `build/paired/tv-stream-connect player` on the PC. `tv.sh deploy` and
+  `build/paired/woscap player` on the PC. `tv.sh deploy` and
   `install` no longer need the PC paired: the idle check uses SSH.
 
 - **Browser pairing is built.** A browser opens the redirect address the TV
@@ -36,7 +36,7 @@ motion before relying on it.
   CPace tests and headless Chrome against a local controller and against
   Beanjar. It is on the B5 since 0.2.14.
 - **Beanjar still runs the browser build as 0.2.13.**
-  `build/paired/org.webosbrew.tvstream4k_0.2.13_all.ipk` holds an earlier
+  `build/paired/org.webosbrew.woscap_0.2.13_all.ipk` holds an earlier
   browser build under the old version number. Install 0.2.14 on Beanjar to
   match the B5.
 - **Beanjar browser testing.** `tools/dev/beanjar.sh` gives the host's
@@ -87,12 +87,12 @@ motion before relying on it.
   the B4/B5 a G57 MC1, the G4 (probably G5) a G510, and many 2025-26 LCD
   sets PowerVR (MJPEG only).
 
-For development, `tv-stream-connect player` serves the page on
+For development, `woscap player` serves the page on
 `http://localhost:45830`, the TV's default allowed origin. The PC bridge
-(`tv-stream-connect browser`, [browser-client.md](browser-client.md)) still
+(`woscap browser`, [browser-client.md](browser-client.md)) still
 works.
 
-Browser player state at the end of 2026-12-11. Rebuild `tv-stream-connect`
+Browser player state at the end of 2026-12-11. Rebuild `woscap`
 with `tools/dev/tv.sh build` to pick up the page, because `web/` is embedded
 in the binary.
 - WebGL2 renderer (`web/renderer.js`): YUV plane upload, deblocking, and

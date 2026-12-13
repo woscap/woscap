@@ -65,7 +65,7 @@ are in `docs/development.md` ("Updating the TV").
 - Always choose the GPU sender explicitly. The accepted one is listed under "Builds" in
   `docs/handoff.md`. Never package `build/gpu-mpeg2/gpu-shared` without checking it:
   0.2.11 and 0.2.12 shipped that old sender by mistake.
-- `--build` rebuilds the PC side too. The desktop and `tv-stream-connect` must match the
+- `--build` rebuilds the PC side too. The desktop and `woscap` must match the
   TV's controller and worker.
 - If an install fails, quote the installer lines the script prints and keep the log from
   `build/paired/tv-logs/`. Do not retry blindly.

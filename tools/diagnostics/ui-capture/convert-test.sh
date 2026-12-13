@@ -2,7 +2,7 @@
 # Builds convert-test.cpp with the webOS SDK and runs it under qemu-arm.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../../.." && pwd -P)
-sdk=${WEBOS_SDK:-"$root/../tv-stream/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
+sdk=${WEBOS_SDK:-"$root/../woscap/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
 tc="$sdk/bin/arm-webos-linux-gnueabi"
 out="$root/build/ui-capture"
 mkdir -p "$out"

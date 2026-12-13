@@ -2,7 +2,7 @@
 #include "frame-ring.h"
 #include "direct-mjpeg.h"
 #include "tile-sender.h"
-#ifdef TVSTREAM_HTJ2K_SHARED
+#ifdef WOSCAP_HTJ2K_SHARED
 #include "sender.h"
 #endif
 
@@ -31,7 +31,7 @@ int main(int argc, char **argv)
     int port = atoi(argv[3]), quality = atoi(argv[4]), mode = atoi(argv[5]);
     int priority = atoi(argv[6]), fps = atoi(argv[7]), seconds = atoi(argv[9]);
     int target = atoi(argv[8]);
-#ifdef TVSTREAM_HTJ2K_SHARED
+#ifdef WOSCAP_HTJ2K_SHARED
     const int max_mode = 5;
     htj2k_sender *htj2k = NULL;
 #else
@@ -48,14 +48,14 @@ int main(int argc, char **argv)
         perror("setpriority");
         return 1;
     }
-    if (mode == 1 && setenv("TVSTREAM_OPTIMIZE_HUFFMAN", "1", 1))
+    if (mode == 1 && setenv("WOSCAP_OPTIMIZE_HUFFMAN", "1", 1))
         return 1;
-    if (mode == 2 && setenv("TVSTREAM_JPEG_TARGET_MBPS", argv[8], 1))
+    if (mode == 2 && setenv("WOSCAP_JPEG_TARGET_MBPS", argv[8], 1))
         return 1;
     // Modes 0–2 send whole JPEG frames, 3–4 send TVT1 updates, and 5 sends HTJ2K.
     direct_mjpeg *sender = NULL;
     tile_sender *tiles = NULL;
-#ifdef TVSTREAM_HTJ2K_SHARED
+#ifdef WOSCAP_HTJ2K_SHARED
     if (mode == 5) {
         htj2k = htj2k_sender_start(argv[2], port, target, quality);
         if (!htj2k)
@@ -67,7 +67,7 @@ int main(int argc, char **argv)
     else
         sender = direct_mjpeg_start(argv[2], port, RING_WIDTH, RING_HEIGHT, quality, fps);
     if (!sender && !tiles
-#ifdef TVSTREAM_HTJ2K_SHARED
+#ifdef WOSCAP_HTJ2K_SHARED
         && !htj2k
 #endif
     )
@@ -130,7 +130,7 @@ int main(int argc, char **argv)
             first = best->capture_us;
         sum += ring_now_us() - best->capture_us;
         ++accepted;
-#ifdef TVSTREAM_HTJ2K_SHARED
+#ifdef WOSCAP_HTJ2K_SHARED
         if (htj2k)
             htj2k_sender_submit(htj2k, best->data, best->data + RING_WIDTH * RING_HEIGHT, newest);
         else
@@ -146,7 +146,7 @@ int main(int argc, char **argv)
         stop_pcm(&pcm);
     direct_mjpeg_stop(sender);
     tile_sender_stop(tiles);
-#ifdef TVSTREAM_HTJ2K_SHARED
+#ifdef WOSCAP_HTJ2K_SHARED
     htj2k_sender_stop(htj2k);
 #endif
     fprintf(stderr, "Ring captured=%u consumed=%u replaced=%u stale=%u busy=%u capture_to_submit=%.2fms\n",

@@ -122,7 +122,7 @@ static inline void tile_atlas_blit(const struct tile_encoder *e, uint8_t *dst,
     }
 }
 
-#if defined(TVSTREAM_WEBP_BENCH) || defined(TVSTREAM_JXL_BENCH)
+#if defined(WOSCAP_WEBP_BENCH) || defined(WOSCAP_JXL_BENCH)
 static inline void tile_atlas_compose(const struct tile_encoder *e, struct tile_decoder *dec,
                                      const struct tile_part *part, const uint8_t *const planes[3],
                                      const int strides[3])

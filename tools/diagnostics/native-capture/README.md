@@ -4,7 +4,7 @@ Set `TV_IP` to the IPv4 address of the test TV. These commands target
 the [diagnostic environment](../../../docs/research/README.md).
 
 The first goal is to isolate raw V4L2 buffer ownership from LG's
-userspace polling loop. Keep the working TV Stream capture backend
+userspace polling loop. Keep the working woscap capture backend
 available until a replacement produces valid frames. The native
 query and syscall tracer are diagnostics.
 
@@ -65,7 +65,7 @@ Disassembly of `libvtcapture.so.1.0.0` (same MD5 as on the B5) and the driver's 
 | Rate | Control `0x982a07` reads the input rate, `0x982a08` sets a divider |
 | Run | `VIDIOC_STREAMON`, then `VIDIOC_DQBUF` in a loop |
 
-TV Stream's settings translate to location 2, 1920x1080 at 0,0 and three buffers. The
+woscap's settings translate to location 2, 1920x1080 at 0,0 and three buffers. The
 memory type passed to `REQBUFS` has not been read from the library yet.
 
 The driver has no `VIDIOC_EXPBUF` handler, so it offers no standard way to share its

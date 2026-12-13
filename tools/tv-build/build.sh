@@ -9,7 +9,7 @@ mkdir -p "$out/paired"
 exec 9>"$out/.lock"
 flock -n 9 || { echo "Another TV build is running in $out" >&2; exit 1; }
 
-image=localhost/tv-stream-builder
+image=localhost/woscap-builder
 podman build --iidfile "$out/image.id" -t "$image" tools/tv-build >&2
 image=$(<"$out/image.id")
 run=(podman run --rm --pull=never --userns=keep-id --security-opt label=disable

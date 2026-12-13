@@ -44,7 +44,7 @@ func clientDirectory() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "tv-stream", "paired"), nil
+	return filepath.Join(root, "woscap", "paired"), nil
 }
 
 func knownTVs() ([]string, error) {
@@ -83,7 +83,7 @@ func loadTV(dir, ip string) (savedTV, error) {
 			if known, ok := findPairedAddress(dir, ip); ok {
 				return known, nil
 			}
-			return tv, errors.New("TV is not paired. Open TV Stream on the TV and choose Pair a device.")
+			return tv, errors.New("TV is not paired. Open woscap on the TV and choose Pair a device.")
 		}
 		return tv, err
 	}
@@ -168,7 +168,7 @@ func discoveryDisplayName(instance string) string {
 			return name
 		}
 	}
-	return "TV Stream"
+	return "woscap"
 }
 
 func dial(ctx context.Context, id identity, addr string, pinned []byte) (*tls.Conn, error) {
@@ -256,9 +256,9 @@ func runPointerStream(ctx context.Context, ip string) error {
 		}
 		readErr <- scanner.Err()
 	}()
-	// TVSTREAM_STATUS_FD names a pipe from the desktop for pointer state.
+	// WOSCAP_STATUS_FD names a pipe from the desktop for pointer state.
 	var status *os.File
-	if fd, err := strconv.Atoi(os.Getenv("TVSTREAM_STATUS_FD")); err == nil && fd > 2 {
+	if fd, err := strconv.Atoi(os.Getenv("WOSCAP_STATUS_FD")); err == nil && fd > 2 {
 		status = os.NewFile(uintptr(fd), "pointer status")
 		defer status.Close()
 	}
@@ -328,7 +328,7 @@ func pairTV(ctx context.Context, ip, phrase string) error {
 	}
 	defer conn.Close()
 	state := conn.ConnectionState()
-	exporter, err := state.ExportKeyingMaterial("TV Stream pairing v1", nil, 32)
+	exporter, err := state.ExportKeyingMaterial("woscap pairing v1", nil, 32)
 	if err != nil {
 		return err
 	}
@@ -349,7 +349,7 @@ func pairTV(ctx context.Context, ip, phrase string) error {
 	prs := []byte(phrase)
 	defer clear(prs) // the library keeps a reference until Finish; wipe afterwards
 	init, hello, err := cpace.NewInitiator(cpace.Config{
-		PRS: prs, CI: append([]byte("tv-stream/playback/1\x00"), exporter...), SID: session, AD: associated,
+		PRS: prs, CI: append([]byte("woscap/playback/1\x00"), exporter...), SID: session, AD: associated,
 	})
 	if err != nil {
 		return err
@@ -507,7 +507,7 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 	}
 	if req.Op == "start" {
 		if req.Source == "" {
-			req.Source = os.Getenv("TVSTREAM_CAPTURE_SOURCE")
+			req.Source = os.Getenv("WOSCAP_CAPTURE_SOURCE")
 		}
 		req.Session = make([]byte, 16)
 		if _, err := rand.Read(req.Session); err != nil {
@@ -516,7 +516,7 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 		switch req.Codec {
 		case "h264-gpu-60":
 			req.GPUOptions = os.Getenv("H264_GPU_PARAMS")
-			req.GPUSlices = os.Getenv("TVSTREAM_H264_SLICES") == "1"
+			req.GPUSlices = os.Getenv("WOSCAP_H264_SLICES") == "1"
 		case "h264-software", "h264-software-60":
 			req.Transport = os.Getenv("X264_TRANSPORT")
 			req.X264Direct = os.Getenv("X264_DIRECT") == "1"
@@ -556,11 +556,11 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 	reply, err := readResponse(conn)
 	conn.Close()
 	if err != nil {
-		if wireRequest.Op == "start-capture" && err.Error() == "unknown TV Stream operation" {
-			return errors.New("Update the TV Stream app on the TV to use Auto or TV UI capture.")
+		if wireRequest.Op == "start-capture" && err.Error() == "unknown woscap operation" {
+			return errors.New("Update the woscap app on the TV to use Auto or TV UI capture.")
 		}
-		if (req.Op == "hdmi-status" || req.Op == "set-hdmi") && err.Error() == "unknown TV Stream operation" {
-			return errors.New("Update the app on the TV to TV Stream 0.2.5 or later for HDMI remote control.")
+		if (req.Op == "hdmi-status" || req.Op == "set-hdmi") && err.Error() == "unknown woscap operation" {
+			return errors.New("Update the app on the TV to woscap 0.2.5 or later for HDMI remote control.")
 		}
 		return err
 	}
@@ -772,26 +772,26 @@ func play(ctx context.Context, id identity, pinned []byte, ip string, port int, 
 
 // playbackConn returns the loopback socket that sends a track (0 video,
 // 1 audio) to the local player. The desktop app creates these sockets and
-// passes them as the descriptors listed in TVSTREAM_MEDIA_FDS. It accepts
+// passes them as the descriptors listed in WOSCAP_MEDIA_FDS. It accepts
 // media only from their source ports, which no other process can bind. When
 // the variable is unset, for example when testing with another player, a new
 // loopback socket is opened instead.
 func playbackConn(track, port int) (*net.UDPConn, error) {
-	list := os.Getenv("TVSTREAM_MEDIA_FDS")
+	list := os.Getenv("WOSCAP_MEDIA_FDS")
 	if list == "" {
 		return net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
 	}
 	fields := strings.Split(list, ",")
 	if len(fields) != 2 {
-		return nil, errors.New("TVSTREAM_MEDIA_FDS must list two descriptors")
+		return nil, errors.New("WOSCAP_MEDIA_FDS must list two descriptors")
 	}
 	fd, err := strconv.Atoi(fields[track])
 	if err != nil || fd < 3 {
-		return nil, errors.New("invalid descriptor in TVSTREAM_MEDIA_FDS")
+		return nil, errors.New("invalid descriptor in WOSCAP_MEDIA_FDS")
 	}
 	file := os.NewFile(uintptr(fd), "media")
 	if file == nil {
-		return nil, errors.New("invalid descriptor in TVSTREAM_MEDIA_FDS")
+		return nil, errors.New("invalid descriptor in WOSCAP_MEDIA_FDS")
 	}
 	conn, err := net.FileConn(file)
 	file.Close()

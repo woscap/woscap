@@ -1,4 +1,4 @@
-# TV Stream desktop development image: builds and runs the native client
+# woscap desktop development image: builds and runs the native client
 # and the host-side codec tools without host or Homebrew libraries.
 # tools/dev/desktop.sh builds it, compiles in it and runs the client in a
 # distrobox made from it. VS Code's Dev Containers uses the same file.

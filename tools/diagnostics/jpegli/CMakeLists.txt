@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(tvstream_jpegli_benchmark LANGUAGES C CXX)
+project(woscap_jpegli_benchmark LANGUAGES C CXX)
 
 add_subdirectory(/src jpegli EXCLUDE_FROM_ALL)
 add_executable(jpegli-bench benchmark.cpp)

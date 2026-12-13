@@ -5,7 +5,7 @@ package main
 // Browser player prototype (docs/browser-client.md).
 //
 // The proposal has the TV terminate WebTransport. Before that, this bridge
-// tests the browser half on the PC: tv-stream-connect keeps the native,
+// tests the browser half on the PC: woscap keeps the native,
 // pinned connection to the TV and relays the TV's media datagrams unchanged
 // to a browser on the same computer over WebTransport. The browser therefore
 // does the same reassembly, decoding and loss feedback it would do against a
@@ -77,7 +77,7 @@ func runBrowserBridge(ctx context.Context, ip string, args []string) error {
 		}
 		port = n
 	} else if len(args) != 0 {
-		return errors.New("usage: tv-stream-connect browser TV_IP [--port PORT]")
+		return errors.New("usage: woscap browser TV_IP [--port PORT]")
 	}
 	dir, err := clientDirectory()
 	if err != nil {
@@ -198,7 +198,7 @@ func browserCertificate() (tls.Certificate, []byte, error) {
 	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: "tv-stream-connect browser bridge"},
+		Subject:      pkix.Name{CommonName: "woscap browser bridge"},
 		NotBefore:    now.Add(-time.Minute),
 		NotAfter:     now.Add(10 * 24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -242,7 +242,7 @@ func (b *browserBridge) serve(session *webtransport.Session) {
 	if !lines.Scan() || json.Unmarshal(lines.Bytes(), &hello) != nil || hello.Op != "hello" ||
 		subtle.ConstantTimeCompare([]byte(hello.Token), []byte(b.token)) != 1 {
 		logLine("Refused a browser with an old or wrong address")
-		session.CloseWithError(1, "This address has expired. Open the address printed by tv-stream-connect.")
+		session.CloseWithError(1, "This address has expired. Open the address printed by woscap.")
 		return
 	}
 	logLine("Browser connected")
@@ -512,7 +512,7 @@ func (b *browserBridge) pointerStream(ctx context.Context, p *pointerQueue, send
 // Datagrams pass through unchanged, so the browser parses exactly what a TV
 // endpoint would send. Only loss feedback travels back.
 func (b *browserBridge) stream(ctx context.Context, session *webtransport.Session, message browserMessage, send func(browserEvent)) error {
-	source := os.Getenv("TVSTREAM_CAPTURE_SOURCE")
+	source := os.Getenv("WOSCAP_CAPTURE_SOURCE")
 	if source == "" {
 		source = "auto"
 	}
@@ -525,7 +525,7 @@ func (b *browserBridge) stream(ctx context.Context, session *webtransport.Sessio
 		req.GPUOptions = os.Getenv("H264_GPU_PARAMS")
 		// Each slice leaves the TV as soon as it is coded, so coding and
 		// sending overlap (protocol.md, GPU H.264 slice delivery).
-		req.GPUSlices = os.Getenv("TVSTREAM_H264_SLICES") != "0"
+		req.GPUSlices = os.Getenv("WOSCAP_H264_SLICES") != "0"
 	}
 	if err := validateCaptureSource(req); err != nil {
 		return err
@@ -671,7 +671,7 @@ func runPlayerPage(ctx context.Context, args []string) error {
 		}
 		port = n
 	} else if len(args) != 0 {
-		return errors.New("usage: tv-stream-connect player [--port PORT]")
+		return errors.New("usage: woscap player [--port PORT]")
 	}
 	static, err := fs.Sub(browserFiles, "web")
 	if err != nil {

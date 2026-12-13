@@ -1,10 +1,10 @@
 {
-  "id": "org.webosbrew.tvstream4k",
+  "id": "org.webosbrew.woscap",
   "version": "0.2.14",
-  "vendor": "TV Stream",
+  "vendor": "woscap",
   "type": "web",
   "main": "index.html",
-  "title": "TV Stream",
+  "title": "woscap",
   "appDescription": "Stream your HDMI input to a paired computer",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",

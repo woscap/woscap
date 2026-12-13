@@ -11,8 +11,8 @@
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
-image=${TVSTREAM_DEV_IMAGE:-localhost/tv-stream-desktop-dev:latest}
-box=${TVSTREAM_DEV_BOX:-tv-stream-desktop}
+image=${WOSCAP_DEV_IMAGE:-localhost/woscap-desktop-dev:latest}
+box=${WOSCAP_DEV_BOX:-woscap-desktop}
 build_dir="$root/build/desktop-container"
 clean_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
@@ -70,15 +70,15 @@ case "$command" in
     exit 2
     ;;
   run-paired)
-    [[ -x "$build_dir/tv-stream-desktop" && -x "$root/build/paired/tv-stream-connect" ]] || {
+    [[ -x "$build_dir/woscap-desktop" && -x "$root/build/paired/woscap" ]] || {
       echo "Build the desktop and paired client with $0 build and tools/dev/tv.sh build." >&2
       exit 1
     }
-    in_box env TVSTREAM_PAIRED=1 TVSTREAM_WATCH_PARENT=1 \
-      TVSTREAM_H264_SLICES="${TVSTREAM_H264_SLICES:-1}" \
+    in_box env WOSCAP_PAIRED=1 WOSCAP_WATCH_PARENT=1 \
+      WOSCAP_H264_SLICES="${WOSCAP_H264_SLICES:-1}" \
       H264_GPU_PARAMS="${H264_GPU_PARAMS:-}" X264_TRANSPORT="${X264_TRANSPORT:-frames}" \
       X264_DIRECT="${X264_DIRECT:-0}" JPEG_TILE_MOTION="${JPEG_TILE_MOTION:-0}" \
-      "$build_dir/tv-stream-desktop" "$root/build/paired/tv-stream-connect" "$@"
+      "$build_dir/woscap-desktop" "$root/build/paired/woscap" "$@"
     ;;
   shell)
     in_box bash -l "$@"

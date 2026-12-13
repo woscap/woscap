@@ -197,7 +197,7 @@ to a sender in place of capture.
 ### Early slice delivery
 
 The desktop advertises [slice support](../../../docs/protocol.md#gpu-h264-slice-delivery)
-by default. Launch with `TVSTREAM_H264_SLICES=0` for whole pictures.
+by default. Launch with `WOSCAP_H264_SLICES=0` for whole pictures.
 The worker sets `H264_GPU_SLICES=true` on gpu-shared when requested.
 Use the same variable for standalone ring replay. Older binaries ignore it.
 Run the reassembly checks with the command at the top of `test-slices.cpp`.
@@ -344,7 +344,7 @@ clips had a p95 of 20-22 ms at `qp=14` and 23-25 ms at `qp=24`.
 The client kept only the newest decoded picture, so it could drop one of two that
 arrived close together. It now keeps two for framed H.264. **Changed pictures** in
 Stream diagnostics counts pictures whose sampled luma differs by at least 0.5 on
-average from the previous one. `tv-stream-client.log` records the same counts.
+average from the previous one. `woscap-client.log` records the same counts.
 
 In a second session with the client set to 60 Mbps, 160 moving seconds averaged 58.0
 complete, 57.4 shown and 29.8 changed pictures per second, which confirms 30 fps
@@ -420,8 +420,8 @@ own `GPU_BUILD_DIR` so the live sender stays unchanged. At 1080p the shaders and
 older shaders (`motion`, `encode`, `block4`) remain 1080p only.
 
 The build also sizes the shared ring for gpu-shared, ring-record and ring-replay.
-Build the capture producer with matching TVSTREAM_RING_WIDTH and
-TVSTREAM_RING_HEIGHT. At 30 fps the sender now uses 30.6/28.6 ms busy/easy
+Build the capture producer with matching WOSCAP_RING_WIDTH and
+WOSCAP_RING_HEIGHT. At 30 fps the sender now uses 30.6/28.6 ms busy/easy
 thresholds for motion search. Offline, --fps sets this budget when specified,
 otherwise --rate-fps does. Recheck B5 timing with these thresholds.
 

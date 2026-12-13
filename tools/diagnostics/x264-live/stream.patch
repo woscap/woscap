@@ -63,5 +63,5 @@
 +      : cfg.mjpegWorkers ? startMjpegEncoder(socket) : startHardwareEncoder(socket, true);
 +    if (cfg.x264Threads || cfg.latestFrame) forwardLatestFrame(socket, encoder.stdin, Boolean(cfg.x264Threads));
      else socket.pipe(encoder.stdin);
-     console.log('TV Stream connected to the packed NV12 socket');
+     console.log('woscap connected to the packed NV12 socket');
    });

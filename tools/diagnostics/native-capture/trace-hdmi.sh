@@ -8,7 +8,7 @@ target=${1:-root@192.168.1.166}
 size=${2:-2560x1440}
 out=$(mktemp -d "$bin/trace.XXXXXX")
 runner=$(mktemp "$stage/test-capture-trace.XXXXXX")
-sample="/tmp/tvstream-capture-trace-$BASHPID.nv12"
+sample="/tmp/woscap-capture-trace-$BASHPID.nv12"
 ssh_args=(-o BatchMode=yes -o ConnectTimeout=5)
 trace_pid=
 cleanup() {
@@ -20,7 +20,7 @@ cleanup() {
   ssh "${ssh_args[@]}" "$target" "rm -f -- '$sample'" >/dev/null 2>&1 || :
 }
 trap cleanup EXIT
-ssh "${ssh_args[@]}" "$target" 'test ! -d /var/lib/webosbrew/tv-stream/.capture-test.lock'
+ssh "${ssh_args[@]}" "$target" 'test ! -d /var/lib/webosbrew/woscap/.capture-test.lock'
 python3 - "$stage/test-sample.sh" "$runner" "$sample" <<'PY'
 from pathlib import Path
 import sys
@@ -33,15 +33,15 @@ PY
 echo "Capture diagnostics in $out"
 remote=$(cat <<'REMOTE'
 set -e
-dir=$(mktemp -d /tmp/tvstream-capture-trace.XXXXXX)
+dir=$(mktemp -d /tmp/woscap-capture-trace.XXXXXX)
 trap 'rm -rf -- "$dir"' EXIT
 cd "$dir"
 tar -xf -
 timeout 4 ./query-arm32 || :
 timeout 4 ./query-arm64 || :
-service=/media/developer/apps/usr/palm/services/org.webosbrew.tvstream4k.service/hyperion-webos
+service=/media/developer/apps/usr/palm/services/org.webosbrew.woscap.service/hyperion-webos
 pid=$(ps -ef | awk -v executable="$service" '$NF == executable { print $2; exit }')
-test -n "$pid" || { echo "TV Stream test service is not running."; exit 1; }
+test -n "$pid" || { echo "woscap test service is not running."; exit 1; }
 ./trace-arm64 "$pid" 19
 REMOTE
 )
@@ -57,7 +57,7 @@ grep -q '^Tracing ' "$out/ioctls.log" || { cat "$out/ioctls.log"; exit 1; }
 result=0
 CAPTURE=local CAPTURE_PROBE=1 ENCODER=hardware STOP_PICCAP=1 STREAM_SIZE="$size" \
   STREAM_FPS=30 PICCAP_VSYNC=off HDMI_AUDIO=0 LATEST_FRAME=0 PLAYBACK=none \
-  TVSTREAM_HDMI_INPUT=${TVSTREAM_HDMI_INPUT:-2} timeout --foreground -k 3 30 \
+  WOSCAP_HDMI_INPUT=${WOSCAP_HDMI_INPUT:-2} timeout --foreground -k 3 30 \
   bash "$runner" "$target" > "$out/capture.log" 2>&1 || result=$?
 wait "$trace_pid"
 trace_pid=

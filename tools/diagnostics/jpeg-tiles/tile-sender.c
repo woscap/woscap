@@ -34,10 +34,10 @@
 #include <arm_neon.h>
 #endif
 
-#ifndef TVSTREAM_JPEG_WORKERS
-#define TVSTREAM_JPEG_WORKERS 3
+#ifndef WOSCAP_JPEG_WORKERS
+#define WOSCAP_JPEG_WORKERS 3
 #endif
-enum { worker_count = TVSTREAM_JPEG_WORKERS, payload_bytes = 1200, queue_slots = 2 };
+enum { worker_count = WOSCAP_JPEG_WORKERS, payload_bytes = 1200, queue_slots = 2 };
 
 #define LOG(...) do { fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } while (0)
 
@@ -281,27 +281,27 @@ tile_sender *tile_sender_start(const char *address, int port, int width, int hei
     atomic_init(&s->send_remaining, 0);
     s->lead_us = 8000;
     {
-        // Updates larger than this take more than TVSTREAM_TILE_BURST_MS on
+        // Updates larger than this take more than WOSCAP_TILE_BURST_MS on
         // the wire (12 ms by default, under one 60 Hz frame).
         const double pace_mbps = s->pacer.ns_per_byte > 0 ? 8000.0 / s->pacer.ns_per_byte : 92.0;
-        s->burst_bytes = (size_t)(pace_mbps * 1e6 / 8 * env_int("TVSTREAM_TILE_BURST_MS", 12) / 1000.0);
+        s->burst_bytes = (size_t)(pace_mbps * 1e6 / 8 * env_int("WOSCAP_TILE_BURST_MS", 12) / 1000.0);
     }
 
     struct tile_params p = tile_default_params();
     p.base_quality = quality;
-    p.base_chroma_quality = env_int("TVSTREAM_TILE_CHROMA_Q", quality);
-    p.refine_quality = env_int("TVSTREAM_TILE_REFINE_Q", quality + 35 < 90 ? quality + 35 : 90);
+    p.base_chroma_quality = env_int("WOSCAP_TILE_CHROMA_Q", quality);
+    p.refine_quality = env_int("WOSCAP_TILE_REFINE_Q", quality + 35 < 90 ? quality + 35 : 90);
     s->target_mbps = target_mbps > 0 ? target_mbps : 0;
     s->ceiling = s->quality = quality;
     s->floor = quality < 30 ? quality : 30;
-    p.refine_chroma_quality = env_int("TVSTREAM_TILE_REFINE_CHROMA_Q", p.refine_quality);
-    p.tile = env_int("TVSTREAM_TILE_SIZE", p.tile);
-    p.refine_after = env_int("TVSTREAM_TILE_REFINE_AFTER", p.refine_after);
-    p.refine_per_frame = env_int("TVSTREAM_TILE_REFINE_PER_FRAME", p.refine_per_frame);
-    p.refresh_per_frame = env_int("TVSTREAM_TILE_REFRESH_PER_FRAME", p.refresh_per_frame);
-    p.sad_threshold = env_int("TVSTREAM_TILE_SAD", p.sad_threshold);
-    p.max_threshold = env_int("TVSTREAM_TILE_MAX", p.max_threshold);
-    p.base_parts = env_int("TVSTREAM_TILE_PARTS", worker_count + 1 < TILE_MAX_PARTS ? worker_count + 1 : TILE_MAX_PARTS - 1);
+    p.refine_chroma_quality = env_int("WOSCAP_TILE_REFINE_CHROMA_Q", p.refine_quality);
+    p.tile = env_int("WOSCAP_TILE_SIZE", p.tile);
+    p.refine_after = env_int("WOSCAP_TILE_REFINE_AFTER", p.refine_after);
+    p.refine_per_frame = env_int("WOSCAP_TILE_REFINE_PER_FRAME", p.refine_per_frame);
+    p.refresh_per_frame = env_int("WOSCAP_TILE_REFRESH_PER_FRAME", p.refresh_per_frame);
+    p.sad_threshold = env_int("WOSCAP_TILE_SAD", p.sad_threshold);
+    p.max_threshold = env_int("WOSCAP_TILE_MAX", p.max_threshold);
+    p.base_parts = env_int("WOSCAP_TILE_PARTS", worker_count + 1 < TILE_MAX_PARTS ? worker_count + 1 : TILE_MAX_PARTS - 1);
     if (!tile_encoder_init(&s->tiler, width, height, p))
         goto failed;
     s->motion_enabled = env_int("JPEG_TILE_MOTION", 0) == 1;
@@ -318,7 +318,7 @@ tile_sender *tile_sender_start(const char *address, int port, int width, int hei
     for (int k = 0; k < TILE_MAX_PARTS; ++k)
         for (int c = 0; c < 2; ++c)
             jenc_init(&s->enc[k][c], JENC_TABLES_ANNEX_K, JENC_HUFFMAN_CACHED,
-                      (unsigned int)env_int("TVSTREAM_HUFFMAN_REFRESH", 120));
+                      (unsigned int)env_int("WOSCAP_HUFFMAN_REFRESH", 120));
     s->chroma = malloc((size_t)width * height / 2);
     s->queue_capacity = (size_t)width * height * 4;
     for (int i = 0; i < queue_slots; ++i)
@@ -460,7 +460,7 @@ static bool link_busy(tile_sender *s)
 
 void tile_sender_submit(tile_sender *s, const uint8_t *y, const uint8_t *uv, int y_stride, int uv_stride)
 {
-    if (!getenv("TVSTREAM_TILE_QUEUE") && link_busy(s)) {
+    if (!getenv("WOSCAP_TILE_QUEUE") && link_busy(s)) {
         ++s->busy_skips;
         return;
     }

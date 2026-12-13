@@ -1,9 +1,9 @@
 {
-  "id": "org.webosbrew.tvstream4k.service",
-  "description": "TV Stream HDMI capture",
+  "id": "org.webosbrew.woscap.service",
+  "description": "woscap HDMI capture",
   "engine": "native",
-  "executable": "tv-stream-capture",
+  "executable": "woscapd",
   "services": [
-    { "name": "org.webosbrew.tvstream4k.service" }
+    { "name": "org.webosbrew.woscap.service" }
   ]
 }

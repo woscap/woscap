@@ -1,6 +1,6 @@
 #include "upscaler.hpp"
 
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
 #include "upscale_spirv.hpp"
 #endif
 
@@ -9,7 +9,7 @@ SDL_Renderer* create_video_renderer(SDL_Window* window)
     const char* preferred = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
     if (preferred && *preferred)
         return SDL_CreateRenderer(window, nullptr);
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     const auto props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, window);
     SDL_SetStringProperty(props, SDL_PROP_RENDERER_CREATE_NAME_STRING, "gpu");
@@ -23,11 +23,11 @@ SDL_Renderer* create_video_renderer(SDL_Window* window)
 }
 
 VideoUpscaler::VideoUpscaler(SDL_Renderer* renderer) : renderer_(renderer)
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     , nis_(renderer), filter_(renderer), nis_filter_(nis_.input_renderer())
 #endif
 {
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     device_ = SDL_GetGPURendererDevice(renderer);
     if (!device_ || !(SDL_GetGPUShaderFormats(device_) & SDL_GPU_SHADERFORMAT_SPIRV))
         return;
@@ -50,7 +50,7 @@ VideoUpscaler::VideoUpscaler(SDL_Renderer* renderer) : renderer_(renderer)
 
 VideoUpscaler::~VideoUpscaler()
 {
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     SDL_DestroyTexture(scaled_);
     if (rgb_) SDL_DestroyTexture(rgb_);
     if (state_)
@@ -62,7 +62,7 @@ VideoUpscaler::~VideoUpscaler()
 
 bool VideoUpscaler::available() const
 {
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     return state_ != nullptr;
 #else
     return false;
@@ -71,7 +71,7 @@ bool VideoUpscaler::available() const
 
 bool VideoUpscaler::deblock_available() const
 {
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     return filter_.available() && (!nis_available() || nis_filter_.available());
 #else
     return false;
@@ -80,7 +80,7 @@ bool VideoUpscaler::deblock_available() const
 
 bool VideoUpscaler::nis_available() const
 {
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     return available() && nis_.available();
 #else
     return false;
@@ -89,7 +89,7 @@ bool VideoUpscaler::nis_available() const
 
 SDL_Renderer* VideoUpscaler::nis_input_renderer() const
 {
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     return nis_available() ? nis_.input_renderer() : nullptr;
 #else
     return nullptr;
@@ -100,7 +100,7 @@ SDL_Texture* VideoUpscaler::apply(SDL_Texture* input, int width, int height, int
                                   int output_height, UpscaleMode mode, bool new_frame, SDL_Texture* nis_input,
                                   bool deblock)
 {
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     deblock = deblock && deblock_available();
     new_frame = new_frame || deblock != deblocked_;
     deblocked_ = deblock;

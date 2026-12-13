@@ -1,7 +1,7 @@
 // Checks that the capture's direct BGRA conversion matches its scalar one
 // byte for byte. Build with the webOS SDK and run under qemu-arm:
 //   tools/diagnostics/ui-capture/convert-test.sh
-#define TVSTREAM_CAPTURE_MODULE
+#define WOSCAP_CAPTURE_MODULE
 #include "../../../apps/tv/capture/main.cpp"
 
 #include <cstdlib>

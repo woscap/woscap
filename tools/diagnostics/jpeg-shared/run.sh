@@ -20,7 +20,7 @@ export JPEG_Q=${JPEG_Q:-50} JPEG_OPT=${JPEG_OPT:-0} JPEG_NICE=${JPEG_NICE:-0}
 export JPEG_AUDIO=${JPEG_AUDIO:-0}
 export JPEG_TARGET_MBPS=${JPEG_TARGET_MBPS:-80}
 export JPEG_TILE_MOTION=${JPEG_TILE_MOTION:-0}
-export TVSTREAM_HTJ2K_WORKERS=${TVSTREAM_HTJ2K_WORKERS:-4}
+export WOSCAP_HTJ2K_WORKERS=${WOSCAP_HTJ2K_WORKERS:-4}
 python3 - "$stage/test-x264-shared.sh" "$runner" "$here/../x264-shared" <<'PY'
 import sys
 from pathlib import Path
@@ -36,7 +36,7 @@ end = s.index('bitrate = os.getenv("HW_BITRATE")', start)
 s = s[:start] + '''quality, mode, priority, budget, audio = (int(os.environ[key]) for key in ("JPEG_Q", "JPEG_OPT", "JPEG_NICE", "JPEG_TARGET_MBPS", "JPEG_AUDIO"))
 if config["fps"] != 60 or not 1 <= quality <= 100 or mode not in (0, 1, 2, 3, 4, 5) or not 1 <= budget <= 100 or priority not in (0, -5) or audio not in (0, 1):
     sys.exit("Invalid shared JPEG profile.")
-workers = int(os.environ["TVSTREAM_HTJ2K_WORKERS"]) if mode == 5 else 4
+workers = int(os.environ["WOSCAP_HTJ2K_WORKERS"]) if mode == 5 else 4
 if mode == 5 and (not 1 <= workers <= 4 or budget > 60):
     sys.exit("Invalid HTJ2K worker count or wire budget.")
 config["htj2kWorkers"] = workers
@@ -52,7 +52,7 @@ end = s.index('\nelse\n  node stream.js', start)
 s = s[:start] + '''  jpeg_args=$(node -p 'require("./config.json").sharedJpeg.join(" ")')
   jpeg_audio=$(node -p 'require("./config.json").sharedJpegAudio')
   JPEG_TILE_MOTION=$(node -p 'require("./config.json").tileMotion') \
-  TVSTREAM_HTJ2K_WORKERS=$(node -p 'require("./config.json").htj2kWorkers') \
+  WOSCAP_HTJ2K_WORKERS=$(node -p 'require("./config.json").htj2kWorkers') \
     ./jpeg-shared "$X264_RING" $jpeg_args "$DIRECT_PREVIEW_SECONDS" "$jpeg_audio" &''' + s[end:]
 Path(sys.argv[2]).write_text(s)
 PY

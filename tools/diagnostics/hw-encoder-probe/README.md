@@ -4,7 +4,7 @@ This probe searched the 2025 LG B5 (Realtek `RTD2885P`, board `K24N`,
 kernel `5.4.268-294.24.papikonda.2`) for a usable hardware encoder
 other than the known 720p H.264 path. It extends the
 [B5 media inventory](../../../docs/b5-media-inventory.md) and the earlier
-`rtk-vea` work in the sibling `tv-stream` checkout. Raw logs are under
+`rtk-vea` work in the sibling `woscap` checkout. Raw logs are under
 `build/hw-encoder-probe/`.
 
 ## Method
@@ -25,7 +25,7 @@ other than the known 720p H.264 path. It extends the
 
 Build both with
 `aarch64-linux-gnu-gcc -O2 -static` in
-`localhost/lg-tv-stream-codec-benchmark` with `--network=none`.
+`localhost/lg-woscap-codec-benchmark` with `--network=none`.
 
 ## Findings
 

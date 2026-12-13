@@ -115,7 +115,7 @@ func TestPairAndControl(t *testing.T) {
 		}
 		_, err = readResponse(conn)
 		conn.Close()
-		if err == nil || err.Error() != "unknown TV Stream operation" {
+		if err == nil || err.Error() != "unknown woscap operation" {
 			t.Fatalf("%s was not rejected as an unsupported operation: %v", operation, err)
 		}
 	}
@@ -191,11 +191,11 @@ func TestCurrentHDMI(t *testing.T) {
 
 func TestDiscoveryDisplayName(t *testing.T) {
 	for _, tc := range []struct{ instance, want string }{
-		{`TV\ Stream\ 013b6934`, "TV Stream 013b6934"},
+		{`woscap\ 013b6934`, "woscap 013b6934"},
 		{`Salle\032Cin\195\169ma\.\032TV\\2`, `Salle Cinéma. TV\2`},
 		{`Living\009Room\010TV\027`, "Living Room TV"},
-		{``, "TV Stream"},
-		{`unexpected.multiple.labels`, "TV Stream"},
+		{``, "woscap"},
+		{`unexpected.multiple.labels`, "woscap"},
 	} {
 		if got := discoveryDisplayName(tc.instance); got != tc.want {
 			t.Errorf("discoveryDisplayName(%q) = %q, want %q", tc.instance, got, tc.want)

@@ -22,7 +22,7 @@ out="$root/build/vc2"
 mkdir -p "$out"
 podman run --rm --pull=never --network=none \
   -v "$source_dir:/source:ro,Z" -v "$out:/out:Z" -w /out \
-  localhost/lg-tv-stream-codec-benchmark:latest sh -ec '
+  localhost/lg-woscap-codec-benchmark:latest sh -ec '
     mkdir -p arm64
     cd arm64
     /source/configure --arch=aarch64 --target-os=linux --cross-prefix=aarch64-linux-gnu- \

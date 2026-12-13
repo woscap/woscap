@@ -1,5 +1,5 @@
 {
-  "name": "TV Stream development",
+  "name": "woscap development",
   "build": { "dockerfile": "Dockerfile" },
   "remoteUser": "vscode",
   "customizations": {

@@ -1,4 +1,4 @@
-module tv-stream/paired
+module woscap/paired
 
 go 1.26.0
 

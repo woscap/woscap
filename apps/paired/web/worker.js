@@ -7,7 +7,7 @@
 //   - "tv": straight to the TV (docs/browser-pairing.md). One WebTransport
 //     session to the controller for pairing, sign-in and controls, and one
 //     per stream to the stream worker for media.
-//   - "bridge": through `tv-stream-connect browser` on this PC, for
+//   - "bridge": through `woscap browser` on this PC, for
 //     development. One session carries controls and the relayed media.
 
 import { Ring, RATE } from "./ring.js";
@@ -42,7 +42,7 @@ let settings = null, restarts = 0;
 // queued from the old stream must not reach the new decoder.
 let mediaOpen = false;
 
-// Bridge mode: the one session to tv-stream-connect and its control writer.
+// Bridge mode: the one session to woscap and its control writer.
 let bridge = null, bridgeControl = null;
 // TV mode: the saved TV, a pairing link from the TV's redirect, the signed-in
 // control link and the current stream's media session.
@@ -139,7 +139,7 @@ async function start() {
   }
 }
 
-const peerName = () => (mode === "bridge" ? "tv-stream-connect" : "the TV");
+const peerName = () => (mode === "bridge" ? "woscap" : "the TV");
 
 function connect() {
   return mode === "bridge" ? connectBridge() : connectTV();
@@ -404,12 +404,12 @@ function connectBridge() {
     readControl(stream.readable);
     readDatagrams(session.datagrams.readable, onDatagram);
     await sendControl({ op: "hello", token: invitation.t });
-    log("Connected to tv-stream-connect");
+    log("Connected to woscap");
     post({ type: "connected" });
   })();
   connecting.catch((error) => {
     connecting = null;
-    post({ type: "error", message: `Could not reach tv-stream-connect: ${error.message}` });
+    post({ type: "error", message: `Could not reach woscap: ${error.message}` });
   });
   return connecting;
 }
@@ -417,9 +417,9 @@ function connectBridge() {
 function bridgeClosed(session, reason) {
   if (session !== bridge && bridge) return;
   bridge = connecting = bridgeControl = datagrams = null;
-  log(`Connection to tv-stream-connect closed${reason ? `: ${reason}` : ""}`);
+  log(`Connection to woscap closed${reason ? `: ${reason}` : ""}`);
   resetMedia();
-  post({ type: "error", message: reason || "The connection to tv-stream-connect closed.", disconnected: true });
+  post({ type: "error", message: reason || "The connection to woscap closed.", disconnected: true });
 }
 
 async function readControl(readable) {

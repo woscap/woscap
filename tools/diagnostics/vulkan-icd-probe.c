@@ -57,7 +57,7 @@ int main(void)
 
     int32_t (*create)(const InstanceInfo *, const void *, Instance *) =
         (void *)get_proc(NULL, "vkCreateInstance");
-    const AppInfo app = {.type = 0, .application = "TV Stream probe", .api_version = version};
+    const AppInfo app = {.type = 0, .application = "woscap probe", .api_version = version};
     const InstanceInfo info = {.type = 1, .application = &app};
     Instance instance = NULL;
     int32_t result = create ? create(&info, NULL, &instance) : -1;

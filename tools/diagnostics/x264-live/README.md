@@ -4,7 +4,7 @@ Set `TV_IP` to the IPv4 address of the test TV. These commands target
 the [diagnostic environment](../../../docs/research/README.md).
 
 This test runs the existing ARM64 FFmpeg/libx264 binary at
-`/var/lib/webosbrew/tv-stream/ffmpeg` on the LG B5. The TV's capture service
+`/var/lib/webosbrew/woscap/ffmpeg` on the LG B5. The TV's capture service
 hands packed NV12 to the loopback TCP receiver. Node strips the timestamp
 header and feeds FFmpeg. If FFmpeg falls behind, the handoff keeps just
 the newest frame waiting. The output is H.264 in MPEG-TS over UDP.

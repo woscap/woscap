@@ -5,7 +5,7 @@
 #include "pcm-player.hpp"
 #include "tile-decoder.h"
 #include "deblock.h"
-#ifdef TVSTREAM_RIFE
+#ifdef WOSCAP_RIFE
 #include "rife-interpolator.hpp"
 #endif
 
@@ -52,17 +52,17 @@ constexpr int receive_buffer = 1048576;
 constexpr Uint64 startup_video_window_ms = 1000;
 constexpr Uint64 startup_video_gap_ms = 250;
 constexpr Uint64 startup_timeout_ms = 60000;
-constexpr char log_name[] = "tv-stream-desktop.log";
-constexpr char panel_log_name[] = "tv-stream-panel.log";
-constexpr char input_log_name[] = "tv-stream-inputs.log";
-constexpr char hdmi_status_log_name[] = "tv-stream-hdmi-status.log";
-constexpr char hdmi_switch_log_name[] = "tv-stream-hdmi-switch.log";
-constexpr char button_log_name[] = "tv-stream-button.log";
-constexpr char pair_log_name[] = "tv-stream-pair.log";
-constexpr char discovery_log_name[] = "tv-stream-discovery.log";
-constexpr char known_log_name[] = "tv-stream-known.log";
-constexpr char connection_log_name[] = "tv-stream-connection.log";
-constexpr char report_log_name[] = "tv-stream-report.log";
+constexpr char log_name[] = "woscap-desktop.log";
+constexpr char panel_log_name[] = "woscap-panel.log";
+constexpr char input_log_name[] = "woscap-inputs.log";
+constexpr char hdmi_status_log_name[] = "woscap-hdmi-status.log";
+constexpr char hdmi_switch_log_name[] = "woscap-hdmi-switch.log";
+constexpr char button_log_name[] = "woscap-button.log";
+constexpr char pair_log_name[] = "woscap-pair.log";
+constexpr char discovery_log_name[] = "woscap-discovery.log";
+constexpr char known_log_name[] = "woscap-known.log";
+constexpr char connection_log_name[] = "woscapion.log";
+constexpr char report_log_name[] = "woscap-report.log";
 volatile std::sig_atomic_t interrupted = 0;
 
 void interrupt(int)
@@ -728,7 +728,7 @@ std::filesystem::path config_directory()
         return {};
     const auto directory = config && *config ? std::filesystem::path(config)
                                              : std::filesystem::path(home) / ".config";
-    return directory / "tv-stream";
+    return directory / "woscap";
 }
 
 std::string saved_address()
@@ -893,7 +893,7 @@ std::string helper_error(const char* log, const std::string& fallback)
 {
     std::ifstream input(log);
     std::string result = fallback;
-    const std::string prefix = "TV Stream: ";
+    const std::string prefix = "woscap: ";
     for (std::string line; std::getline(input, line);)
         if (line.compare(0, prefix.size(), prefix) == 0)
             result = line.substr(prefix.size());
@@ -904,18 +904,18 @@ std::string helper_error(const char* log, const std::string& fallback)
 int main(int argc, char** argv)
 {
     if (argc < 2 || argc > 3) {
-        std::fprintf(stderr, "Usage: tv-stream-desktop /path/to/tv-stream-connect [TV_IP]\n");
+        std::fprintf(stderr, "Usage: woscap-desktop /path/to/woscap [TV_IP]\n");
         return 2;
     }
     const std::string launcher = std::filesystem::absolute(argv[1]).string();
-    const bool paired_mode = std::getenv("TVSTREAM_PAIRED") != nullptr;
+    const bool paired_mode = std::getenv("WOSCAP_PAIRED") != nullptr;
     // Only the paired helper supplies authenticated media over loopback.
     if (!paired_mode) {
-        std::fprintf(stderr, "tv-stream-desktop runs only with the paired client "
-                             "(TVSTREAM_PAIRED=1); use tools/dev/desktop.sh run-paired.\n");
+        std::fprintf(stderr, "woscap-desktop runs only with the paired client "
+                             "(WOSCAP_PAIRED=1); use tools/dev/desktop.sh run-paired.\n");
         return 2;
     }
-    const bool direct_mjpeg = paired_mode || std::getenv("TVSTREAM_DIRECT_MJPEG") != nullptr;
+    const bool direct_mjpeg = paired_mode || std::getenv("WOSCAP_DIRECT_MJPEG") != nullptr;
     const char* x264_transport = std::getenv("X264_TRANSPORT");
     const bool x264_mpegts = x264_transport && std::strcmp(x264_transport, "mpegts") == 0;
     const auto use_mpegts = [x264_mpegts](int codec) {
@@ -924,7 +924,7 @@ int main(int argc, char** argv)
     // The desktop receiver and sender must use the same UDP port.
     const std::string listen_port = std::to_string(port);
     setenv("STREAM_PORT", listen_port.c_str(), 1);
-    setenv("TVSTREAM_H264_SLICES", "1", 0);
+    setenv("WOSCAP_H264_SLICES", "1", 0);
     auto saved_tvs = load_tvs();
     std::array<char, 64> address{};
     const std::string initial_address = argc == 3 ? argv[2] :
@@ -939,7 +939,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_Window* window = SDL_CreateWindow("TV Stream", 1110, 690,
+    SDL_Window* window = SDL_CreateWindow("woscap", 1110, 690,
         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     SDL_Renderer* renderer = window ? create_video_renderer(window) : nullptr;
     if (!renderer) {
@@ -1000,7 +1000,7 @@ int main(int argc, char** argv)
         VideoTexture texture;
         VideoUpscaler upscaler(renderer);
         VideoTexture nis_texture;
-#ifdef TVSTREAM_RIFE
+#ifdef WOSCAP_RIFE
         RifeInterpolator rife;
         bool rife_enabled = false;
         uint64_t generated_frames = 0;
@@ -1288,7 +1288,7 @@ int main(int argc, char** argv)
                                       (std::string(name) + '-' + encoder + '-' + std::to_string(bitrate) + "M.h264"));
         };
         auto start_stream = [&]() {
-#ifdef TVSTREAM_RIFE
+#ifdef WOSCAP_RIFE
             rife.reset();
             generated_frames = 0;
             generated_fps = 0;
@@ -1332,14 +1332,14 @@ int main(int argc, char** argv)
             } else {
                 receiver.allow_sources(sender.media_port(0), sender.media_port(1));
                 if (paired_mode)
-                    pointer_sender.start_pointer(launcher, address.data(), "tv-stream-pointer.log");
+                    pointer_sender.start_pointer(launcher, address.data(), "woscap-pointer.log");
                 pointer_x = pointer_y = 0;
                 startup_at = SDL_GetTicks();
             }
         };
         auto stop_stream = [&]() {
             startup_at.reset();
-#ifdef TVSTREAM_RIFE
+#ifdef WOSCAP_RIFE
             rife.reset();
 #endif
             sender.stop();
@@ -1357,7 +1357,7 @@ int main(int argc, char** argv)
         while (running && !interrupted) {
             const auto loop_at = SDL_GetTicks();
             if (sender.active() && previous_loop_at && loop_at - previous_loop_at >= 1000)
-                std::ofstream("tv-stream-client.log", std::ios::app)
+                std::ofstream("woscap-client.log", std::ios::app)
                     << "UI loop gap " << loop_at - previous_loop_at << " ms\n";
             previous_loop_at = loop_at;
             SDL_Event event;
@@ -1381,7 +1381,7 @@ int main(int argc, char** argv)
             if (paired_mode && sender.active() && !sender.stopping() && !pointer_sender.active() &&
                 SDL_GetTicks() >= pointer_retry_at) {
                 pointer_retry_at = SDL_GetTicks() + 2000;
-                pointer_sender.start_pointer(launcher, address.data(), "tv-stream-pointer.log");
+                pointer_sender.start_pointer(launcher, address.data(), "woscap-pointer.log");
                 pointer_x = pointer_y = 0;
             }
             known.poll();
@@ -1452,7 +1452,7 @@ int main(int argc, char** argv)
                 }
                 discovery_status = discovery.error();
                 if (discovery_status.empty() && discovered_tvs.empty())
-                    discovery_status = "No TV Stream devices found. Enter the address shown on the TV.";
+                    discovery_status = "No woscap devices found. Enter the address shown on the TV.";
             }
             const bool query_was_active = input_query.active();
             input_query.poll();
@@ -1518,7 +1518,7 @@ int main(int argc, char** argv)
                 report_status = report_sender.error().empty() && !saved.empty()
                     ? "Saved " + saved.substr(sizeof("REPORT_SAVED\t") - 1) + ". Read it before sharing it."
                     : helper_error(report_log_name, report_sender.error().empty()
-                          ? "The TV report was not saved. See tv-stream-report.log." : report_sender.error());
+                          ? "The TV report was not saved. See woscap-report.log." : report_sender.error());
             }
             const bool panel_was_active = panel.active();
             panel.poll();
@@ -1540,8 +1540,8 @@ int main(int argc, char** argv)
             }
             if (was_active && !sender.active()) {
                 if (!sender.error().empty()) {
-                    const std::string detail = paired_mode ? last_log_line(log_tail(), "TV Stream: ") : "";
-                    error = detail.empty() ? sender.error() : detail.substr(sizeof("TV Stream: ") - 1);
+                    const std::string detail = paired_mode ? last_log_line(log_tail(), "woscap: ") : "";
+                    error = detail.empty() ? sender.error() : detail.substr(sizeof("woscap: ") - 1);
                 } else if (startup_at) {
                     error = "The TV sender stopped before video was ready. See Sender log for details.";
                 }
@@ -1562,7 +1562,7 @@ int main(int argc, char** argv)
 
             bool updated = false;
             GstSample* frame = receiver.take_frame();
-#ifdef TVSTREAM_RIFE
+#ifdef WOSCAP_RIFE
             bool generated = false;
             if (rife_enabled && running_settings.codec == x264_30_codec && sender.active() && !sender.stopping())
                 frame = rife.take(frame, SDL_GetTicksNS(), generated);
@@ -1586,7 +1586,7 @@ int main(int argc, char** argv)
                     nis_texture.clear();
                 }
                 gst_sample_unref(frame);
-#ifdef TVSTREAM_RIFE
+#ifdef WOSCAP_RIFE
                 if (updated && generated)
                     ++generated_frames;
 #endif
@@ -1632,14 +1632,14 @@ int main(int argc, char** argv)
                 }
                 if (updated) {
                     if (freeze_report_at)
-                        std::ofstream("tv-stream-client.log", std::ios::app)
+                        std::ofstream("woscap-client.log", std::ios::app)
                             << "Video recovered after " << now - last_frame_at << " ms\n";
                     last_frame_at = now;
                     freeze_report_at = 0;
                 } else if (last_frame_at && now - last_frame_at >= 2000 &&
                            (!freeze_report_at || now - freeze_report_at >= 5000)) {
                     const auto current = receiver.counters();
-                    std::ofstream("tv-stream-client.log", std::ios::app)
+                    std::ofstream("woscap-client.log", std::ios::app)
                         << "No new video for " << now - last_frame_at << " ms, UI loop running"
                         << ", video_bytes=" << current.video_bytes << ", complete=" << current.complete
                         << ", incomplete=" << current.incomplete << ", missing=" << current.missing
@@ -1659,7 +1659,7 @@ int main(int argc, char** argv)
                 changed_fps = changed / seconds;
                 if (!changes.empty()) {
                     std::sort(changes.begin(), changes.end());
-                    std::ofstream log("tv-stream-client.log", std::ios::app);
+                    std::ofstream log("woscap-client.log", std::ios::app);
                     log << "GPU H.264 client: complete=" << complete_fps << " preview=" << preview_fps
                         << " changed=" << changed_fps << " change p25/p50/p75=" << changes[changes.size() / 4] << '/'
                         << changes[changes.size() / 2] << '/' << changes[changes.size() * 3 / 4]
@@ -1668,14 +1668,14 @@ int main(int argc, char** argv)
                     changes.clear();
                 }
                 if (is_1440p_codec(running_settings.codec)) {
-                    std::ofstream log("tv-stream-client.log", std::ios::app);
+                    std::ofstream log("woscap-client.log", std::ios::app);
                     log << (running_settings.codec == mjpeg_1440p_codec ? "1440p MJPEG client: " : "1440p H.264 client: ")
                         << texture.width << 'x' << texture.height
                         << " complete=" << complete_fps << " preview=" << preview_fps
                         << " incomplete=" << current.incomplete - previous.incomplete
                         << " missing=" << current.missing - previous.missing << '\n';
                 }
-#ifdef TVSTREAM_RIFE
+#ifdef WOSCAP_RIFE
                 generated_fps = generated_frames / seconds;
                 generated_frames = 0;
 #endif
@@ -1713,7 +1713,7 @@ int main(int argc, char** argv)
                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
             if (fullscreen)
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-            ImGui::Begin("TV Stream", nullptr, flags);
+            ImGui::Begin("woscap", nullptr, flags);
             if (fullscreen)
                 ImGui::PopStyleVar();
 
@@ -1793,7 +1793,7 @@ int main(int argc, char** argv)
                     if (checking_pairings) {
                         ImGui::TextUnformatted("Checking saved TVs…");
                     } else {
-                        ImGui::TextWrapped("On the TV, open TV Stream and choose Pair a device.");
+                        ImGui::TextWrapped("On the TV, open woscap and choose Pair a device.");
                         ImGui::Spacing();
                         ImGui::BeginDisabled(pairing.active());
                         for (const auto& [ip, name] : discovered_tvs) {
@@ -1829,7 +1829,7 @@ int main(int argc, char** argv)
                             if ((ImGui::Button("Pair TV") || submit) && pairing_words[0]) {
                                 pairing_address = address.data();
                                 pairing_status = pairing.pair(launcher, pairing_address, pairing_words.data(), pair_log_name)
-                                    ? "Pairing with TV Stream…" : pairing.error();
+                                    ? "Pairing with woscap…" : pairing.error();
                                 pairing_words.fill('\0');
                             }
                             ImGui::EndDisabled();
@@ -1845,7 +1845,7 @@ int main(int argc, char** argv)
                     }
                 } else {
                     if (paired_mode) {
-                        ImGui::TextUnformatted(label[0] ? label.data() : "TV Stream");
+                        ImGui::TextUnformatted(label[0] ? label.data() : "woscap");
                         ImGui::SameLine();
                         ImGui::BeginDisabled(active);
                         if (ImGui::Button("Change TV"))
@@ -2086,7 +2086,7 @@ int main(int argc, char** argv)
                         } else {
                             ImGui::TextUnformatted("Linear");
                         }
-    #ifdef TVSTREAM_RIFE
+    #ifdef WOSCAP_RIFE
                         if ((active ? running_settings.codec : codec) == x264_30_codec) {
                             if (ImGui::Checkbox("RIFE frame generation (2×)", &rife_enabled)) {
                                 if (rife_enabled) {
@@ -2133,7 +2133,7 @@ int main(int argc, char** argv)
                                                                    paired_mode ? 0 : ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Text("UDP receive %.1f Mb/s   |   Preview %.1f fps",
                                     video_mbps + audio_mbps, preview_fps);
-    #ifdef TVSTREAM_RIFE
+    #ifdef WOSCAP_RIFE
                         if (running_settings.codec == x264_30_codec && rife_enabled &&
                             rife.status() == RifeInterpolator::Status::Ready)
                             ImGui::Text("RIFE %.1f generated fps   |   %u skipped", generated_fps, rife.skipped());
@@ -2331,7 +2331,7 @@ int main(int argc, char** argv)
             SDL_RenderPresent(renderer);
             const auto present_ms = SDL_GetTicks() - present_at;
             if (sender.active() && present_ms >= 1000)
-                std::ofstream("tv-stream-client.log", std::ios::app)
+                std::ofstream("woscap-client.log", std::ios::app)
                     << "SDL_RenderPresent blocked for " << present_ms << " ms\n";
         }
         receiver.stop();

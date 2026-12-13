@@ -2,7 +2,7 @@
 
 Run `./tools/diagnostics/vc2/build-arm64.sh` from the repository root to
 clone the pinned FFmpeg n8.1.2 source and build the encoder using the POC's
-existing `localhost/lg-tv-stream-codec-benchmark:latest` Podman image.
+existing `localhost/lg-woscap-codec-benchmark:latest` Podman image.
 The patch adds AArch64 NEON intrinsics to horizontal and vertical Haar
 wavelet transforms, with scalar tails and a portable fallback. The build
 leaves the wavelet object disassembly in `build/vc2/haar-disassembly.txt`.

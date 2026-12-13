@@ -2,7 +2,7 @@
 
 #include <SDL3/SDL.h>
 
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
 #include "nis-upscaler.hpp"
 #include "gpu-deblock.hpp"
 #endif
@@ -26,7 +26,7 @@ public:
 
 private:
     SDL_Renderer* renderer_;
-#ifdef TVSTREAM_GPU_UPSCALING
+#ifdef WOSCAP_GPU_UPSCALING
     NisUpscaler nis_;
     GpuDeblock filter_, nis_filter_;
     bool deblocked_ = false;

@@ -182,7 +182,7 @@ int probe(const char* settings)
 #ifdef CAPTURE_PRELOAD
 __attribute__((constructor)) static void capture_probe()
 {
-    if (const char* settings = std::getenv("TVSTREAM_RAW_PROBE"))
+    if (const char* settings = std::getenv("WOSCAP_RAW_PROBE"))
         _exit(probe(settings));
 }
 #else

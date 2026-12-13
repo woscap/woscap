@@ -5,26 +5,26 @@
 set -euo pipefail
 repo=$(pwd)
 shared="$repo/tools/diagnostics/x264-shared" capture="$repo/apps/tv/capture"
-sdk=${WEBOS_SDK:-"$repo/../tv-stream/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
+sdk=${WEBOS_SDK:-"$repo/../woscap/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
 tc="$sdk/bin/arm-webos-linux-gnueabi" tv=192.168.1.166
 status=$(tools/dev/tv.sh $tv status)
 [[ "$status" == '{"streaming":false}' ]] || { echo "TV not idle: $status" >&2; exit 1; }
 work=$(mktemp -d "$repo/build/gpu-1440/record.XXXXXX")
 flags=(-O3 -mcpu=cortex-a73 -mfloat-abi=softfp -mfpu=neon -Wall -Wextra -Werror -fPIC
-       -DTVSTREAM_RING_WIDTH=2560 -DTVSTREAM_RING_HEIGHT=1440)
+       -DWOSCAP_RING_WIDTH=2560 -DWOSCAP_RING_HEIGHT=1440)
 "$tc-gcc" "${flags[@]}" -c "$shared/shared-capture.c" -o "$work/ring.o"
 "$tc-g++" "${flags[@]}" -std=c++17 -I"$shared" -Dmain=capture_main -c "$capture/main.cpp" -o "$work/capture.o"
 "$tc-g++" "${flags[@]}" -shared tools/diagnostics/native-capture/stream-capture-entry.cpp "$work/capture.o" "$work/ring.o" \
     -ldl -lrt -o "$work/capture.so"
-"$tc-gcc" -O2 -mcpu=cortex-a73 -Wall -Wextra -DTVSTREAM_RING_WIDTH=2560 -DTVSTREAM_RING_HEIGHT=1440 -DRECORD_FRAMES=45 \
+"$tc-gcc" -O2 -mcpu=cortex-a73 -Wall -Wextra -DWOSCAP_RING_WIDTH=2560 -DWOSCAP_RING_HEIGHT=1440 -DRECORD_FRAMES=45 \
     tools/diagnostics/gpu-mpeg2/ring-record.c -o "$work/ring-record"
 
 cat > "$work/run-tv.sh" <<'REMOTE'
 #!/bin/sh
 set -eu
-lock=/var/lib/webosbrew/tv-stream/.capture-test.lock
-recovery=/var/lib/webosbrew/tv-stream/.capture-recovery.lock
-installed=/media/developer/apps/usr/palm/services/org.webosbrew.tvstream4k.service/tv-stream-capture
+lock=/var/lib/webosbrew/woscap/.capture-test.lock
+recovery=/var/lib/webosbrew/woscap/.capture-recovery.lock
+installed=/media/developer/apps/usr/palm/services/org.webosbrew.woscap.service/woscap-capture
 if [ -d "$recovery" ] || ! mkdir "$lock"; then echo "TV capture is busy." >&2; exit 1; fi
 recorder= capture=
 cleanup() {
@@ -41,7 +41,7 @@ rm -f /tmp/ring-record.nv12
 : > ring
 timeout -k 3 25 ./ring-record "$PWD/ring" &
 recorder=$!
-timeout -k 3 27 env TVSTREAM_TEST_RING="$PWD/ring" LD_PRELOAD="$PWD/capture.so" "$installed" >&2 &
+timeout -k 3 27 env WOSCAP_TEST_RING="$PWD/ring" LD_PRELOAD="$PWD/capture.so" "$installed" >&2 &
 capture=$!
 wait "$recorder"
 recorder=

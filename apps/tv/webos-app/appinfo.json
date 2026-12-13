@@ -8,6 +8,6 @@
   "appDescription": "Stream your HDMI input to a paired computer",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
-  "iconColor": "#10171E",
+  "iconColor": "#000000",
   "splashBackground": "splash.png"
 }

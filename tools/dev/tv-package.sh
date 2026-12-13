@@ -55,9 +55,9 @@ for item in icon:80 largeIcon:130 store-icon:400; do
     name=${item%%:*}
     size=${item##*:}
     magick -background none -density 384 "$sources/assets/mark.svg" -resize "${size}x${size}" \
-        -background '#10171E' -alpha remove -alpha off -strip "PNG24:$app/$name.png"
+        -background black -alpha remove -alpha off -strip "PNG24:$app/$name.png"
 done
-magick -size 1920x1080 xc:'#10171E' "$app/store-icon.png" -gravity center -composite -strip "PNG24:$app/splash.png"
+magick -size 1920x1080 xc:black "$app/store-icon.png" -gravity center -composite -strip "PNG24:$app/splash.png"
 install -m 644 "$app/store-icon.png" "$out/store-icon.png"
 if [[ ${1:-} == --ares ]]; then
     ares-package -o "$work" "$app" "$service" >&2

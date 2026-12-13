@@ -1,15 +1,20 @@
-<p align="center"><img src="apps/tv/assets/mark.svg" width="96" height="96" alt="woscap logo"></p>
+<p align="center"><img src="assets/mushroom-icon-circle.svg" width="192" height="192" alt="woscap logo"></p>
 
-# woscap
+# 🍄‍🟫 woscap 🍄
 
 *woscap* turns a rooted LG webOS TV into a virtual capture card. This high quality (1080p60fps h264), low-latency (<30ms glass-to-glass) stream can be used for recording, or even for gaming.
 
-This is an *alpha* quality program for people comfortable testing it on their own TVs 
+This is an *alphaslop* quality program for people comfortable testing it on their own TVs. 
 It is only tested on the LG B5. Better support for other devices requires community input, and further investigation, since the implementation is specific to the TV.
 
 But it works!
 
-The browser player is at [woscap.github.io](https://woscap.github.io/), and is the primary client for this stream. Since TV's are pretty anemic encoding servers, we use quite a few tricks/noncompliant encoding to get a reasonable, low latency stream.
+The web client at [woscap.github.io](https://woscap.github.io/) is required for the stream due to the noncompliant tricks we use to get a quality stream.
+
+**This project is nearly completely vibe-coded.** UI/UX decisions and security tradeoffs are mostly made/iterated by me, but this projects still needs thorough review and restructuring at this point. There is already an enormous amount of slop and dead code. Documentation in particular needs a rework.
+
+##
+Install guide TBD
 
 ## TV compatibility
 **The TV must be rooted and have Homebrew Channel installed.** 

@@ -2,4 +2,4 @@
 
 package main
 
-const buildRole = "desktop"
+const buildRole = "cli"

@@ -106,7 +106,7 @@ picture exactly. x264 can use the hints to skip some mode analysis.
 The experiment adds a frame comparison and a 3.1 MB reference copy,
 and remains opt-in until B5 timing and quality can be measured.
 
-Launch with `X264_TRANSPORT=mpegts tools/dev/desktop.sh run-paired`
+# Historical native playback command removed; use the browser player.
 to compare both transports with the same encoder and decoder settings.
 See the [saved-capture replay results](../../../docs/research/playback.md#earlier-low-latency-1080p30-h264-work).
 
@@ -150,7 +150,7 @@ Select **1080p30 - H.264 (TV software x264)** and start the stream.
 ```bash
 tools/diagnostics/x264-shared/build-arm64.sh
 # After installing the rebuilt IPK
-X264_DIRECT=1 tools/dev/desktop.sh run-paired
+# Historical native playback command removed; use the browser player.
 ```
 
 [Install the rebuilt sender in the IPK](../../../docs/development.md#install-a-full-ipk) before launching. `X264_DIRECT=0` selects

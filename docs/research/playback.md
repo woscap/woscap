@@ -50,7 +50,7 @@ From the repo root, launch with the rebuilt sender and select
 **1080p60 target - H.264 (TV software x264)**.
 
 ```sh
-X264_DIRECT=1 X264_TRANSPORT=frames tools/dev/desktop.sh run-paired
+# Historical native playback command removed; use the browser player.
 ```
 
 `X264_DIRECT=1` bypasses FFmpeg's x264 wrapper. Both backends send the same

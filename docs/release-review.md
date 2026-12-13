@@ -51,25 +51,10 @@ firmware or GPU support.
   for package YAML, human testing and review, AI disclosure and content
   restrictions. Document what happens with protected inputs.
 
-## 3. Package one Linux installation layout
+## 3. Desktop packaging — retired
 
-[The launcher](../tools/dev/desktop.sh) supplies the helper path and environment.
-[CMake](../apps/desktop/CMakeLists.txt) has no install target. Install the GUI,
-Go helper, runtime assets, licenses, icon and desktop entry together. Resolve
-resources relative to the installation. Move working-directory logs to private
-user state and let users choose a writable recordings directory.
-
-| Target | Acceptance test |
-| --- | --- |
-| [Flatpak](https://docs.flatpak.org/en/latest/sandbox-permissions.html) | Build offline from declared sources. Test LAN discovery and manual IP, display, audio, GPU and recording export with minimal permissions. |
-| [AppImage](https://docs.appimage.org/reference/appdir.html) | Launch the AppDir through AppRun from a read-only working directory on the oldest supported distribution and a newer one. Verify GStreamer plugins and model loading without the development container. |
-| Both | Pair, reconnect after upgrade, play MJPEG and H.264, disable unavailable GPU options and stop the helper on exit. |
-
-Before another OS port, isolate [process launch and descriptor passing](../apps/desktop/sender.cpp)
-(`posix_spawn`, `pipe2`, inherited sockets) and Linux compiler/linker flags.
-Separate the Go client build from TV code using Linux-only `Pdeathsig`.
-In [main.cpp](../apps/desktop/main.cpp), remove unreachable unpaired branches
-and preserve existing codec IDs when consolidating the profile tables.
+The native desktop client has been removed in favor of the browser player.
+The former Flatpak, AppImage and native GUI portability tasks no longer apply.
 
 ## 4. Browser feasibility
 

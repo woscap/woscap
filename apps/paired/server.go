@@ -801,7 +801,7 @@ func (c *controller) startWorker(ctx context.Context, who string, req request, b
 		return response{}, err
 	}
 	executable := filepath.Join(c.assets, "woscap-worker")
-	if buildRole == "desktop" {
+	if buildRole == "cli" {
 		// The host binary can exercise the entire protocol in the local smoke test.
 		var err error
 		executable, err = os.Executable()

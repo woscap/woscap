@@ -69,10 +69,10 @@ cycles to one shader core of each GPU.
 The GPU H.264 encoder disables in-loop deblocking. The desktop now filters
 the preview after SDL's YUV-to-RGB conversion and before scaling. This
 keeps the TV encoder, its reference frames, network traffic, recordings
-and other clients unchanged. The browser would need its own presentation
-filter to get the same effect.
+and other clients unchanged. The browser now has a port of this presentation filter.
 
-The [fragment shader](../../apps/desktop/shaders/deblock.frag) samples
+The [browser filter](../../apps/paired/web/renderer.js), ported from the native
+fragment shader, samples
 both sides of 8-pixel boundaries in the source image. It gives more weight
 to 16-pixel macroblock boundaries. It reduces the correction on textured
 areas and strong color transitions, leaves linear ramps alone and limits
@@ -129,31 +129,11 @@ consistent benefit. Raising s2.bits to 9 or s2.intra_bits to 24 gave no
 consistent gain. Disabling decimation increased bitrate on every clip.
 The encoder settings remain unchanged.
 
-### Reproduce the desktop shader check
+### Historical desktop shader check
 
-Run from the repository root in the desktop build environment with Vulkan
-access. Set B to the desktop build with the generated deblock_spirv.hpp
-and G to a matching 1080p encoder build. The test expects two 1080p I420
-files with the same frame order. Remove the initial grey IDR from the
-decoded stream. Repeat with game2, pan and cuts.
-
-```sh
-B=build/desktop-container
-G=build/gpu-slices
-D=$(mktemp -d)
-c=game1
-src=build/gpu-mpeg2/$c.nv12
-n=$(( $(stat -c%s "$src") / 3110400 ))
-"$G/gpu-h264-host" "$src" "$G/spv" --copy --frames "$n" --mbps 40 --qp 14 \
-  --search half=0,saving=0 --out "$D/encoded.h264"
-ffmpeg -v error -f rawvideo -pix_fmt nv12 -s 1920x1080 -i "$src" \
-  -pix_fmt yuv420p -f rawvideo "$D/source.i420"
-ffmpeg -v error -i "$D/encoded.h264" -vf trim=start_frame=1 -fps_mode passthrough \
-  -pix_fmt yuv420p -f rawvideo "$D/decoded.i420"
-c++ -O3 -std=c++17 -Iapps/desktop -I"$B" tools/diagnostics/gpu-mpeg2/test-deblock.cpp \
-  apps/desktop/gpu-deblock.cpp $(pkg-config --cflags --libs sdl3) -o "$D/test-deblock"
-SDL_VIDEO_DRIVER=offscreen "$D/test-deblock" "$D/source.i420" "$D/decoded.i420"
-```
+The SDL reference filter and its offscreen test have been removed with the
+native desktop client. The measurements above are retained as research history.
+The browser presentation filter lives in `apps/paired/web/renderer.js`.
 
 ## Sender follow-up, 2026-12-11
 

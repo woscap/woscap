@@ -223,7 +223,7 @@ To isolate the sweep, keep the same source and bitrate and select **1080p60 -
 H.264 (TV GPU, experimental)** after launching the client with:
 
 ```sh
-H264_GPU_PARAMS=half=0:refresh=0 tools/dev/desktop.sh run-paired
+# Historical native playback command removed; use the browser player.
 ```
 
 This turns off rolling error recovery for the comparison. The stream may need

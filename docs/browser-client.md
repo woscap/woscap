@@ -1,9 +1,9 @@
-# Proposal — Direct browser playback
+# Browser playback — design and test history
 
-**Proposed; a PC-bridge prototype exists (below).** Test whether a browser can match the native
-client's latency on the same LAN. Keep the current client and pairing
-protocol working throughout the trial. Decide whether to share a transport
-only after measuring both paths.
+The browser is now the playback client. The native desktop client and its
+launcher have been removed. The prototype notes and measurements below
+record the migration; native comparison runs require a historical checkout.
+See the [user guide](guide.md) for current setup.
 
 ## Prototype: browser player through a PC bridge
 
@@ -246,7 +246,7 @@ The player passes the hash through `serverCertificateHashes`. This authenticates
 the TV transport without a browser warning. It does not authorize the browser
 or make the TV's own HTTPS page trusted. Use a short-lived P-256 certificate
 valid for at most 14 days. If pinning or datagrams are unavailable, explain
-the limitation and offer the native client. Never ask users to bypass a warning.
+the limitation and explain which browser features are required. Never ask users to bypass a warning.
 See the [WebTransport certificate requirements](https://www.w3.org/TR/webtransport/)
 and [browser connection options](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport/WebTransport).
 

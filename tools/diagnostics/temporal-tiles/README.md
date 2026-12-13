@@ -12,10 +12,10 @@ The prototype has no rate control.
 Build and run from the repository root.
 
 ```sh
-tools/dev/desktop.sh exec cc -pthread -O3 -std=c11 -Wall -Wextra -Werror \
+tools/dev/container.sh exec cc -pthread -O3 -std=c11 -Wall -Wextra -Werror \
   tools/diagnostics/temporal-tiles/codec.c -o build/temporal-tiles
-tools/dev/desktop.sh exec build/temporal-tiles encode input.nv12 output.ttr 32
-tools/dev/desktop.sh exec build/temporal-tiles decode output.ttr decoded.nv12
+tools/dev/container.sh exec build/temporal-tiles encode input.nv12 output.ttr 32
+tools/dev/container.sh exec build/temporal-tiles decode output.ttr decoded.nv12
 ```
 
 Quantizer steps run from 1 to 255. Append `copy-intra` to the encode

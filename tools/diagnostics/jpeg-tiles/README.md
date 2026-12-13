@@ -176,9 +176,9 @@ Lake, GCC -O2).
 
 ```sh
 ./tools/diagnostics/jpeg-tiles/build-arm64.sh          # jpeg-bench and ring-record for the TV
-tools/dev/desktop.sh exec gcc -O2 -o build/jpeg-tiles/jpeg-bench-host \
+tools/dev/container.sh exec gcc -O2 -o build/jpeg-tiles/jpeg-bench-host \
   tools/diagnostics/jpeg-tiles/jpeg-bench.c -ljpeg
-tools/dev/desktop.sh exec python3 tools/diagnostics/jpeg-tiles/rd-sweep.py \
+tools/dev/container.sh exec python3 tools/diagnostics/jpeg-tiles/rd-sweep.py \
   build/jpeg-tiles/jpeg-bench-host frames.i420 \
   --config "std=--q {q}" --config "cached=--q {q} --huffman cached"
 ```

@@ -1,7 +1,7 @@
-// libFuzzer harness for the desktop's TVT1/TVM1 tile container decoder,
+// libFuzzer harness for the shared TVT1/TVM1 tile container decoder,
 // whole-frame JPEG path, deblocking and DQT scan
 // (tools/diagnostics/jpeg-tiles/tile-decoder.h, deblock.h; used by
-// apps/desktop/main.cpp Receiver::assemble_jpeg/apply_tiles).
+// the browser through apps/paired/wasm/tiles.c).
 // Input: repeated [u32be length][update bytes]; sequence numbers 1,2,3...
 #include "tile-decoder.h"
 #include "deblock.h"

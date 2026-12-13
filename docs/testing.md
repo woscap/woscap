@@ -39,7 +39,6 @@ and choose **Pair a device**. Enter the displayed words when prompted.
 tools/dev/tv.sh pair 127.0.1.1
 tools/dev/tv.sh 127.0.1.1 status
 tools/dev/tv.sh 127.0.1.1 --hdmi-status
-tools/dev/desktop.sh run-paired 127.0.1.1
 ```
 
 The launcher forwards the viewer and TCP control ports over host loopback.
@@ -106,12 +105,8 @@ with different capture capabilities to check setup failure and recovery.
 Use the physical B5 for HDMI cable and mode changes, native encoder behavior,
 and capture latency.
 
-## Recording H.264 for analysis
+## Playback checks
 
-In **Settings**, enable **Record to recordings folder** for the TV GPU or
-framed software H.264 modes. Enabling it during playback restarts the stream.
-The desktop writes the received video to a `.h264` file in `recordings/`
-without re-encoding, along with a `.txt` file containing arrival time in
-microseconds, sequence number, and size for each picture. The recording
-contains video only and uses about 5 MB per second at 40 Mbps. The desktop
-build passed. Live recording from this control still needs verification.
+Use the [browser player](guide.md) to check JPEG tiles, GPU H.264, MJPEG,
+audio, remote controls and scaling. The removed desktop client's raw H.264
+recording control is no longer available.

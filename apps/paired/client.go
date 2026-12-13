@@ -567,7 +567,7 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 	switch req.Op {
 	case "start":
 		playbackErr := play(ctx, id, tv.Key, address, reply.Port, req.Audio)
-		// End the TV session before the desktop starts a replacement stream.
+		// End the TV session before the CLI starts a replacement stream.
 		stopContext, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		if stopConn, err := dial(stopContext, id, address, tv.Key); err == nil {
@@ -700,7 +700,7 @@ func play(ctx context.Context, id identity, pinned []byte, ip string, port int, 
 	if err != nil {
 		return err
 	}
-	defer conn.CloseWithError(0, "desktop stopped")
+	defer conn.CloseWithError(0, "client stopped")
 	if !conn.ConnectionState().SupportsDatagrams.Local || !conn.ConnectionState().SupportsDatagrams.Remote {
 		return errors.New("encrypted media datagrams were not negotiated")
 	}
@@ -708,7 +708,7 @@ func play(ctx context.Context, id identity, pinned []byte, ip string, port int, 
 	if raw := os.Getenv("STREAM_PORT"); raw != "" {
 		playbackPort, err = strconv.Atoi(raw)
 		if err != nil || playbackPort < 1 || playbackPort > 65534 {
-			return errors.New("invalid desktop UDP port")
+			return errors.New("invalid local playback UDP port")
 		}
 	}
 	var udp [2]*net.UDPConn
@@ -716,7 +716,7 @@ func play(ctx context.Context, id identity, pinned []byte, ip string, port int, 
 		if i == 1 && !audio {
 			break
 		}
-		udp[i], err = playbackConn(i, playbackPort+i)
+		udp[i], err = net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: playbackPort + i})
 		if err != nil {
 			return err
 		}
@@ -768,44 +768,6 @@ func play(ctx context.Context, id identity, pinned []byte, ip string, port int, 
 			_, _ = udp[track].Write(data)
 		}
 	}
-}
-
-// playbackConn returns the loopback socket that sends a track (0 video,
-// 1 audio) to the local player. The desktop app creates these sockets and
-// passes them as the descriptors listed in WOSCAP_MEDIA_FDS. It accepts
-// media only from their source ports, which no other process can bind. When
-// the variable is unset, for example when testing with another player, a new
-// loopback socket is opened instead.
-func playbackConn(track, port int) (*net.UDPConn, error) {
-	list := os.Getenv("WOSCAP_MEDIA_FDS")
-	if list == "" {
-		return net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
-	}
-	fields := strings.Split(list, ",")
-	if len(fields) != 2 {
-		return nil, errors.New("WOSCAP_MEDIA_FDS must list two descriptors")
-	}
-	fd, err := strconv.Atoi(fields[track])
-	if err != nil || fd < 3 {
-		return nil, errors.New("invalid descriptor in WOSCAP_MEDIA_FDS")
-	}
-	file := os.NewFile(uintptr(fd), "media")
-	if file == nil {
-		return nil, errors.New("invalid descriptor in WOSCAP_MEDIA_FDS")
-	}
-	conn, err := net.FileConn(file)
-	file.Close()
-	if err != nil {
-		return nil, fmt.Errorf("media descriptor %d: %w", fd, err)
-	}
-	udp, ok := conn.(*net.UDPConn)
-	local, _ := conn.LocalAddr().(*net.UDPAddr)
-	remote, _ := conn.RemoteAddr().(*net.UDPAddr)
-	if !ok || local == nil || remote == nil || !local.IP.IsLoopback() || !remote.IP.IsLoopback() || remote.Port != port {
-		conn.Close()
-		return nil, fmt.Errorf("media descriptor %d is not a loopback UDP socket connected to port %d", fd, port)
-	}
-	return udp, nil
 }
 
 var hdmiName = regexp.MustCompile(`(?i)^(?:com\.webos\.app\.hdmi|HDMI_?)([1-4])$`)

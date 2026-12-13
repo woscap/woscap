@@ -4,6 +4,7 @@
 /dist/
 /artifacts/
 /recordings/
+/apps/paired/paired
 CMakeUserPresets.json
 CMakeCache.txt
 CMakeFiles/
@@ -27,6 +28,8 @@ __pycache__/
 *.pcm
 *.pcap
 *.pcapng
+*.core
+/Screenshot_*.png
 tv-identity.json
 config.local.json
 /local/
@@ -44,6 +47,7 @@ id_ed25519*
 /.ssh/
 /.codex/
 /.agents/
+/apps/paired/.config/go/
 .vscode/*.local.json
 
 # Editor and OS metadata

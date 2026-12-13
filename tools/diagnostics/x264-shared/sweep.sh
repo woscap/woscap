@@ -19,7 +19,7 @@ export STREAM_FPS=${STREAM_FPS:-30} X264_MBPS=${X264_MBPS:-20} X264_THREADS=${X2
 for profile in "$@"; do
   IFS='|' read -r name preset params <<< "$profile"
   rel="build/x264-sweep/$name.ts"
-  "$root/tools/dev/desktop.sh" exec timeout -s KILL $((seconds + 30)) ffmpeg -hide_banner -nostdin -loglevel error \
+  "$root/tools/dev/container.sh" exec timeout -s KILL $((seconds + 30)) ffmpeg -hide_banner -nostdin -loglevel error \
     -f mpegts -i "udp://0.0.0.0:$port?fifo_size=100000&overrun_nonfatal=1" -an -c:v copy -f mpegts -y "$rel" \
     < /dev/null > "$out/$name.recv.log" 2>&1 &
   receiver=$!
@@ -27,7 +27,7 @@ for profile in "$@"; do
   X264_PRESET=$preset X264_PARAMS=$params STREAM_PORT=$port DIRECT_PREVIEW_SECONDS=$seconds \
     timeout -k 3 $((seconds + 35)) "$here/run.sh" "$target" < /dev/null > "$out/$name.sender.log" 2>&1 || :
   wait "$receiver" || :
-  frames=$("$root/tools/dev/desktop.sh" exec ffprobe -v error -count_frames -select_streams v:0 \
+  frames=$("$root/tools/dev/container.sh" exec ffprobe -v error -count_frames -select_streams v:0 \
     -show_entries stream=profile,nb_read_frames -of csv=p=0 "$rel" < /dev/null 2>/dev/null || echo none)
   echo "== $name ($preset ${params:-no extra params}): decoded=$frames"
   grep -E "lock is held|Shared x264:" "$out/$name.sender.log" | sed 's/^.*Shared/Shared/' | cut -c1-320 || :

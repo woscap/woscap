@@ -542,7 +542,7 @@ function onDatagram(datagram, arrived) {
 // ---- Layer 2: pictures (sequence, size or slice, offset) -------------------
 
 // One GPU picture in six slices that may finish in any order. The decoder
-// needs them in index order (apps/desktop/h264-slices.hpp).
+// needs them in index order (tools/diagnostics/gpu-mpeg2/h264-slices.hpp).
 class Slices {
   reset() {
     this.parts = new Array(SLICES).fill(null);

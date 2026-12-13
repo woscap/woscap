@@ -54,21 +54,8 @@ initial comparison. The measured comparison used TV-side timers and
 verified both services stopped after their respective runs. These
 measurements do not include display latency.
 
-## Desktop playback
+## Playback
 
-The old `desktop.sh` adapter requires a retired client. For paired
-playback use the [user guide](../../../docs/guide.md). The standalone
+Use the [browser player](../../../docs/guide.md) for paired playback.
+The native desktop client and its adapters have been removed. The standalone
 `preview.sh` tests the earlier in-process sender.
-
-The desktop client offers **Linear**, **Bicubic**, **FSR 1 (no
-sharpening)**, and **NVIDIA Image Scaling** in Settings → Upscaling. The GPU options are built with
-SDL 3.4 or newer and `glslangValidator`, and require an SDL GPU renderer
-with SPIR-V support at runtime. The shader modes run when the video is
-displayed above its source resolution. They process only the current
-frame, after deblocking and color conversion. Builds or devices without
-that GPU path display the Linear option.
-
-NIS uses NVIDIA's compute shader with sharpness set to zero for the
-initial comparison. It supports scaling up to 2× per dimension and uses
-linear outside that range. NIS currently does an extra frame upload to
-an offscreen SDL renderer to submit color conversion before compute.

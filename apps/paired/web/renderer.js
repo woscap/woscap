@@ -1,5 +1,5 @@
 // WebGL2 picture output for the worker: optional deblocking, then scaling
-// to the canvas. The shaders are the desktop client's (apps/desktop/shaders)
+// to the canvas. The shaders are ported from the former native desktop client
 // in GLSL ES 3.00. WebGL's framebuffer origin is bottom-left while textures
 // keep the picture's top row first, so only the final pass flips.
 
@@ -18,7 +18,7 @@ uniform sampler2D source_image;
 out vec4 output_color;
 `;
 
-// apps/desktop/shaders/deblock.frag: work in source pixels and touch only
+// Adaptive H.264 deblocking: work in source pixels and touch only
 // the two pixels on either side of an 8x8 boundary, favouring 16x16 edges.
 const DEBLOCK = HEADER + `
 vec3 correction(ivec2 p, ivec2 axis, int coordinate, int extent) {
@@ -122,7 +122,7 @@ const MATRICES = {
   "bt2020-ncl": [1.4746, 0.16455, 0.57135, 1.8814],
 };
 
-// apps/desktop/shaders/upscale.frag without FSR: 0 copy, 1 bicubic,
+// Native upscale shader port without FSR: 0 copy, 1 bicubic,
 // 2 bicubic with anti-ringing.
 const SCALE = HEADER + `
 uniform vec2 output_size;

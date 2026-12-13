@@ -2,7 +2,7 @@
 
 These scripts ask one question: which still-image format beats JPEG at matched bytes per
 picture for an MJPEG-style 1440p stream? Every picture is coded on its own. All runs
-happen on the PC in the dev image (`tools/dev/desktop.sh exec`, or `shell` for GPU tools).
+happen on the PC in the dev image (`tools/dev/container.sh exec`, or `shell` for GPU tools).
 Results and conclusions are in
 [the codec study](../../../docs/research/1440p.md).
 
@@ -16,12 +16,12 @@ Results and conclusions are in
 `jpeg-encode.cpp` and `CMakeLists.txt` build `encode-jpegli` and `encode-turbo`:
 
 ```sh
-tools/dev/desktop.sh exec bash -c 'cmake -S tools/diagnostics/intra-codecs -B build/jpegli-eval/host -G Ninja \
+tools/dev/container.sh exec bash -c 'cmake -S tools/diagnostics/intra-codecs -B build/jpegli-eval/host -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DJPEGLI_ENABLE_TOOLS=OFF -DJPEGLI_ENABLE_BENCHMARK=OFF \
   -DJPEGLI_ENABLE_SKCMS=ON -DJPEGLI_ENABLE_SJPEG=OFF -DJPEGLI_ENABLE_JPEGLI_LIBJPEG=OFF -DBUILD_SHARED_LIBS=OFF &&
   cmake --build build/jpegli-eval/host --target encode-jpegli encode-turbo'
-tools/dev/desktop.sh exec python3 tools/diagnostics/intra-codecs/sweep.py whole        # or: jpeg, grid
-tools/dev/desktop.sh exec env ONLY=hevcp python3 tools/diagnostics/intra-codecs/sweep.py whole
+tools/dev/container.sh exec python3 tools/diagnostics/intra-codecs/sweep.py whole        # or: jpeg, grid
+tools/dev/container.sh exec env ONLY=hevcp python3 tools/diagnostics/intra-codecs/sweep.py whole
 python3 tools/diagnostics/intra-codecs/summary.py build/avif-heic-eval/results.csv
 ```
 

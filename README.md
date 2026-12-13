@@ -49,7 +49,7 @@ The first build downloads the toolchain and codecs. It writes a verified TV
 package and checksum under `build/tv/paired/`. No TV connection is needed.
 Install the IPK through Homebrew Channel. See [Building woscap](docs/build.md) for the requirements,
 installing from the PC and the client, the [TV build details](docs/development.md#build-a-tv-package),
-[legacy desktop client](docs/development.md#legacy-native-desktop-client) and [usage guide](docs/guide.md).
+[usage guide](docs/guide.md).
 
 ## Project guides
 

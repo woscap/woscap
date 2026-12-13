@@ -302,7 +302,7 @@ kernel queue. `arecord` uses a 100 ms ALSA buffer with 5 ms periods. It
 and the PCM thread run as `SCHED_FIFO` priority 20.
 
 The desktop client no longer plays this stream through GStreamer's
-2-packet leaky queue. `apps/desktop/pcm-player.cpp` prebuffers 30 ms.
+2-packet leaky queue. The former native PCM player prebuffered 30 ms.
 Once a second it steers the buffer's low point towards 6 ms by changing
 the SDL playback rate within ±0.2%. That absorbs both jitter and TV/PC
 clock drift without dropping packets. A synthetic test fed it bunched

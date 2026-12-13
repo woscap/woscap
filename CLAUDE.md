@@ -69,8 +69,7 @@ are in `docs/build.md` and `docs/development.md`.
   "Builds" in `docs/handoff.md`. Never package `build/gpu-mpeg2/gpu-shared` with
   `tv.sh package` without checking it: 0.2.11 and 0.2.12 shipped that old sender by mistake.
 - The PC helper (`build/paired/woscap`) must match the TV's controller and worker;
-  `build-ipk` refreshes it. The SDL desktop client (`apps/desktop`, `desktop.sh`) is
-  legacy and no longer built by these scripts.
+  `build-ipk` refreshes it. The browser is the playback client; the native desktop client has been removed.
 - If an install fails, quote the installer lines the script prints and keep the log from
   `build/paired/tv-logs/`. Do not retry blindly.
 - Record a new installed version, or a change to the accepted GPU sender, in

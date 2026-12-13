@@ -242,21 +242,17 @@ or UI in `apps/paired/ui_capture.go`. Direct DMA-BUF experiments require an
 HDMI-only request (`--source hdmi`), matching capture and GPU binaries and a
 compatible TV. [Historical measurements](research/gpu.md#direct-gpu-input)
 
-## Legacy: native desktop client
+## Host diagnostic container
 
-The SDL desktop client in `apps/desktop/` is no longer used or built by the
-scripts above; the browser player replaces it. It is kept for reference and
-for older research notes that use it. `tools/dev/desktop.sh` still works:
+The native desktop client has been removed. Use the [browser player](guide.md)
+for playback. Host-side codec benchmarks use the development container:
 
 ```sh
-tools/dev/desktop.sh image        # build the Fedora dev image (.devcontainer/Dockerfile)
-tools/dev/desktop.sh build        # compile into build/desktop-container
-tools/dev/desktop.sh run-paired   # run it in a matching distrobox
-tools/dev/desktop.sh exec CMD...  # run a command in the dev image (used by codec benchmarks)
+tools/dev/container.sh image
+tools/dev/container.sh exec CMD...
+tools/dev/container.sh shell
 ```
 
-CMake fetches ImGui, OpenHTJ2K, FSR, NIS and RIFE, so the build needs network
-access. Runtime output goes to `woscap-desktop.log`. Its H.264, deblocking and
-RIFE results are recorded in [playback research](research/playback.md),
-[GPU research](research/gpu.md) and the
-[x264 sender notes](../tools/diagnostics/x264-shared/README.md).
+The image is also used by VS Code Dev Containers. The native slice reassembly
+reference remains under `tools/diagnostics/gpu-mpeg2/` for its standalone
+diagnostic check.

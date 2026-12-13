@@ -18,7 +18,7 @@ padded=$(( (height + 15) / 16 * 16 )) mb_w=$(( width / 16 ))
 mb_h=$(( padded / 16 ))
 size="-DWIDTH=$width -DHEIGHT=$height -DPADDED=$padded -DMB_W=$mb_w -DMB_H=$mb_h -DWIDE_W=$(( mb_w / 4 )) -DWIDE_H=$(( (mb_h + 3) / 4 )) -DCOARSE_W=$(( mb_w / 2 )) -DCOARSE_H=$(( (mb_h + 1) / 2 ))"
 csize="-DTV_WIDTH=$width -DTV_HEIGHT=$height -DWOSCAP_RING_WIDTH=$width -DWOSCAP_RING_HEIGHT=$height"
-runner=("$root/tools/dev/desktop.sh" exec)
+runner=("$root/tools/dev/container.sh" exec)
 programs=(gpu-bench gpu-h264 gpu-shared ring-replay ring-record)
 if [[ ${TV_SENDER_ONLY:-0} == 1 ]]; then
   # Already inside the TV toolchain image.

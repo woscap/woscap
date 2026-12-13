@@ -17,8 +17,7 @@ headers in `apps/paired/web/fsr/`, under the [MIT license](../apps/paired/web/fs
 browser, so they ship inside `woscap`.
 
 These references identify the sources used by the original prototype.
-Before distribution, inventory the linked encoder libraries, desktop
-dependencies, Go modules, shaders and model weights for each package.
+Before distribution, inventory the linked encoder libraries, Go modules and shaders for each package.
 See the [release review](release-review.md).
 
 ## Research sources

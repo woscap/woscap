@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -78,8 +77,8 @@ func run(ctx context.Context, args []string) error {
 		}
 		return nil
 	case "pair":
-		if buildRole != "desktop" {
-			return errors.New("pair from the desktop client")
+		if buildRole != "cli" {
+			return errors.New("pair using the PC CLI")
 		}
 		if len(args) != 2 {
 			return errors.New("usage: pair TV_IP")
@@ -95,23 +94,23 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println("Paired.")
 		return nil
 	case "browser":
-		if buildRole != "desktop" || len(args) < 2 {
+		if buildRole != "cli" || len(args) < 2 {
 			return errors.New("usage: woscap browser TV_IP [--port PORT]")
 		}
 		return runBrowserBridge(ctx, args[1], args[2:])
 	case "player":
-		if buildRole != "desktop" {
+		if buildRole != "cli" {
 			return errors.New("usage: woscap player [--port PORT]")
 		}
 		return runPlayerPage(ctx, args[1:])
 	case "pointer-stream":
-		if buildRole != "desktop" || len(args) != 2 {
+		if buildRole != "cli" || len(args) != 2 {
 			return errors.New("usage: woscap pointer-stream TV_IP")
 		}
 		return runPointerStream(ctx, args[1])
 	case "known":
-		if buildRole != "desktop" || len(args) != 1 {
-			return errors.New("list saved pairings from the desktop client")
+		if buildRole != "cli" || len(args) != 1 {
+			return errors.New("list saved pairings using the PC CLI")
 		}
 		addresses, err := knownTVs()
 		for _, address := range addresses {
@@ -119,8 +118,8 @@ func run(ctx context.Context, args []string) error {
 		}
 		return err
 	case "discover":
-		if buildRole != "desktop" {
-			return errors.New("discover from the desktop client")
+		if buildRole != "cli" {
+			return errors.New("discover using the PC CLI")
 		}
 		found, err := browse(ctx)
 		if err != nil {
@@ -135,7 +134,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		return nil
 	default:
-		if buildRole != "desktop" {
+		if buildRole != "cli" {
 			return errors.New("unknown TV service action")
 		}
 		if len(args) < 2 {
@@ -148,9 +147,6 @@ func run(ctx context.Context, args []string) error {
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if os.Getenv("WOSCAP_WATCH_PARENT") != "" && len(os.Args) > 2 && os.Args[2] == "--send-only" {
-		go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
-	}
 	if err := run(ctx, os.Args[1:]); err != nil && ctx.Err() == nil {
 		var remote *quic.ApplicationError
 		if errors.As(err, &remote) && remote.ErrorMessage != "" {

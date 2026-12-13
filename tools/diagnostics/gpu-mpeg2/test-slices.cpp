@@ -1,5 +1,5 @@
 // c++ -std=c++17 test-slices.cpp -o /tmp/test-slices && /tmp/test-slices
-#include "../../../apps/desktop/h264-slices.hpp"
+#include "h264-slices.hpp"
 #include <cassert>
 
 int main()

@@ -78,7 +78,7 @@ export function savedPins(tv, now = Date.now() / 1000) {
 }
 
 // Keeps the records the TV's identity signed; drops any other.
-function verifiedCertificates(tvIdentity, records, now = Date.now() / 1000) {
+export function verifiedCertificates(tvIdentity, records, now = Date.now() / 1000) {
   const out = [];
   for (const record of records ?? []) {
     try {
@@ -98,6 +98,19 @@ function verifiedCertificates(tvIdentity, records, now = Date.now() / 1000) {
     } catch {}
   }
   return out;
+}
+
+// The records from a "ready" event. Records that all fail to verify mean the
+// page and the TV disagree on the signed format: saving none would leave a
+// pairing that can never sign in again, so this fails loudly instead.
+// Returns null when the TV sent no records (for example, its clock is not set).
+export function readyCertificates(tvIdentity, records, now = Date.now() / 1000) {
+  if (!records?.length) return null;
+  const certificates = verifiedCertificates(tvIdentity, records, now);
+  if (!certificates.length) {
+    throw new LinkError("The TV's connection certificates did not verify. Update woscap on the TV and reload this page.");
+  }
+  return certificates;
 }
 
 // ---- One control connection ------------------------------------------------------
@@ -248,8 +261,12 @@ export async function pair(link, words, origin, address) {
   const tv = {
     tvIdentity, tvName: ready.tvName, tvVersion: ready.tvVersion, address, keyPair, spki,
     browserId: hex(sha256(spki)), origin, pairedAt: Date.now(),
-    certificates: verifiedCertificates(tvIdentity, ready.certificates),
+    certificates: readyCertificates(tvIdentity, ready.certificates),
   };
+  if (!tv.certificates) {
+    link.close();
+    throw new LinkError("The TV sent no connection certificates. Check that the TV's clock is set, then pair again.");
+  }
   await saveTV(tv);
   return tv;
 }
@@ -281,10 +298,10 @@ export async function signIn(link, tv, origin, address) {
     tv.keyPair.privateKey, concat(utf8(AUTH + "/browser"), transcript)));
   link.send({ op: "auth", signature: b64u(signature) });
   const ready = await expect(link, "ready");
-  const certificates = verifiedCertificates(identity, ready.certificates);
+  const certificates = readyCertificates(identity, ready.certificates);
   const updated = { ...tv, address, tvName: ready.tvName ?? tv.tvName,
     tvVersion: ready.tvVersion,
-    certificates: certificates.length ? certificates : tv.certificates };
+    certificates: certificates ?? tv.certificates };
   await saveTV(updated);
   return updated;
 }

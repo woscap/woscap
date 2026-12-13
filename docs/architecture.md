@@ -1,19 +1,18 @@
 # Architecture
 
 The TV captures HDMI or the webOS interface, encodes video and sends
-media to one paired PC. The PC reassembles, decodes and displays video,
-buffers audio and handles optional upscaling and frame generation.
+media to one paired browser. The browser reassembles, decodes and displays
+video, buffers audio and handles optional upscaling.
 This division keeps playback work off the B5's four Cortex-A73 cores.
 
 ## System overview
 
 ```mermaid
 flowchart LR
-  subgraph PC["Linux PC (containers)"]
-    UI["woscap-desktop<br/>SDL3 + ImGui + GStreamer<br/>apps/desktop"]
-    CONNECT["woscap<br/>paired helper (Go)<br/>apps/paired"]
-    UI -- "spawns; stdin = lifetime pipe<br/>fds 3,4 = media sockets" --> CONNECT
-    CONNECT -- "loopback UDP<br/>video + PCM" --> UI
+  subgraph PC["Browser"]
+    UI["Player controls<br/>apps/paired/web/main.js"]
+    VIDEO["Media worker<br/>WebAssembly / WebCodecs / WebGL2"]
+    UI --> VIDEO
   end
 
   subgraph TV["LG webOS TV (root)"]
@@ -33,12 +32,11 @@ flowchart LR
     PCM -- "loopback UDP" --> WORKER
   end
 
-  CONNECT <-- "control: TLS 1.3, TCP 45820" --> CTL
-  WORKER -- "media: QUIC datagrams,<br/>ephemeral UDP port" --> CONNECT
-  CONNECT -. "mDNS _woscap._tcp" .-> CTL
+  UI <-- "control: WebTransport, UDP 45821" --> CTL
+  WORKER -- "media: WebTransport datagrams, UDP 45823" --> VIDEO
 ```
 
-A browser can also pair with the TV directly, without `woscap`
+The browser pairs with the TV directly, without the PC helper `woscap`
 ([browser-pairing.md](browser-pairing.md)). The controller serves
 WebTransport for it on UDP 45821, and a plain-HTTP redirect on TCP 80
 (`http://tv-eth0.local`, an mDNS host name the controller answers for). The worker serves that browser's media over
@@ -46,7 +44,7 @@ WebTransport on UDP 45823.
 
 | Part | Source | Runs as | Role |
 | --- | --- | --- | --- |
-| Desktop client | `apps/desktop/` | PC, in a distrobox from the dev image | Menus, decoding, display, audio, upscaling, RIFE, recording |
+| Browser player | `apps/paired/web/` | Browser | Menus, decoding, display, audio and upscaling |
 | Paired helper `woscap` | `apps/paired/` (default build tags) | PC | Discovery, pairing, control requests, QUIC media receive, CLI |
 | Controller `woscap-control` | `apps/paired/` (`-tags tvcontrol`) | TV, ARM64, started at boot | Paired TLS control server, mDNS advert, pairing window, HDMI status and switching, remote buttons and pointer (webOS `networkinput` socket), starts workers |
 | Worker `woscap-worker` | `apps/paired/` (`-tags tvworker`) | TV, ARM64, one per stream | QUIC media server, capture lock, launches capture, encoder and PCM sender, relays their packets |
@@ -134,30 +132,24 @@ Channel's exec service. It calls `setup` (the read-only capture role check),
 
 ```mermaid
 sequenceDiagram
-  participant D as Desktop
-  participant C as woscap
+  participant B as Browser
   participant K as Controller (TV)
   participant W as Worker (TV)
   participant E as Encoder
   participant P as Capture
-  D->>C: spawn with codec, bitrate, fds 3,4
-  C->>K: TLS start-capture with session ID (Auto)
+  B->>K: authenticated WebTransport start (Auto)
   K->>K: stop current stream and validate request
-  K->>W: spawn worker with the request
-  W-->>K: UDP port
-  K->>K: request screen wake
-  K-->>C: UDP port
-  C->>W: QUIC connect (mutual key pinning)
+  K->>W: spawn worker with browser media ticket
+  K-->>B: media endpoint and ticket
+  B->>W: WebTransport connect and ticket
   W->>W: take capture lock
   W->>E: start encoder (creates ring)
   W->>P: start installed capture executable
   P->>E: NV12 frames via ring / DMA-BUF
   E->>W: framed UDP on loopback
-  W->>C: QUIC datagrams (track 0 video, 1 PCM, 3 startup)
-  C->>D: loopback UDP to the player's sockets
-  C->>W: track 2 loss feedback
-  D->>C: Stop, or close the lifetime pipe
-  C->>K: TLS "stop" (session)
+  W->>B: WebTransport media datagrams
+  B->>W: loss feedback
+  B->>K: Stop
   W->>W: stop children, release lock, exit
 ```
 
@@ -168,7 +160,7 @@ sequenceDiagram
   every deploy, install or restart, takes
   `/var/lib/webosbrew/woscap/.capture-test.lock`. Deploys, installs and
   restarts stop an active stream first.
-- **Sources.** The desktop uses Auto. It captures HDMI while the
+- **Sources.** The browser uses Auto. It captures HDMI while the
   foreground input has signal, and otherwise captures the TV UI. The worker
   tries the framebuffer first, then Luna screenshots if that process exits. The encoder and QUIC
   session stay up during the handoff.
@@ -186,7 +178,8 @@ sequenceDiagram
 
 ### Encoders
 
-The desktop's format menu picks a codec. The worker maps it to a sender
+The browser exposes adaptive JPEG tiles, GPU H.264 and fixed MJPEG.
+The CLI also supports the experimental codecs below. The worker maps each to a sender
 binary (`senderFilename` in `apps/paired/media.go`).
 
 | Codec | Binary | Notes |
@@ -200,45 +193,34 @@ binary (`senderFilename` in `apps/paired/media.go`).
 The TV's hardware H.264 encoder (720p only) is not used in paired mode. See
 [b5-media-inventory.md](b5-media-inventory.md).
 
-## On the PC
+## In the browser
 
-```mermaid
-flowchart LR
-  Q["QUIC datagrams"] --> CONNECT["woscap"]
-  CONNECT -->|"fd 3: video UDP"| V["video receive<br/>reassembly, loss feedback"]
-  CONNECT -->|"fd 4: PCM UDP"| A["pcm-player<br/>jitter buffer"]
-  V --> DEC{"codec"}
-  DEC -->|JPEG| J["libjpeg-turbo<br/>+ optional deblock"]
-  DEC -->|H.264| G["GStreamer / FFmpeg"]
-  DEC -->|HTJ2K| H["htj2k-decoder"]
-  J & G & H --> POST["upscaler: bicubic / FSR / NIS<br/>optional RIFE 2× (Vulkan, ncnn)"]
-  POST --> OUT["SDL3 window"]
-  V -. "optional" .-> REC["recordings/*.h264 + .txt"]
-```
+The static player lives in `apps/paired/web/` and can be hosted on the
+published site or served locally with `woscap player`.
 
-- **Process model.** `woscap-desktop` starts `woscap` as a child
-  (`apps/desktop/sender.cpp`). It opens two loopback UDP sockets connected to
-  its player ports and passes them as descriptors 3 and 4
-  (`WOSCAP_MEDIA_FDS=3,4`). The player drops packets from any other source
-  port. Local media packets are unencrypted and stay on loopback.
-- **Lifetime.** The child watches its stdin pipe (`WOSCAP_WATCH_PARENT`). If
-  the desktop exits, the helper stops the stream on the TV.
-- **Builds.** Both PC programs build in containers, never with host libraries.
-  The desktop builds in the Fedora image from `.devcontainer/Dockerfile` and
-  runs in a distrobox made from the same image. The Go code builds in
-  `golang:1.26`. The `woscap` binary must match the TV's
-  controller and worker protocol, so rebuild both together (`tv.sh build`
-  does).
+- **Controls.** The page pairs or signs in directly to the TV, sends remote
+  and playback commands, and shows status and diagnostics.
+- **Video.** A module worker reassembles media, decodes JPEG tiles with
+  WebAssembly or H.264 with WebCodecs, and draws with WebGL2. The renderer
+  provides deblocking, bicubic scaling and FSR 1.
+- **Audio.** PCM passes through a shared ring to an AudioWorklet.
+- **Development bridge.** `woscap browser TV_IP` retains a native connection
+  to the TV and relays media over WebTransport for local browser testing.
+  The CLI and bridge remain available; the SDL desktop application has
+  been removed.
+
+See [browser playback](browser-client.md) and [browser pairing](browser-pairing.md).
 
 ## Security model
 
-- **Identities.** The TV and each desktop have an Ed25519 key. All control
-  and media connections use TLS 1.3 (control) or QUIC with TLS 1.3 (media)
-  with mutual public-key pinning.
+- **Identities.** Native CLI peers use Ed25519 keys with mutual key pinning.
+  Browsers use P-256 keys and verify TV-signed transport certificate hashes
+  over WebTransport.
 - **Pairing.** The user opens **Pair a device** on the TV, which shows three
   words. A three-message CPace exchange, bound to the TLS exporter, proves that
   both sides know the words and pins both keys. The window lasts two minutes
-  and allows five attempts. The words are never sent.
+  and allows five attempts. The words are never sent. Browser pairing uses its WebTransport transcript
+  binding; see the browser pairing design.
 - **Authorization.** Only pinned clients can use control commands. A started
   stream's UDP port accepts only the requesting client's key. Developers use
   root SSH separately for updates.
@@ -248,7 +230,7 @@ flowchart LR
 
 | Path | Contents |
 | --- | --- |
-| `apps/desktop/` | Desktop client (C++20, SDL3, ImGui, GStreamer, Vulkan shaders) |
+| `apps/paired/web/` | Browser player, media worker, renderer and audio worklet |
 | `apps/paired/` | Go paired helper, controller and worker |
 | `apps/tv/webos-app/` | webOS app, `manage.sh`, `startup.sh`, `services.json` |
 | `apps/tv/capture/` | Native capture service |

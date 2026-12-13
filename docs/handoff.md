@@ -19,7 +19,7 @@ the patched quic-go in `third_party/quic-go`. Media connections now set
 The package version is still 0.2.13. Run a native desktop stream with
 motion before relying on it.
 
-### State on 2026-12-12 (all uncommitted)
+### State on 2026-12-12
 
 - **The B5 runs 0.2.14 (installed 2026-12-12 15:25)** with the `gpu-live`
   sender: browser pairing, the TV app's Pair a device view and the mDNS
@@ -34,10 +34,11 @@ motion before relying on it.
   directly over WebTransport, with three months of signed certificate
   hashes ([browser-pairing.md](browser-pairing.md)). It passed the Go and
   CPace tests and headless Chrome against a local controller and against
-  Beanjar. It is **not on the B5**: the B5's 0.2.13 has no browser endpoints.
-- **Beanjar runs this build as 0.2.13.** `build/paired/org.webosbrew.tvstream4k_0.2.13_all.ipk`
-  holds the browser code under the B5's current version number. Raise the
-  version in `apps/tv/webos-app/appinfo.json` before installing on the B5.
+  Beanjar. It is on the B5 since 0.2.14.
+- **Beanjar still runs the browser build as 0.2.13.**
+  `build/paired/org.webosbrew.tvstream4k_0.2.13_all.ipk` holds an earlier
+  browser build under the old version number. Install 0.2.14 on Beanjar to
+  match the B5.
 - **Beanjar browser testing.** `tools/dev/beanjar.sh` gives the host's
   loopback the VM's address 10.0.2.15 until reboot (`nmcli device modify`,
   no sudo) and relays TCP 45822 (to the VM's port 80) and UDP 45821/45823
@@ -53,9 +54,9 @@ motion before relying on it.
   times, with 45822 as the fallback when it is not root. While pairing is
   closed the page waits and reloads itself. The TV app shows a table with
   each network's name, IP address and description. Deployed to Beanjar on 2026-12-12 (`tv.sh deploy --build`,
-  backup `backup.TPGTUB`); the app page change needs an IPK install. Not on
-  the B5; resolving the name from a PC needs the B5, because Beanjar's NAT
-  stops multicast ([browser-pairing.md](browser-pairing.md#host-name)).
+  backup `backup.TPGTUB`); the app page change needs an IPK install. On the
+  B5 since 0.2.14, where the names resolve from the PC. Test name resolution
+  on the B5, because Beanjar's NAT stops multicast ([browser-pairing.md](browser-pairing.md#host-name)).
 - **Formats per TV.** Agreed: a diagnostic on the TV decides which formats
   each TV offers and which is the default, with a small table only for
   limits a probe must not trigger ([tv-capabilities.md](tv-capabilities.md)).
@@ -108,9 +109,8 @@ in the binary.
   and WebGL2 with WebCodecs.
 
 Next, in order:
-1. Install browser pairing on the B5 with a raised version, then measure a
-   browser H.264 stream against native QUIC (worker CPU, losses). Test in
-   Firefox too.
+1. Measure a browser H.264 stream from the B5's 0.2.14 against native QUIC
+   (worker CPU, losses). Test in Firefox too.
 2. The first step of [tv-capabilities.md](tv-capabilities.md): the GPU
    sender's startup checks (subgroup size, features, driver), and the TV
    sending its working formats to the clients.

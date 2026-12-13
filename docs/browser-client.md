@@ -125,7 +125,7 @@ Findings:
   slowest datagram reached 2–7 ms each second, because webtransport-go
   blocks once 32 datagrams are queued, and quic-go's Reno window (32 packets
   initially) and burst pacer (10 packets, at least 1 ms apart) limit the
-  browser leg. **Removed:** `third_party/quic-go` adds
+  browser leg. **Removed:** `third_party/quic-go.patch` adds
   `Config.DisableCongestionControl`, and every media connection sets it
   (TV worker, native client and bridge). The worker's 82 Mbps pacer still
   shapes video. After the deploy, the relay's slowest datagram fell to

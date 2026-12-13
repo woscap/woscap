@@ -1,0 +1,110 @@
+diff --git a/config.go b/config.go
+index d36cecd..c011a8b 100644
+--- a/config.go
++++ b/config.go
+@@ -127,6 +127,7 @@ func populateConfig(config *Config) *Config {
+ 		InitialPacketSize:                config.InitialPacketSize,
+ 		DisablePathMTUDiscovery:          config.DisablePathMTUDiscovery,
+ 		EnableStreamResetPartialDelivery: config.EnableStreamResetPartialDelivery,
++		DisableCongestionControl:         config.DisableCongestionControl,
+ 		Allow0RTT:                        config.Allow0RTT,
+ 		Tracer:                           config.Tracer,
+ 	}
+diff --git a/connection.go b/connection.go
+index 41c7cf6..612d2de 100644
+--- a/connection.go
++++ b/connection.go
+@@ -331,6 +331,7 @@ var newConnection = func(
+ 		s.qlogger,
+ 		s.logger,
+ 	)
++	disableCongestionControl(s.sentPacketHandler, s.config)
+ 	s.maxPayloadSizeEstimate.Store(uint32(estimateMaxPayloadSize(s.config.initialPacketSize())))
+ 	statelessResetToken := statelessResetter.GetStatelessResetToken(srcConnID)
+ 	params := &wire.TransportParameters{
+@@ -468,6 +469,7 @@ var newClientConnection = func(
+ 		s.qlogger,
+ 		s.logger,
+ 	)
++	disableCongestionControl(s.sentPacketHandler, s.config)
+ 	s.maxPayloadSizeEstimate.Store(uint32(estimateMaxPayloadSize(s.config.initialPacketSize())))
+ 	params := &wire.TransportParameters{
+ 		InitialMaxStreamDataBidiRemote: protocol.ByteCount(s.config.InitialStreamReceiveWindow),
+@@ -3311,3 +3313,14 @@ func (c *Conn) NextConnection(ctx context.Context) (*Conn, error) {
+ func estimateMaxPayloadSize(mtu protocol.ByteCount) protocol.ByteCount {
+ 	return mtu - 1 /* type byte */ - 20 /* maximum connection ID length */ - 16 /* tag size */
+ }
++
++// disableCongestionControl applies the TV Stream patch's
++// Config.DisableCongestionControl to a new connection.
++func disableCongestionControl(h ackhandler.SentPacketHandler, config *Config) {
++	if !config.DisableCongestionControl {
++		return
++	}
++	if switchable, ok := h.(interface{ DisableCongestionControl() }); ok {
++		switchable.DisableCongestionControl()
++	}
++}
+diff --git a/interface.go b/interface.go
+index a7b4c3c..3da3e56 100644
+--- a/interface.go
++++ b/interface.go
+@@ -193,6 +193,11 @@ type Config struct {
+ 	// Enable QUIC Stream Resets with Partial Delivery.
+ 	// See https://datatracker.ietf.org/doc/html/draft-ietf-quic-reliable-stream-reset-09.
+ 	EnableStreamResetPartialDelivery bool
++	// TV Stream patch: DisableCongestionControl sends whenever data is
++	// queued, ignoring the congestion window and the pacer. Use it only when
++	// the application paces its own traffic. Amplification limits, loss
++	// detection, probes and the tracked-packet limits still apply.
++	DisableCongestionControl bool
+ 
+ 	Tracer func(ctx context.Context, isClient bool, connID ConnectionID) qlogwriter.Trace
+ }
+diff --git a/internal/ackhandler/sent_packet_handler.go b/internal/ackhandler/sent_packet_handler.go
+index e0adf0e..e7379f0 100644
+--- a/internal/ackhandler/sent_packet_handler.go
++++ b/internal/ackhandler/sent_packet_handler.go
+@@ -74,6 +74,10 @@ func (p *handshakePacketNumbers) Highest() protocol.PacketNumber {
+ }
+ 
+ type sentPacketHandler struct {
++	// TV Stream patch: skip the congestion window and pacer (see
++	// quic.Config.DisableCongestionControl).
++	noCongestionControl bool
++
+ 	// Packet numbers and their history are shared across encryption levels.
+ 	// ACK processing and loss detection still use the state for each space.
+ 	pns  *packetNumberGenerator
+@@ -1136,7 +1140,7 @@ func (h *sentPacketHandler) SendMode(now monotime.Time) SendMode {
+ 		return h.ptoMode
+ 	}
+ 	// Only send ACKs if we're congestion limited.
+-	if !h.congestion.CanSend(h.bytesInFlight) {
++	if !h.noCongestionControl && !h.congestion.CanSend(h.bytesInFlight) {
+ 		if h.logger.Debug() {
+ 			h.logger.Debugf("Congestion limited: bytes in flight %d, window %d", h.bytesInFlight, h.congestion.GetCongestionWindow())
+ 		}
+@@ -1148,13 +1152,21 @@ func (h *sentPacketHandler) SendMode(now monotime.Time) SendMode {
+ 		}
+ 		return SendAck
+ 	}
+-	if !h.congestion.HasPacingBudget(now) {
++	if !h.noCongestionControl && !h.congestion.HasPacingBudget(now) {
+ 		return SendPacingLimited
+ 	}
+ 	return SendAny
+ }
+ 
++// DisableCongestionControl is the TV Stream patch's switch. The connection
++// calls it through an optional interface, so SentPacketHandler and its mocks
++// are unchanged.
++func (h *sentPacketHandler) DisableCongestionControl() { h.noCongestionControl = true }
++
+ func (h *sentPacketHandler) TimeUntilSend() monotime.Time {
++	if h.noCongestionControl {
++		return 0
++	}
+ 	return h.congestion.TimeUntilSend()
+ }
+ 

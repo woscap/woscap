@@ -14,10 +14,10 @@ podman build --iidfile "$out/image.id" -t "$image" tools/tv-build >&2
 image=$(<"$out/image.id")
 run=(podman run --rm --pull=never --userns=keep-id --security-opt label=disable
      -v "$root/apps/paired:/src/apps/paired:ro" -v "$root/apps/tv:/src/apps/tv:ro"
-     -v "$root/third_party/quic-go:/src/third_party/quic-go:ro" -v "$root/tools:/src/tools:ro"
+     -v "$root/third_party:/src/third_party:ro" -v "$root/tools:/src/tools:ro"
      -v "$out:/src/build" -w /src -e HOME=/tmp -e GOCACHE=/src/build/cache
      -e GOMODCACHE=/src/build/modules)
-"${run[@]}" "$image" sh -ec 'cd apps/paired && go mod download && go mod verify' >&2
+"${run[@]}" "$image" sh -ec 'tools/dev/quic-go.sh && cd apps/paired && go mod download && go mod verify' >&2
 ipk=$("${run[@]}" --network=none "$image" bash -ec '
     umask 022
     make -j4 -f tools/tv-build/Makefile >&2

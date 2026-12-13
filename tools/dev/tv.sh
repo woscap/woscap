@@ -29,7 +29,8 @@ go_in_container() {
     podman run --rm --pull=never --userns=keep-id --security-opt label=disable \
         -v "$root:$root" -w "$root/apps/paired" \
         -e HOME="$out/home" -e GOTELEMETRY=off \
-        -e GOCACHE="$out/cache" -e GOMODCACHE="$out/modules" "$image" "$@"
+        -e GOCACHE="$out/cache" -e GOMODCACHE="$out/modules" "$image" \
+        sh -ec '"$0"; exec "$@"' "$root/tools/dev/quic-go.sh" "$@"
 }
 case "${1:-}" in
     deploy|install|restart|rollback)

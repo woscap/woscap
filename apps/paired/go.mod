@@ -23,5 +23,6 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 )
 
-// quic-go with Config.DisableCongestionControl. See third_party/quic-go/TV-STREAM-PATCH.md.
-replace github.com/quic-go/quic-go => ../../third_party/quic-go
+// quic-go with Config.DisableCongestionControl, written by tools/dev/quic-go.sh
+// from third_party/quic-go.patch. See third_party/quic-go.md.
+replace github.com/quic-go/quic-go => ../../build/quic-go

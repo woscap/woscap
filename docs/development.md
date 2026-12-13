@@ -58,8 +58,9 @@ compatibility before trying another model.
 The [Containerfile](../tools/tv-build/Containerfile) pins the Go base by digest,
 Debian repositories by date and upstream archives by SHA-256. Podman caches
 these layers. Go downloads and verifies modules using the repository's
-`go.sum` and local quic-go fork. The [Makefile](../tools/tv-build/Makefile)
-then compiles without network access. It rebuilds the controller, worker,
+`go.sum`, and [quic-go.sh](../tools/dev/quic-go.sh) applies
+[our quic-go patch](../third_party/quic-go.md) to its release. The
+[Makefile](../tools/tv-build/Makefile) then compiles without network access. It rebuilds the controller, worker,
 probe, capture, GPU shaders and sender, JPEG, PCM, x264 and HTJ2K. The
 matching Linux helper is `build/tv/paired/woscap`; the build copies it to
 `build/paired/woscap` and stages the browser site in `build/site/`, so the PC

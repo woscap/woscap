@@ -14,7 +14,7 @@ preserving its PID and pairings.
 
 Later on 2026-12-11 `tv.sh deploy --build --gpu build/gpu-live/gpu-shared`
 (backup `backup.t6b1FX`) installed a controller and worker built against
-the patched quic-go in `third_party/quic-go`. Media connections now set
+the patched quic-go (`third_party/quic-go.patch`). Media connections now set
 `DisableCongestionControl`, so only the worker's 82 Mbps pacer shapes video.
 The package version is still 0.2.13. Run a native desktop stream with
 motion before relying on it.

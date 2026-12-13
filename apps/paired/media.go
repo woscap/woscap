@@ -150,7 +150,7 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 func quicConfig() *quic.Config {
 	// The worker paces video itself (WOSCAP_PACE_MBPS), so quic-go's
 	// congestion window and pacer only delay pictures. This option comes
-	// from the patched copy in third_party/quic-go.
+	// from our quic-go patch (third_party/quic-go.md).
 	return &quic.Config{EnableDatagrams: true, MaxIdleTimeout: mediaIdle, KeepAlivePeriod: 5 * time.Second, MaxIncomingStreams: 1,
 		DisableCongestionControl: true}
 }

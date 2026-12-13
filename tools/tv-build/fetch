@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+curl --fail --location --retry 3 --output "$archive" "$1"
+echo "$2  $archive" | sha256sum -c -
+mkdir -p "$3"
+tar xf "$archive" --strip-components=1 -C "$3"

@@ -31,6 +31,8 @@ const (
 type workerConfig struct {
 	Request request
 	Peer    string
+	// Set when a browser plays the stream over WebTransport.
+	Browser *browserMedia `json:",omitempty"`
 }
 
 const x2641440p = "h264-software-1440p"
@@ -295,10 +297,20 @@ func acquireCapture(ctx context.Context) (func(), error) {
 	return cleanup, nil
 }
 
+// mediaConn carries media datagrams to one client: a QUIC connection for
+// native clients, a WebTransport session for browsers.
+type mediaConn interface {
+	SendDatagram([]byte) error
+	ReceiveDatagram(context.Context) ([]byte, error)
+}
+
 func runWorker(ctx context.Context, dir, assets string) (result error) {
 	var config workerConfig
 	if err := readJSON(os.Stdin, &config); err != nil {
 		return err
+	}
+	if config.Browser != nil {
+		return runBrowserWorker(ctx, dir, assets, config)
 	}
 	key, err := hex.DecodeString(config.Peer)
 	if err != nil || len(key) != ed25519.PublicKeySize {
@@ -346,7 +358,7 @@ func runWorker(ctx context.Context, dir, assets string) (result error) {
 
 const hdmiProgressTrack = 3
 
-func waitForHDMI(ctx context.Context, conn *quic.Conn) error {
+func waitForHDMI(ctx context.Context, conn mediaConn) error {
 	const signalWait = 5 * time.Second
 	deadline := time.Now().Add(signalWait)
 	for {
@@ -374,7 +386,7 @@ func waitForHDMI(ctx context.Context, conn *quic.Conn) error {
 	}
 }
 
-func capture(ctx context.Context, conn *quic.Conn, config workerConfig, assets string) error {
+func capture(ctx context.Context, conn mediaConn, config workerConfig, assets string) error {
 	release, err := acquireCapture(ctx)
 	if err != nil {
 		return err
@@ -550,7 +562,7 @@ func logDrops(udp *net.UDPConn) {
 	}
 }
 
-func relayMedia(udp *net.UDPConn, conn *quic.Conn, track byte, firstSource chan<- *net.UDPAddr) {
+func relayMedia(udp *net.UDPConn, conn mediaConn, track byte, firstSource chan<- *net.UDPAddr) {
 	var sequence uint32
 	var source *net.UDPAddr
 	packet := make([]byte, maxMediaPacket+1)
@@ -596,7 +608,7 @@ func relayMedia(udp *net.UDPConn, conn *quic.Conn, track byte, firstSource chan<
 	}
 }
 
-func relayFeedback(ctx context.Context, conn *quic.Conn, udp *net.UDPConn, source <-chan *net.UDPAddr) {
+func relayFeedback(ctx context.Context, conn mediaConn, udp *net.UDPConn, source <-chan *net.UDPAddr) {
 	var destination *net.UDPAddr
 	for {
 		packet, err := conn.ReceiveDatagram(ctx)

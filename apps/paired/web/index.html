@@ -8,70 +8,95 @@
 <script type="module" src="main.js"></script>
 </head>
 <body>
-<header>
-  <form id="settings">
-    <label>Format
-      <select id="codec">
-        <option value="h264-gpu-60">H.264 1080p60</option>
-        <option value="mjpeg">MJPEG 1080p</option>
+<header class="bar">
+  <div class="start">
+    <!-- The stream: format, rate, picture and sound. A change restarts a playing stream. -->
+    <form id="settings" class="linked" aria-label="Stream">
+      <button id="play" type="button" class="flat" title="Start the stream"><i class="bi i-play"></i><span>Start</span></button>
+      <!-- Each option's title describes the format. main.js copies it to the
+           select's title, because Chrome shows no tooltips inside the list. -->
+      <select id="codec" aria-label="Format" aria-describedby="codec-hint" title="Format">
+        <option value="mjpeg-tiles-adaptive" title="JPEG tiles, encoded by the TV's CPU. Only the parts of the picture that changed are sent, and still parts are sharpened, so menus and desktops cost little and look sharp. Quality falls automatically when motion would exceed the network, up to the maximum you set. The lowest delay of the three. Fast camera pans look softer than with H.264.">JPEG tiles 1080p60</option>
+        <option value="h264-gpu-60" title="H.264, encoded by the TV's GPU. Best for fast camera movement, such as pans in games, and the browser can decode it in hardware. Set the bitrate. The TV takes about 15 ms longer to send each picture than with JPEG tiles.">H.264 1080p60</option>
+        <option value="mjpeg" title="Motion JPEG, encoded by the TV's CPU at a fixed quality. Every picture is sent whole, so it uses far more bandwidth than the other two: about 17 Mb/s at quality 50 on a still menu, more with motion. A lost picture only skips a frame.">MJPEG 1080p60</option>
       </select>
-    </label>
-    <label id="bitrate-field">Bitrate
-      <input id="bitrate" type="number" min="1" max="80" step="1" value="40"> Mb/s
-    </label>
-    <label id="quality-field" hidden>Quality
-      <input id="quality" type="number" min="1" max="100" step="1" value="50">
-    </label>
-    <label><input id="audio" type="checkbox" checked> Audio</label>
-    <button id="play" type="submit">Start</button>
-  </form>
-  <label>Input
-    <select id="input" disabled>
-      <option value="">Reading inputs</option>
-    </select>
-  </label>
-  <nav id="remote" aria-label="TV remote">
-    <button type="button" data-button="HOME">Home</button>
-    <button type="button" data-button="BACK">Back</button>
-    <button type="button" data-button="UP">Up</button>
-    <button type="button" data-button="DOWN">Down</button>
-    <button type="button" data-button="LEFT">Left</button>
-    <button type="button" data-button="RIGHT">Right</button>
-    <button type="button" data-button="ENTER">OK</button>
-    <button type="button" data-button="VOLUMEDOWN">Vol −</button>
-    <button type="button" data-button="VOLUMEUP">Vol +</button>
-    <button type="button" data-button="MUTE">Mute</button>
-  </nav>
-  <div id="picture" aria-label="Picture">
-    <label>Scaling
-      <select id="scaling">
+      <span id="codec-hint" hidden></span>
+      <label id="bitrate-field" class="field" title="Bitrate the TV's H.264 encoder aims for, 1–80 Mb/s">
+        <input id="bitrate" type="number" min="1" max="80" step="1" value="40" aria-label="Bitrate in megabits per second"><span>Mb/s</span>
+      </label>
+      <label id="quality-field" class="field" title="JPEG quality, 1–100. Higher is sharper and uses more bandwidth." hidden>
+        <span>Quality</span><input id="quality" type="number" min="1" max="100" step="1" value="80" aria-label="JPEG quality">
+      </label>
+      <select id="scaling" aria-label="Scaling" title="Scaling">
         <option value="linear">Linear</option>
         <option value="bicubic">Bicubic</option>
         <option value="bicubic-ar">Bicubic (anti-ringing)</option>
-        <option value="fsr">FSR 1 (no sharpening)</option>
+        <option value="fsr">FSR 1</option>
       </select>
-    </label>
-    <label id="deblock-field"><input id="deblock" type="checkbox" checked> Deblocking</label>
+      <label id="deblock-field" class="field check" title="Deblocking: smooths the 8-pixel block edges that compression leaves">
+        <input id="deblock" type="checkbox" checked><span>Deblock</span>
+      </label>
+      <!-- A real checkbox, so a change restarts the stream with the form's other settings. -->
+      <label class="field sound" title="Sound">
+        <input id="audio" type="checkbox" checked aria-label="Sound"><i class="bi i-sound"></i>
+      </label>
+    </form>
   </div>
-  <div id="view-controls">
-    <button id="stats-toggle" type="button" aria-pressed="false">Statistics</button>
-    <button id="fullscreen" type="button">Full screen</button>
+
+  <div class="titles"><div id="tv-name">TV Stream</div><div id="sub"></div></div>
+
+  <div class="end">
+    <!-- The TV: its system keys and its input. -->
+    <div class="linked" role="group" aria-label="TV">
+      <button type="button" class="flat" data-button="BACK" title="Back (Backspace)" aria-label="Back"><i class="bi i-back"></i></button>
+      <button type="button" class="flat" data-button="HOME" title="Home" aria-label="Home"><i class="bi i-home"></i></button>
+      <label class="input-pick" title="Change input">
+        <i class="bi i-input"></i>
+        <select id="input" aria-label="Input" disabled>
+          <option value="">Reading inputs</option>
+        </select>
+      </label>
+    </div>
+    <button id="fullscreen" type="button" class="flat" title="Full screen" aria-label="Full screen"><i class="bi i-fullscreen"></i></button>
+    <button id="more-button" type="button" class="flat" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false" popovertarget="more"><i class="bi i-more"></i></button>
+    <div id="more" popover role="menu" aria-label="More">
+      <button id="stats-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><i class="bi i-stats"></i><span>Stats for nerds</span></button>
+      <button id="panel-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><i class="bi i-panel"></i><span>TV panel off</span></button>
+      <button id="log-save" type="button" role="menuitem"><i class="bi i-download"></i><span>Save event log</span></button>
+      <hr class="sep project">
+      <a id="source-link" class="project" role="menuitem" target="_blank" rel="noopener"><i class="bi i-github"></i><span>Source code</span></a>
+      <a id="bug-link" class="project" role="menuitem" target="_blank" rel="noopener"><i class="bi i-bug"></i><span>Report a bug…</span></a>
+      <hr class="sep">
+      <button id="forget-tv" type="button" role="menuitem" class="destructive" disabled><i class="bi i-forget"></i><span>Forget this TV…</span></button>
+    </div>
   </div>
 </header>
 <main id="stage">
   <canvas id="screen" tabindex="0" aria-label="TV picture. The mouse controls the TV pointer when the TV's own screens are shown. Arrow keys, Enter and Backspace work as the remote. Right-click for more."></canvas>
   <p id="status" role="status"></p>
+  <section id="stats" aria-label="Stats for nerds" hidden>
+    <div class="stats-head">
+      <strong>Stats for nerds</strong>
+      <button id="stats-close" type="button" class="flat" title="Close" aria-label="Close stats"><i class="bi i-close"></i></button>
+    </div>
+    <dl id="stats-text"></dl>
+    <details id="log">
+      <summary>Events</summary>
+      <ol id="log-list"></ol>
+    </details>
+  </section>
+  <section id="setup" aria-labelledby="setup-title" hidden>
+    <h1 id="setup-title"></h1>
+    <p id="setup-text"></p>
+    <ol id="setup-steps"></ol>
+    <form id="words-form" hidden>
+      <label for="words">Words</label>
+      <input id="words" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="three words from the TV">
+      <button type="submit">Pair</button>
+    </form>
+    <p id="setup-message" role="status" hidden></p>
+  </section>
   <div id="menu" role="menu" aria-label="TV actions" hidden></div>
 </main>
-<footer id="stats" hidden>
-  <div id="stats-text"></div>
-  <section id="log" aria-label="Event log">
-    <div class="log-head">
-      <span>Events</span>
-      <button id="log-save" type="button">Save log</button>
-    </div>
-    <ol id="log-list"></ol>
-  </section>
-</footer>
 </body>
 </html>

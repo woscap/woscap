@@ -38,6 +38,12 @@ flowchart LR
   CONNECT -. "mDNS _tv-stream._tcp" .-> CTL
 ```
 
+A browser can also pair with the TV directly, without `tv-stream-connect`
+([browser-pairing.md](browser-pairing.md)). The controller serves
+WebTransport for it on UDP 45821, and a plain-HTTP redirect on TCP 80
+(`http://tv-eth0.local`, an mDNS host name the controller answers for). The worker serves that browser's media over
+WebTransport on UDP 45823.
+
 | Part | Source | Runs as | Role |
 | --- | --- | --- | --- |
 | Desktop client | `apps/desktop/` | PC, in a distrobox from the dev image | Menus, decoding, display, audio, upscaling, RIFE, recording |
@@ -69,7 +75,8 @@ from the installed path.
 │   ├── bin/  tv-stream-control  tv-stream-worker  pcm-sender
 │   │         jpeg-shared  x264-shared  htj2k-shared  gpu-shared
 │   │         x264-1440p  jpeg-1440p
-│   └── .tv-stream-state/   identity, paired peers, control.sock (not in the IPK)
+│   └── .tv-stream-state/   identity, paired peers and browsers, transport
+│                           certificates, control.sock (not in the IPK)
 ├── services/org.webosbrew.tvstream4k.service/
 │   └── tv-stream-capture  capture-1440p.so  services.json
 └── packages/org.webosbrew.tvstream4k/packageinfo.json   installed version
@@ -228,7 +235,7 @@ flowchart LR
 - **Identities.** The TV and each desktop have an Ed25519 key. All control
   and media connections use TLS 1.3 (control) or QUIC with TLS 1.3 (media)
   with mutual public-key pinning.
-- **Pairing.** The user opens **Pair a computer** on the TV, which shows three
+- **Pairing.** The user opens **Pair a device** on the TV, which shows three
   words. A three-message CPace exchange, bound to the TLS exporter, proves that
   both sides know the words and pins both keys. The window lasts two minutes
   and allows five attempts. The words are never sent.

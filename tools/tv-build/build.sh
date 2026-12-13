@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Host entry point for tv.sh build-ipk. Keep experimental outputs separate.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+cd "$root"
+[[ $(uname -m) == x86_64 ]] || { echo 'The TV builder requires Linux x86-64.' >&2; exit 1; }
+out="$root/build/tv"
+mkdir -p "$out/paired"
+exec 9>"$out/.lock"
+flock -n 9 || { echo "Another TV build is running in $out" >&2; exit 1; }
+
+image=localhost/tv-stream-builder
+podman build --iidfile "$out/image.id" -t "$image" tools/tv-build >&2
+image=$(<"$out/image.id")
+run=(podman run --rm --pull=never --userns=keep-id --security-opt label=disable
+     -v "$root/apps/paired:/src/apps/paired:ro" -v "$root/apps/tv:/src/apps/tv:ro"
+     -v "$root/third_party/quic-go:/src/third_party/quic-go:ro" -v "$root/tools:/src/tools:ro"
+     -v "$out:/src/build" -w /src -e HOME=/tmp -e GOCACHE=/src/build/cache
+     -e GOMODCACHE=/src/build/modules)
+"${run[@]}" "$image" sh -ec 'cd apps/paired && go mod download && go mod verify' >&2
+ipk=$("${run[@]}" --network=none "$image" bash -ec '
+    umask 022
+    make -j4 -f tools/tv-build/Makefile >&2
+    ipk=$(H264_GPU_BINARY=/src/build/gpu-mpeg2/gpu-shared tools/dev/tv-package.sh "$@")
+    python3 tools/tv-build/verify.py "$ipk"
+    cd "$(dirname "$ipk")"
+    sha256sum "$(basename "$ipk")" >"$(basename "$ipk").sha256"
+    echo "$ipk"
+' bash "$@")
+printf '%s/paired/%s\n' "$out" "${ipk##*/}"

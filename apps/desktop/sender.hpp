@@ -19,6 +19,10 @@ public:
     bool set_hdmi(const std::string& launcher, const std::string& address, int port, const std::string& log);
     // Presses one TV remote button: HOME, BACK, ENTER, EXIT, UP, DOWN, LEFT,
     // RIGHT, VOLUMEUP, VOLUMEDOWN or MUTE.
+    // Asks the TV for a TV report (docs/tv-capabilities.md) and saves it in
+    // directory. The log ends with REPORT_SAVED and the file name.
+    bool tv_report(const std::string& launcher, const std::string& address, bool hw_encoder,
+                   const std::string& directory, const std::string& log);
     bool press_button(const std::string& launcher, const std::string& address, const std::string& name,
                       const std::string& log);
     bool pair(const std::string& launcher, const std::string& address,

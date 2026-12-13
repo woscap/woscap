@@ -4,6 +4,66 @@ These tests used different builds and scenes. Compare rows within a trial.
 Capture-to-send timings exclude network transit, decoding and presentation.
 See the [sender implementation and benchmarks](../../tools/diagnostics/gpu-mpeg2/README.md).
 
+## Portability to other Mali GPUs, 2026-12-12
+
+Other LG TVs use other processors, and LG does not publish their GPUs.
+Two things decide whether the encoder works on them.
+
+**The shaders assume 16-wide subgroups.** `search.comp`, `smooth.comp` and
+`h264.glsl` run 16-invocation workgroups and treat them as one subgroup:
+`subgroupAdd` sums motion costs over 16 invocations, and `hadamard()` in
+`h264.glsl` uses `subgroupShuffleXor` up to distance 8 for the 4x4 DC
+transform. Valhall and later report a subgroup size of 16. Bifrost reports 4
+(G31, G51, G71, G72) or 8 (G52, G76). There, the sums and the transform are
+wrong without any error: bad motion vectors, and a stream that does not decode
+to the encoder's reconstruction. Nothing checks the size today; only
+`gpu-caps` prints it. Planned fixes, in order:
+1. At startup, require `subgroupSize` of at least 16 and the subgroup
+   arithmetic, shuffle and clustered operations, `shaderFloat16` and
+   `shaderInt16`. Otherwise exit with the reason, so the TV offers another
+   format ([tv-capabilities.md](../tv-capabilities.md)).
+2. A shared-memory variant of those reductions for smaller subgroups, chosen
+   at startup, or `VK_EXT_subgroup_size_control` where the driver has it.
+   Shared memory is ordinary RAM on Mali, so this costs time on Bifrost.
+
+**Which TVs have which GPU:** [lg-tv-gpus.md](lg-tv-gpus.md). The 2022-25 C
+series has a Mali-G52 MP3 (Bifrost, subgroup 8), the B4 and B5 a G57 MC1, the
+G4 (and probably the G5) a G510, and many 2025-26 LCD sets PowerVR.
+
+**Cost on other GPUs (static estimate).** `malioc-targets.sh` in
+`tools/diagnostics/gpu-mpeg2` compiles the live shaders (1080p, the live
+specialization values with `half=0`, `smooth2` only) and runs the Mali Offline
+Compiler (r51p0 backend; G310 uses r56p1) for each GPU. For the G57 it
+reproduces the earlier reports exactly. `malioc-estimate.py` scales the B5's
+measured stage times by each shader's bound cycles (the largest of
+arithmetic, load/store and texture) against the G57. Arm normalizes these
+cycles to one shader core of each GPU.
+
+| GPU | Generation | ms per 1080p picture, one core at 796.5 MHz | vs G57 |
+| --- | --- | ---: | ---: |
+| G31 | Bifrost | 37.6 | 2.79x |
+| G51 | Bifrost | 25.2 | 1.86x |
+| G72 | Bifrost | 26.4 | 1.96x |
+| G52, G76 | Bifrost | 14.9 | 1.10x |
+| **G57**, G68, G77, G78 | Valhall | **13.5** (B5, measured) | 1.00x |
+| G310 | Valhall | 17.3 | 1.28x |
+| G510 | Valhall | 12.0 | 0.89x |
+| G610, G710 | Valhall | 9.7 | 0.72x |
+| G615, G620, G720 | Valhall / 5th gen | 8.6 | 0.64x |
+
+- Divide by the number of shader cores and scale by the clock for a real
+  part: a G52 MC2 near 800 MHz would be about 7.5 ms. The 1080p60 budget is
+  16.7 ms.
+- No shader spills to the stack on any target. The same four (`smooth2`,
+  `h264-luma`, `h264-chroma`, `h264-intra`) use more than 32 registers and
+  run at half occupancy everywhere, as on the B5.
+- The model ignores memory bandwidth (Realtek limits the B5's GPU bandwidth),
+  drivers, the CPU's CAVLC and the Bifrost fallback's extra cost. Treat it as
+  a ranking, and time real parts on hardware.
+- There is no Mali emulator. For correctness on small subgroups, run the
+  encoder under lavapipe or SwiftShader with a small subgroup size. For real
+  Bifrost hardware, an RK3566 board (Mali-G52) is a cheap stand-in.
+
 ## Adaptive desktop deblocking, 2026-12-11
 
 The GPU H.264 encoder disables in-loop deblocking. The desktop now filters

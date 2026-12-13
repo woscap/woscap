@@ -73,10 +73,12 @@ declare -A local_file=(
     [bin/jpeg-shared]=build/4k30-test/build/jpeg-shared
     [bin/htj2k-shared]=build/4k30-test/build/htj2k-shared
     [bin/pcm-sender]=build/4k30-test/build/pcm-sender
+    [bin/tv-probe]=build/paired/tv-probe-arm32
+    [bin/tv-stream-probe]=apps/tv/probe/tv-stream-probe.sh
 )
 for target in bin/tv-stream-control bin/tv-stream-worker service/tv-stream-capture \
     service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p bin/x264-shared bin/jpeg-shared \
-    bin/htj2k-shared bin/pcm-sender; do
+    bin/htj2k-shared bin/pcm-sender bin/tv-probe bin/tv-stream-probe; do
     source=${local_file[$target]}
     if [[ -z "${tv_md5[$target]:-}" ]]; then
         warn "$target is missing on the TV"

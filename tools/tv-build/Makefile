@@ -1,0 +1,54 @@
+# Run from the repository root in the TV builder. Recompile all project
+# sources on each invocation. Podman caches dependencies, Go caches objects.
+SHELL := /bin/bash
+.DELETE_ON_ERROR:
+diag := $(CURDIR)/tools/diagnostics
+out := build/4k30-test/build
+large := build/1440p-stream
+paired := build/paired
+ff := /opt/ffmpeg
+cc := aarch64-linux-gnu-gcc
+cxx := aarch64-linux-gnu-g++
+common := -O3 -Wall -Wextra -Werror -pthread -static
+dimensions := -DTVSTREAM_RING_WIDTH=2560 -DTVSTREAM_RING_HEIGHT=1440
+jpeg := $(diag)/jpeg-shared
+jpeg_sources := $(jpeg)/main.c $(diag)/direct-mjpeg/direct-mjpeg.c $(diag)/jpeg-tiles/tile-sender.c
+jpeg_flags := -DTVSTREAM_JPEG_SHARED -DTVSTREAM_JPEG_WORKERS=3 -I$(jpeg) \
+    -I$(diag)/jpeg-tiles -I$(diag)/direct-mjpeg -I$(diag)/x264-shared -I/opt/jpeg -I/opt/jpeg-build
+turbo := /opt/jpeg-build/libturbojpeg.a
+ht := build/htj2k
+
+.PHONY: all go capture gpu jpeg x264 htj2k
+all: go capture gpu jpeg x264 htj2k
+
+go:
+	cd apps/paired && CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../../$(paired)/tv-stream-connect .
+	cd apps/paired && CGO_ENABLED=0 GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvcontrol -o ../../$(paired)/tv-stream-control-arm64 .
+	cd apps/paired && CGO_ENABLED=0 GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w" -tags tvworker -o ../../$(paired)/tv-stream-worker-arm64 .
+
+capture:
+	tools/dev/tv-capture.sh
+
+gpu:
+	TV_SENDER_ONLY=1 $(diag)/gpu-mpeg2/build-gpu.sh
+
+jpeg: | $(out) $(large)
+	$(cc) $(common) -mtune=cortex-a73 $(jpeg_flags) $(jpeg_sources) $(turbo) -o $(out)/jpeg-shared
+	$(cc) $(common) -mtune=cortex-a73 $(dimensions) $(jpeg_flags) $(jpeg_sources) $(turbo) -o $(large)/jpeg-1440p
+	$(cc) -O2 -Wall -Wextra -Werror -static -pthread $(jpeg)/pcm-sender.c -o $(out)/pcm-sender
+
+x264_cmd = $(cc) $(common) -I$(ff) -I$(diag)/jpeg-tiles $(diag)/x264-shared/encoder.c \
+    -Wl,--start-group $(foreach lib,avformat avcodec swresample swscale avutil,$(ff)/lib$(lib)/lib$(lib).a) \
+    -lx264 -Wl,--end-group -lm -ldl -pthread
+x264: | $(out) $(large)
+	$(x264_cmd) -o $(out)/x264-shared
+	$(x264_cmd) $(dimensions) -o $(large)/x264-shared
+
+htj2k: | $(out) $(ht)
+	cd $(ht) && $(cc) $(common) -mcpu=cortex-a73 -DTVSTREAM_HTJ2K_SHARED \
+	    $(jpeg_flags) -I$(diag)/htj2k -c $(jpeg_sources)
+	$(cxx) $(common) -std=gnu++17 -mcpu=cortex-a73 -I/opt/htj2k/source/core/interface -I$(diag)/jpeg-tiles \
+	    $(diag)/htj2k/sender.cpp $(ht)/{main,direct-mjpeg,tile-sender}.o /opt/htj2k-build/libopenhtj2k.a $(turbo) -o $(out)/htj2k-shared
+
+$(out) $(large) $(ht):
+	mkdir -p $@

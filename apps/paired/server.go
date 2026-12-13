@@ -13,6 +13,7 @@ import (
 	"log"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,6 +75,19 @@ type controller struct {
 	pointerApp      string
 	pointerChecked  time.Time
 	pointerChecking bool
+
+	// Browsers (browser_tv.go). bindHost is the address the control
+	// listener uses, for the browser endpoints too.
+	bindHost        string
+	browserPort     int // UDP, browserControlPort unless a test sets another
+	callbackPort    int // TCP, browserCallbackPort unless a test sets another
+	transport       *transportStore
+	browsers        map[string]browserRecord
+	origins         []string
+	browserSessions map[string]map[*context.CancelFunc]struct{}
+	callback        *http.Server
+	hostName        string            // mDNS host name such as tv.local, "" without one
+	interfaceHosts  map[string]string // interface -> its own mDNS name, such as tv-eth0.local
 }
 
 func writeResponse(conn net.Conn, reply response, err error) error {
@@ -90,7 +104,7 @@ func (c *controller) pair(conn *tls.Conn, req request, key ed25519.PublicKey) er
 	addr, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
 	c.mu.Lock()
 	if time.Now().After(c.pairing.expires) || c.pairing.remaining <= 0 {
-		c.pairing.clear()
+		c.endPairingLocked()
 		c.mu.Unlock()
 		return errors.New("open pairing on the TV")
 	}
@@ -148,7 +162,7 @@ func (c *controller) pair(conn *tls.Conn, req request, key ed25519.PublicKey) er
 		}
 		return err
 	}
-	c.pairing.clear()
+	c.endPairingLocked()
 	data, _ := json.Marshal(map[string]string{"mac": localMAC(conn.LocalAddr().(*net.TCPAddr).IP)})
 	return sendJSON(conn, response{Data: data})
 }
@@ -225,10 +239,25 @@ func (c *controller) newPairing() (response, error) {
 	}
 	c.pairing.clear()
 	c.pairing = pairingState{[]byte(strings.Join(words, " ")), time.Now().Add(pairingLifetime), pairingAttempts, map[string]int{}}
+	// Browsers pair with the same words, through the redirect page. It
+	// normally opened at start; try again in case its port was busy then.
+	c.openCallbackLocked()
+	expires := c.pairing.expires
+	time.AfterFunc(pairingLifetime+time.Second, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.pairing.expires.Equal(expires) {
+			c.endPairingLocked()
+		}
+	})
+	addresses := localAddresses()
+	browserAddresses := c.browserAddressesLocked(addresses)
 	data, _ := json.Marshal(struct {
-		Words     string   `json:"words"`
-		Addresses []string `json:"addresses"`
-	}{string(c.pairing.words), localAddresses()})
+		Words     string        `json:"words"`
+		Addresses []string      `json:"addresses"`
+		Browser   []string      `json:"browser,omitempty"`
+		Links     []pairingLink `json:"links,omitempty"`
+	}{string(c.pairing.words), addresses, browserAddresses, c.browserLinksLocked(localInterfaces())})
 	return response{Data: data}, nil
 }
 
@@ -304,6 +333,11 @@ func (c *controller) local(conn net.Conn) {
 	switch req.Op {
 	case "pair":
 		result, err = c.newPairing()
+	case "pair-cancel":
+		// The TV app's Cancel: the words stop working at once.
+		c.mu.Lock()
+		c.endPairingLocked()
+		c.mu.Unlock()
 	case "computers":
 		c.mu.Lock()
 		result.Data, _ = json.Marshal(c.peers)
@@ -321,6 +355,12 @@ func (c *controller) local(conn net.Conn) {
 			_ = c.worker.Process.Signal(syscall.SIGTERM)
 		}
 		c.mu.Unlock()
+	case "browsers":
+		result.Data = c.browserList()
+	case "browser-forget":
+		err = c.forgetBrowser(string(req.Message))
+	case "browser-origins":
+		result.Data, err = c.setOrigins(req.Message)
 	default:
 		err = errors.New("unknown local operation")
 	}
@@ -407,7 +447,7 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 		// computer replaces the running stream, including one whose desktop
 		// closed or lost the connection without stopping it.
 		if err = c.stopRunningStream(ctx, who); err == nil {
-			result, err = c.startWorker(ctx, who, req)
+			result, err = c.startWorker(ctx, who, req, nil)
 		}
 		// Starting playback is an explicit user action. Wake the display so
 		// the TV UI and its pointer are visible even if the panel was idle.
@@ -421,6 +461,10 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 		err = c.stopWorker(ctx, who, req.Session)
 	case "logs":
 		result.Data, err = c.senderLog()
+	case "report":
+		result.Data, err = c.startReport(req)
+	case "report-status":
+		result.Data, err = c.reportStatus()
 	default:
 		err = errors.New("unknown TV Stream operation")
 	}
@@ -550,12 +594,26 @@ func runServer(ctx context.Context, dir, assets, listen string) error {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("TV Stream control service is already running")
 	}
-	c := &controller{id: id, dir: dir, assets: assets, peers: map[string]peer{}}
+	c := &controller{id: id, dir: dir, assets: assets, peers: map[string]peer{},
+		browserPort: mustPort(browserControlPort), callbackPort: mustPort(browserCallbackPort)}
 	if err := readState(filepath.Join(dir, "peers.json"), &c.peers); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	if c.peers == nil {
 		return errors.New("invalid pairing state")
+	}
+	if err := c.loadBrowsers(); err != nil {
+		return err
+	}
+	c.bindHost, _, err = net.SplitHostPort(listen)
+	if err != nil {
+		return err
+	}
+	// Browsers are optional: without a set clock or a free port, native
+	// clients still work.
+	if c.transport, err = openTransport(dir, id, false); err != nil {
+		log.Printf("Browser access unavailable: %v", err)
+		c.transport = nil
 	}
 	unixPath := filepath.Join(dir, "control.sock")
 	_ = os.Remove(unixPath) // Protected by the service lock and the private state directory.
@@ -584,6 +642,19 @@ func runServer(ctx context.Context, dir, assets, listen string) error {
 		} else {
 			log.Print("Discovery unavailable: ", err)
 		}
+		if host, err := startMDNSHost(ctx); err == nil {
+			c.mu.Lock()
+			c.hostName = host.Name()
+			c.interfaceHosts = map[string]string{}
+			for iface := range host.interfaces {
+				c.interfaceHosts[iface] = host.InterfaceName(iface)
+				log.Printf("Host name %s for %s", host.InterfaceName(iface), iface)
+			}
+			c.mu.Unlock()
+			log.Printf("Host name %s", host.Name())
+		} else {
+			log.Print("Host name unavailable: ", err)
+		}
 	}
 	go func() { <-ctx.Done(); lan.Close(); local.Close() }()
 	go func() {
@@ -597,6 +668,34 @@ func runServer(ctx context.Context, dir, assets, listen string) error {
 	}()
 	defer c.stopWorker(context.Background(), "", nil)
 	go c.restartWhenReplaced(ctx)
+	if c.transport != nil {
+		c.mu.Lock()
+		c.openCallbackLocked()
+		c.mu.Unlock()
+		go func() {
+			if err := c.serveBrowsers(ctx); err != nil {
+				log.Printf("Browser access unavailable: %v", err)
+			}
+		}()
+		go func() {
+			// Keep the certificate schedule three months ahead. Check every
+			// minute until the clock is set, then every six hours.
+			wait := time.Minute
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+					if err := c.transport.ensure(time.Now()); err != nil {
+						log.Printf("Browser certificates: %v", err)
+						wait = time.Minute
+					} else {
+						wait = 6 * time.Hour
+					}
+				}
+			}
+		}()
+	}
 	slots := make(chan struct{}, 16)
 	var perAddrMu sync.Mutex
 	perAddr := map[string]int{}
@@ -684,7 +783,7 @@ func lunaSendExecutable() string {
 	return "luna-send"
 }
 
-func (c *controller) startWorker(ctx context.Context, who string, req request) (response, error) {
+func (c *controller) startWorker(ctx context.Context, who string, req request, browser *browserMedia) (response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.worker != nil {
@@ -754,7 +853,7 @@ func (c *controller) startWorker(ctx context.Context, who string, req request) (
 		}
 		c.mu.Unlock()
 	}()
-	err = sendJSON(input, workerConfig{Request: req, Peer: who})
+	err = sendJSON(input, workerConfig{Request: req, Peer: who, Browser: browser})
 	_ = input.Close()
 	if err != nil {
 		_ = cmd.Process.Kill()

@@ -9,6 +9,7 @@ control="$out/tv-stream-control-arm64"
 worker="$out/tv-stream-worker-arm64"
 capture="$out/tv-stream-capture-arm32"
 capture_1440p="$out/capture-1440p-arm32.so"
+probe_helper="$out/tv-probe-arm32"
 x264_1440p="$root/build/1440p-stream/x264-shared"
 jpeg_1440p="$root/build/1440p-stream/jpeg-1440p"
 # No default: build/gpu-mpeg2 is overwritten by every plain build-gpu.sh run,
@@ -22,7 +23,7 @@ if [[ -z "$gpu" ]]; then
 fi
 app_id=org.webosbrew.tvstream4k
 service_id=$app_id.service
-for file in "$control" "$worker" "$capture" "$capture_1440p" "$x264_1440p" "$jpeg_1440p" \
+for file in "$control" "$worker" "$capture" "$capture_1440p" "$x264_1440p" "$jpeg_1440p" "$probe_helper" \
     "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$gpu"; do
     [[ -f "$file" ]] || { printf 'Missing package input %s\n' "$file" >&2; exit 1; }
 done
@@ -48,21 +49,28 @@ install -m 755 "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$app/
 install -m 755 "$x264_1440p" "$app/bin/x264-1440p"
 install -m 755 "$jpeg_1440p" "$app/bin/jpeg-1440p"
 install -m 755 "$gpu" "$app/bin/gpu-shared"
+install -m 755 "$probe_helper" "$app/bin/tv-probe"
+install -m 755 "$sources/probe/tv-stream-probe.sh" "$app/bin/tv-stream-probe"
 for item in icon:80 largeIcon:130 store-icon:400; do
     name=${item%%:*}
     size=${item##*:}
     magick -background none -density 384 "$sources/assets/mark.svg" -resize "${size}x${size}" \
-        -background '#10171E' -alpha remove -alpha off "PNG24:$app/$name.png"
+        -background '#10171E' -alpha remove -alpha off -strip "PNG24:$app/$name.png"
 done
-magick -size 1920x1080 xc:'#10171E' "$app/store-icon.png" -gravity center -composite "PNG24:$app/splash.png"
+magick -size 1920x1080 xc:'#10171E' "$app/store-icon.png" -gravity center -composite -strip "PNG24:$app/splash.png"
 install -m 644 "$app/store-icon.png" "$out/store-icon.png"
-printf 'Package: %s\nVersion: %s\nSection: misc\nPriority: optional\nArchitecture: all\nwebOS-Package-Format-Version: 2\n' \
-    "$app_id" "$version" > "$work/control/control"
-printf '2.0\n' > "$work/debian-binary"
-tar --owner=0 --group=0 -czf "$work/control.tar.gz" -C "$work/control" control
-tar --owner=0 --group=0 -czf "$work/data.tar.gz" -C "$work/data" usr
-ipk="${app_id}_${version}_all.ipk"
-(cd "$work" && ar rc "$ipk" debian-binary control.tar.gz data.tar.gz)
+if [[ ${1:-} == --ares ]]; then
+    ares-package -o "$work" "$app" "$service" >&2
+    ipk="${app_id}_${version}_arm.ipk"
+else
+    printf 'Package: %s\nVersion: %s\nSection: misc\nPriority: optional\nArchitecture: all\nwebOS-Package-Format-Version: 2\n' \
+        "$app_id" "$version" > "$work/control/control"
+    printf '2.0\n' > "$work/debian-binary"
+    tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1704067200}" --owner=0 --group=0 --numeric-owner -czf "$work/control.tar.gz" -C "$work/control" control
+    tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1704067200}" --owner=0 --group=0 --numeric-owner -czf "$work/data.tar.gz" -C "$work/data" usr
+    ipk="${app_id}_${version}_all.ipk"
+    (cd "$work" && ar rcD "$ipk" debian-binary control.tar.gz data.tar.gz)
+fi
 mv -- "$work/$ipk" "$out/$ipk"
 printf 'GPU sender: %s (md5 %s)\n' "$gpu" "$(md5sum < "$gpu" | cut -d' ' -f1)" >&2
 printf '%s\n' "$out/$ipk"

@@ -1,6 +1,6 @@
 {
   "id": "org.webosbrew.tvstream4k",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "vendor": "TV Stream",
   "type": "web",
   "main": "index.html",

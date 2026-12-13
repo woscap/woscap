@@ -8,17 +8,26 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   form: $("settings"), codec: $("codec"), bitrate: $("bitrate"), quality: $("quality"),
   bitrateField: $("bitrate-field"), qualityField: $("quality-field"), audio: $("audio"),
-  play: $("play"), input: $("input"), remote: $("remote"), screen: $("screen"), stage: $("stage"),
+  play: $("play"), input: $("input"), screen: $("screen"), stage: $("stage"),
   status: $("status"), menu: $("menu"), stats: $("stats"), statsToggle: $("stats-toggle"),
-  statsText: $("stats-text"), logList: $("log-list"), logSave: $("log-save"),
+  statsClose: $("stats-close"), statsText: $("stats-text"), logList: $("log-list"), logSave: $("log-save"),
   fullscreen: $("fullscreen"), scaling: $("scaling"), deblock: $("deblock"),
   deblockField: $("deblock-field"),
+  setup: $("setup"), setupTitle: $("setup-title"), setupText: $("setup-text"), setupSteps: $("setup-steps"),
+  setupMessage: $("setup-message"), wordsForm: $("words-form"), words: $("words"),
+  tvName: $("tv-name"), sub: $("sub"), forgetTV: $("forget-tv"), panelToggle: $("panel-toggle"),
+  more: $("more"), moreButton: $("more-button"), sourceLink: $("source-link"), bugLink: $("bug-link"),
 };
+
+// The project's public repository, for Source code and Report a bug.
+// Empty hides both entries.
+const REPOSITORY = "";
 
 const TV_WIDTH = 1920, TV_HEIGHT = 1080;
 const CURSOR_HIDE_MS = 5000;
 
-let worker = null, audio = null, ring = null, active = false;
+let worker = null, audio = null, ring = null, active = false, connected = false;
+let lastStats = null;
 // "ui" while the TV's own screens are in front, "hdmi" while an HDMI
 // source is. The TV reports it over the pointer stream.
 let pointerMode = "unknown";
@@ -28,6 +37,13 @@ let lastPointer = { x: -1, y: -1 };
 const control = (message) => worker?.postMessage({ type: "control", message });
 
 // ---- Invitation: read the URL fragment once, then remove it -----------------
+// Two kinds: the bridge's (#h=HASH&t=TOKEN) and the TV redirect's
+// (#v=1&a=ADDRESS&c=HASHES), which carries no secret.
+
+function fromB64u(text) {
+  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
 
 function invitation() {
   const fragment = new URLSearchParams(location.hash.slice(1));
@@ -35,12 +51,20 @@ function invitation() {
     // Per tab, so a reload keeps working; closing the tab forgets it.
     sessionStorage.setItem("invitation", JSON.stringify({ h: fragment.get("h"), t: fragment.get("t") }));
   }
+  let tvInvite = null;
+  const address = fragment.get("a") ?? "";
+  if (fragment.get("v") === "1" && /^[A-Za-z0-9.-]{1,253}:\d{1,5}$/.test(address)) {
+    try {
+      const pins = (fragment.get("c") ?? "").split(",").filter(Boolean).map(fromB64u).filter((p) => p.length === 32);
+      if (pins.length && pins.length <= 4) tvInvite = { address, pins };
+    } catch {}
+  }
   if (location.hash) history.replaceState(null, "", location.pathname);
-  return JSON.parse(sessionStorage.getItem("invitation") ?? "null");
+  return { bridge: JSON.parse(sessionStorage.getItem("invitation") ?? "null"), tvInvite };
 }
 
 function missingFeature() {
-  if (!window.crossOriginIsolated) return "This page must be opened from tv-stream-connect.";
+  if (!window.crossOriginIsolated) return "This page needs cross-origin isolation. Reload it; in a private window, use a normal window instead.";
   if (!("WebTransport" in window)) return "This browser does not support WebTransport. Use Chrome or Edge.";
   if (!("VideoDecoder" in window)) return "This browser does not support WebCodecs. Use Chrome or Edge.";
   if (!("transferControlToOffscreen" in HTMLCanvasElement.prototype)) return "This browser cannot draw from a worker.";
@@ -72,9 +96,55 @@ function showNotice(text) {
 
 function setActive(value) {
   active = value;
-  ui.play.textContent = value ? "Stop" : "Start";
+  ui.play.lastElementChild.textContent = value ? "Stop" : "Start";
+  ui.play.title = value ? "Stop the stream" : "Start the stream";
   ui.play.classList.toggle("stop", value);
-  if (!value) setPointerMode("unknown");
+  keepScreenOn(value);
+  if (!value) {
+    setPointerMode("unknown");
+    lastStats = null;
+    renderStats();
+  }
+  updateSubtitle();
+}
+
+// ---- Keep the screen on while streaming -----------------------------------------
+// Browsers keep the display awake for a playing <video>, not for a canvas,
+// so ask for a screen wake lock while a stream is active. The browser
+// drops it whenever the page is hidden; take it again when it comes back.
+
+let wakeLock = null, wantWake = false, requesting = false;
+
+async function keepScreenOn(on) {
+  wantWake = on;
+  if (!("wakeLock" in navigator)) return;
+  if (!on) {
+    const lock = wakeLock;
+    wakeLock = null;
+    await lock?.release().catch(() => {});
+    return;
+  }
+  if (wakeLock || requesting || document.visibilityState !== "visible") return;
+  requesting = true;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (!wantWake) { lock.release().catch(() => {}); return; }
+    wakeLock = lock;
+    lock.addEventListener("release", () => { if (wakeLock === lock) wakeLock = null; });
+  } catch (error) {
+    pageLog(`Screen wake lock refused: ${error.message}`);
+  } finally {
+    requesting = false;
+  }
+}
+
+document.addEventListener("visibilitychange", () => { if (wantWake) keepScreenOn(true); });
+
+// Under the TV's name: what is playing, or that nothing is.
+function updateSubtitle() {
+  const format = ui.codec.selectedOptions[0]?.textContent ?? "";
+  const rate = lastStats ? ` · ${lastStats.mbps.toFixed(1)} Mb/s · ${lastStats.fps} fps` : "";
+  ui.sub.textContent = !connected ? "Not connected" : active ? `${format}${rate}` : "Not streaming";
 }
 
 // ---- Settings, remembered between visits -----------------------------------
@@ -83,7 +153,7 @@ function settings() {
   return {
     codec: ui.codec.value,
     bitrate: clamp(ui.bitrate.valueAsNumber, 1, 80, 40),
-    quality: clamp(ui.quality.valueAsNumber, 1, 100, 50),
+    quality: clamp(ui.quality.valueAsNumber, 1, 100, 80),
     audio: ui.audio.checked,
   };
 }
@@ -102,12 +172,20 @@ function restoreSettings() {
 }
 
 function showCodecFields() {
-  const jpeg = ui.codec.value === "mjpeg";
+  const jpeg = ui.codec.value.startsWith("mjpeg");
+  // The chosen format's description, as the selector's tooltip and for
+  // screen readers (index.html).
+  const hint = ui.codec.selectedOptions[0]?.title ?? "";
+  ui.codec.title = hint ? `Format: ${hint}` : "Format";
+  $("codec-hint").textContent = hint;
   ui.bitrateField.hidden = jpeg;
   ui.qualityField.hidden = !jpeg;
-  // As on the desktop, deblocking applies to GPU H.264, which the TV
-  // encodes without an in-loop filter.
-  ui.deblockField.hidden = jpeg;
+  // Adaptive tiles lower the quality under load; the field is the ceiling.
+  const adaptive = ui.codec.value === "mjpeg-tiles-adaptive";
+  ui.qualityField.querySelector("span").textContent = adaptive ? "Max quality" : "Quality";
+  ui.qualityField.title = adaptive
+    ? "Highest JPEG quality, 1–100. The TV lowers it while motion would exceed the network."
+    : "JPEG quality, 1–100. Higher is sharper and uses more bandwidth.";
 }
 
 // ---- Picture: scaling and deblocking in the worker's WebGL2 renderer -----------
@@ -180,10 +258,38 @@ function onWorkerMessage({ data }) {
     case "picture-support":
       // Without WebGL2 the worker draws with a 2D canvas and no filters.
       ui.scaling.disabled = ui.deblock.disabled = !data.webgl;
-      if (!data.webgl) ui.scaling.title = ui.deblock.title = "This browser has no WebGL2.";
+      if (!data.webgl) {
+        ui.scaling.title = ui.deblock.title = "This browser has no WebGL2.";
+        // Tile updates are composed as YUV planes, which need WebGL2.
+        const tilesOption = ui.codec.querySelector('option[value="mjpeg-tiles-adaptive"]');
+        tilesOption.disabled = true;
+        tilesOption.title = "Needs WebGL2, which this browser lacks.";
+        if (ui.codec.value === tilesOption.value) ui.codec.value = "h264-gpu-60";
+        showCodecFields();
+        updateSubtitle();
+      }
       break;
     case "connected":
       if (ui.status.classList.contains("error")) showStatus("");
+      hideSetup();
+      ui.play.disabled = false;
+      connected = true;
+      if (data.tvName) {
+        ui.tvName.textContent = data.tvName;
+        document.title = `${data.tvName} · TV Stream`;
+        ui.forgetTV.disabled = false;
+      }
+      updateSubtitle();
+      break;
+    case "need-tv":
+      connected = false;
+      updateSubtitle();
+      showSetup(data.first ? "first" : "reconnect", data.message);
+      break;
+    case "need-words":
+      connected = false;
+      updateSubtitle();
+      showSetup("words", data.message);
       break;
     case "event":
       onEvent(data.event);
@@ -194,7 +300,10 @@ function onWorkerMessage({ data }) {
       showStatus(data.message, true);
       break;
     case "stats":
-      if (!ui.stats.hidden) ui.statsText.textContent = formatStats(data);
+      // The worker reports every second, playing or not.
+      lastStats = active ? data : null;
+      renderStats();
+      updateSubtitle();
       break;
     case "log":
       addLog(data.at, data.text);
@@ -225,6 +334,7 @@ function onEvent(event) {
       break;
     case "panel":
       panelOff = !event.on;
+      ui.panelToggle.setAttribute("aria-checked", String(panelOff));
       break;
     default:
       if (messages[event.state]) showStatus(messages[event.state]);
@@ -270,16 +380,44 @@ function saveLog() {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-function formatStats(s) {
-  const ms = (v) => `${v.mean.toFixed(1)}/${v.p95.toFixed(1)}`;
+// Rows of the Stats for nerds panel: [label, value].
+function statsRows(s) {
+  if (!s) return [["Video", active ? "waiting for pictures" : "not streaming"]];
+  const ms = (v) => `${v.mean.toFixed(1)} / ${v.p95.toFixed(1)} ms`;
+  const lost = [`${s.missing} lost`, `${s.incomplete} incomplete`];
+  if (s.skipped) lost.push(`${s.skipped} skipped`);
+  if (s.decodeErrors) lost.push(`${s.decodeErrors} decode errors`);
   return [
-    `Video ${s.fps} fps, ${s.mbps.toFixed(1)} Mb/s, ${s.decoder} decoder, decode queue ${s.queue}`,
-    `Mean/p95 ms: receive ${ms(s.receive)} (pacer ${ms(s.wire)}), decode ${ms(s.decode)}, draw ${ms(s.draw)}, first datagram to drawn ${ms(s.total)}`,
-    `Lost pictures ${s.missing}, incomplete ${s.incomplete}` +
-      (s.skipped ? `, skipped ${s.skipped}` : "") + (s.decodeErrors ? `, decode errors ${s.decodeErrors}` : ""),
-    `Audio ${Math.round(s.audioMs)} ms buffered, ${s.underruns} underruns, ${s.audioDrops} trims`,
-    `Relay ${s.relayed} datagrams/s, ${s.relayDropped} dropped, slowest ${s.relayMaxUs} µs`,
-  ].join("\n");
+    ["Video", `${ui.codec.selectedOptions[0]?.textContent} · ${s.fps} fps · ${s.mbps.toFixed(1)} Mb/s`],
+    ["Decoder", `${s.decoder} · queue ${s.queue}`],
+    ["", "mean / p95"],
+    ["Receive", `${ms(s.receive)} (pacer ${ms(s.wire)})`],
+    ["Decode", ms(s.decode)],
+    ["Draw", ms(s.draw)],
+    ["Total", `${ms(s.total)} first datagram to drawn`],
+    ["Pictures", lost.join(" · ")],
+    ["Audio", ui.audio.checked
+      ? `${Math.round(s.audioMs)} ms buffered · ${s.underruns} underruns · ${s.audioDrops} trims`
+      : "sound off"],
+    ["Relay", `${s.relayed} datagrams/s · ${s.relayDropped} dropped · slowest ${s.relayMaxUs} µs`],
+  ];
+}
+
+function renderStats() {
+  if (ui.stats.hidden) return;
+  ui.statsText.replaceChildren(...statsRows(lastStats).flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    const detail = document.createElement("dd");
+    term.textContent = label;
+    detail.textContent = value;
+    return [term, detail];
+  }));
+}
+
+function showStats(show) {
+  ui.stats.hidden = !show;
+  ui.statsToggle.setAttribute("aria-checked", String(show));
+  renderStats();
 }
 
 // ---- Inputs --------------------------------------------------------------------
@@ -330,6 +468,7 @@ function setPointerMode(mode) {
   const changed = mode !== pointerMode;
   pointerMode = mode;
   ui.stage.dataset.pointer = mode;
+  updateCursor();
   // Resend the position when the TV's screens come back.
   lastPointer = { x: -1, y: -1 };
   // The foreground input changed, perhaps from the TV's own remote.
@@ -369,6 +508,32 @@ function wakeCursor() {
   cursorTimer = setTimeout(() => { if (active) ui.stage.classList.add("idle"); }, CURSOR_HIDE_MS);
 }
 
+// The TV's pointer is a drop: a circle with a square top-left corner, the
+// tip. Over the TV's own screens the system cursor takes that shape at the
+// picture's scale, with its hotspot on the tip, so the two coincide.
+// POINTER_SIZE is the drop's width in the TV's 1920x1080 UI pixels.
+const POINTER_SIZE = 44;
+let cursorScale = 0;
+
+function updateCursor() {
+  const box = ui.screen.getBoundingClientRect();
+  const scale = Math.min(box.width / TV_WIDTH, box.height / TV_HEIGHT);
+  if (pointerMode !== "ui" || !active || !(scale > 0)) {
+    ui.screen.style.cursor = "";
+    cursorScale = 0;
+    return;
+  }
+  if (Math.abs(scale - cursorScale) < 0.01) return;
+  cursorScale = scale;
+  // Browsers cap cursor images near 128 px and ignore larger ones.
+  const size = Math.max(16, Math.min(96, Math.round(POINTER_SIZE * scale)));
+  const r = size / 2 - 1.5;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+    `<path d="M1.5 1.5H${size / 2}A${r} ${r} 0 1 1 1.5 ${size / 2}Z" fill="rgba(70,70,110,.55)" ` +
+    `stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  ui.screen.style.cursor = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 1 1, default`;
+}
+
 // ---- Context menu ----------------------------------------------------------------
 
 function menuEntries() {
@@ -406,7 +571,8 @@ function menuEntries() {
   }
   entries.push(
     "separator",
-    { label: "TV panel off", checked: panelOff, run: () => control({ op: "panel", on: panelOff }) },
+    { label: "Stats for nerds", checked: !ui.stats.hidden, run: () => showStats(ui.stats.hidden) },
+    { label: "TV panel off", checked: panelOff, run: togglePanel },
     browserFullscreen
       ? { label: "Press F11 to leave full screen", disabled: true }
       : { label: document.fullscreenElement ? "Exit full screen" : "Full screen", run: toggleFullscreen },
@@ -490,6 +656,8 @@ function press(button) {
   control({ op: "button", button });
 }
 
+const togglePanel = () => control({ op: "panel", on: panelOff });
+
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
   else ui.stage.requestFullscreen();
@@ -511,6 +679,117 @@ function updateBrowserFullscreen() {
   pageLog(now ? "Browser full screen: controls hidden" : "Left browser full screen");
 }
 
+// ---- More: the menu under the bar's last button --------------------------------
+
+function setUpMore() {
+  // Placed under its button by hand: anchor positioning is not everywhere yet.
+  ui.more.addEventListener("beforetoggle", (event) => {
+    const open = event.newState === "open";
+    ui.moreButton.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    const button = ui.moreButton.getBoundingClientRect();
+    ui.more.style.top = `${button.bottom + 4}px`;
+    ui.more.style.right = `${Math.max(4, innerWidth - button.right)}px`;
+    if (REPOSITORY) ui.bugLink.href = bugReportURL();
+  });
+  ui.more.addEventListener("toggle", (event) => {
+    if (event.newState === "open") ui.more.querySelector(":is(button, a):not(:disabled)")?.focus();
+  });
+  ui.more.addEventListener("keydown", (event) => {
+    const items = [...ui.more.querySelectorAll(":is(button, a):not(:disabled):not([hidden])")];
+    const at = items.indexOf(document.activeElement);
+    const keys = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 };
+    if (!(event.key in keys) || !items.length) return;
+    event.preventDefault();
+    items[(keys[event.key] + items.length) % items.length].focus();
+  });
+  ui.more.addEventListener("click", (event) => { if (event.target.closest("a")) ui.more.hidePopover(); });
+  for (const item of ui.more.querySelectorAll(".project")) item.hidden = !REPOSITORY;
+  if (REPOSITORY) ui.sourceLink.href = REPOSITORY;
+}
+
+// A new issue with what the page knows filled in. The person sees it on
+// GitHub before sending it; the log lines can hold addresses on their LAN.
+function bugReportURL() {
+  const s = settings();
+  const report = (events) => [
+    "**What happened**", "", "", "**What you expected**", "", "",
+    "**Context** (filled in by the player)",
+    `- Browser: ${navigator.userAgent}`,
+    `- TV: ${connected ? ui.tvName.textContent : "not connected"}`,
+    `- Stream: ${active ? "playing" : "stopped"}, ${ui.codec.selectedOptions[0]?.textContent}, ` +
+      (s.codec === "mjpeg" ? `quality ${s.quality}` : `${s.bitrate} Mb/s`) +
+      `, scaling ${ui.scaling.value}${ui.deblock.checked ? ", deblocking" : ""}, sound ${s.audio ? "on" : "off"}`,
+    `- Window: ${innerWidth}x${innerHeight} at ${devicePixelRatio}x`,
+    "", "<details><summary>Stats</summary>", "", "```",
+    ...statsRows(lastStats).map(([label, value]) => `${label.padEnd(9)}${value}`),
+    "```", "</details>", "",
+    `<details><summary>Last ${events.length} events</summary>`, "", "```", ...events, "```", "</details>",
+  ].join("\n");
+  const url = new URL(`${REPOSITORY.replace(/\/$/, "")}/issues/new`);
+  // Fewer events until the address fits what browsers and GitHub accept.
+  for (const count of [40, 20, 10, 0]) {
+    url.searchParams.set("body", report(count ? logEntries.slice(-count) : []));
+    if (url.href.length <= 7500) break;
+  }
+  return url.href;
+}
+
+// ---- Pairing and reconnecting -------------------------------------------------
+
+const setupCopy = {
+  first: {
+    title: "Pair this browser with your TV",
+    text: "",
+    steps: [
+      "On the TV, open TV Stream and choose Pair a device.",
+      "On this computer, open the browser address the TV shows, such as http://192.168.1.20:45822.",
+      "Enter the three words shown on the TV.",
+    ],
+  },
+  reconnect: {
+    title: "Reconnect to your TV",
+    text: "Check that the TV is on. If it still cannot be reached, its address may have changed:",
+    steps: [
+      "On the TV, open TV Stream and choose Pair a device.",
+      "On this computer, open the browser address the TV shows. You will not need the words.",
+    ],
+  },
+  words: {
+    title: "Enter the words shown on the TV",
+    text: "They are on the TV screen under Pair a device, for two minutes.",
+    steps: [],
+  },
+};
+
+function showSetup(kind, message) {
+  const copy = setupCopy[kind];
+  ui.play.disabled = true;
+  ui.setup.hidden = false;
+  ui.setupTitle.textContent = copy.title;
+  ui.setupText.textContent = copy.text;
+  ui.setupText.hidden = !copy.text;
+  ui.setupSteps.replaceChildren(...copy.steps.map((step) => {
+    const item = document.createElement("li");
+    item.textContent = step;
+    return item;
+  }));
+  ui.setupSteps.hidden = copy.steps.length === 0;
+  ui.setupMessage.textContent = message ?? "";
+  ui.setupMessage.hidden = !message;
+  ui.wordsForm.hidden = kind !== "words";
+  ui.words.disabled = false;
+  if (kind === "words") {
+    ui.words.value = "";
+    ui.words.focus();
+  }
+  showStatus("");
+}
+
+function hideSetup() {
+  ui.setup.hidden = true;
+}
+
 // ---- Setup ---------------------------------------------------------------------
 
 function init() {
@@ -518,11 +797,13 @@ function init() {
   restorePicture();
   const problem = missingFeature();
   const invite = invitation();
-  if (problem || !invite) {
-    showStatus(problem ?? "Open the address printed by tv-stream-connect browser.", true);
+  if (problem) {
+    showStatus(problem, true);
     ui.play.disabled = true;
     return;
   }
+  // Until the worker has signed in to the TV or reached the bridge.
+  ui.play.disabled = true;
 
   pageLog(`Page opened in ${navigator.userAgent}`);
   ring = createRing();
@@ -534,27 +815,51 @@ function init() {
     showStatus(`Player error: ${event.message}`, true);
   };
   const canvas = ui.screen.transferControlToOffscreen();
-  worker.postMessage({ type: "init", canvas, audio: ring, invitation: invite, origin: location.origin }, [canvas]);
+  worker.postMessage({ type: "init", canvas, audio: ring, invitation: invite.bridge, tvInvite: invite.tvInvite,
+    origin: location.origin }, [canvas]);
+
+  ui.wordsForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    ui.words.disabled = true;
+    ui.setupMessage.hidden = false;
+    ui.setupMessage.textContent = "Pairing…";
+    worker.postMessage({ type: "pair", words: ui.words.value });
+  });
+  ui.forgetTV.addEventListener("click", () => {
+    ui.more.hidePopover();
+    if (!confirm(`Forget ${ui.tvName.textContent}? You will need the words on the TV to pair again.`)) return;
+    if (active) stop();
+    ui.forgetTV.disabled = true;
+    connected = false;
+    ui.tvName.textContent = "TV Stream";
+    document.title = "TV Stream";
+    updateSubtitle();
+    worker.postMessage({ type: "forget-tv" });
+  });
   sendPicture();
   watchPictureSize();
   ui.scaling.addEventListener("change", sendPicture);
   ui.deblock.addEventListener("change", sendPicture);
 
-  ui.form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (active) stop(); else start();
-  });
-  ui.codec.addEventListener("change", showCodecFields);
+  // Start/Stop is a plain button, not the form's submit: Enter in the
+  // bitrate or quality box would otherwise press it and stop the stream.
+  // Enter there commits the value, and its change event restarts.
+  ui.form.addEventListener("submit", (event) => event.preventDefault());
+  ui.play.addEventListener("click", () => { if (active) stop(); else start(); });
+  ui.codec.addEventListener("change", () => { showCodecFields(); updateSubtitle(); });
   // Changing a setting while playing restarts the stream with it.
-  ui.form.addEventListener("change", () => { if (active) start(); });
+  ui.form.addEventListener("change", (event) => {
+    // Scaling and deblocking are drawn here; the TV needs no restart.
+    if (event.target === ui.scaling || event.target === ui.deblock) return;
+    if (active) start();
+  });
 
   ui.input.addEventListener("change", () => switchInput(Number(ui.input.value)));
   ui.input.addEventListener("pointerdown", refreshInputs);
 
-  ui.remote.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-button]");
-    if (button) press(button.dataset.button);
-  });
+  for (const button of document.querySelectorAll("header [data-button]")) {
+    button.addEventListener("click", () => press(button.dataset.button));
+  }
 
   ui.screen.addEventListener("keydown", (event) => {
     const button = keys[event.key];
@@ -563,6 +868,7 @@ function init() {
     press(button);
   });
   ui.screen.addEventListener("pointermove", (event) => { wakeCursor(); movePointer(event); });
+  new ResizeObserver(updateCursor).observe(ui.screen);
   ui.screen.addEventListener("pointerdown", (event) => {
     wakeCursor();
     ui.screen.focus({ preventScroll: true });
@@ -585,12 +891,13 @@ function init() {
   document.addEventListener("visibilitychange", () => pageLog(`Page ${document.hidden ? "hidden" : "visible"}`));
   document.addEventListener("fullscreenchange", () => pageLog(document.fullscreenElement ? "Entered full screen" : "Left full screen"));
   window.addEventListener("pagehide", () => pageLog("Page closing"));
-  ui.logSave.addEventListener("click", saveLog);
+  ui.logSave.addEventListener("click", () => { ui.more.hidePopover(); saveLog(); });
 
-  ui.statsToggle.addEventListener("click", () => {
-    ui.stats.hidden = !ui.stats.hidden;
-    ui.statsToggle.setAttribute("aria-pressed", String(!ui.stats.hidden));
-  });
+  ui.statsToggle.addEventListener("click", () => { ui.more.hidePopover(); showStats(ui.stats.hidden); });
+  ui.statsClose.addEventListener("click", () => showStats(false));
+  ui.panelToggle.addEventListener("click", () => { ui.more.hidePopover(); togglePanel(); });
+  setUpMore();
+  updateSubtitle();
   ui.fullscreen.addEventListener("click", toggleFullscreen);
   window.addEventListener("resize", updateBrowserFullscreen);
   displayFullscreen.addEventListener("change", updateBrowserFullscreen);

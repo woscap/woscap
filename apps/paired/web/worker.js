@@ -2,9 +2,20 @@
 // WebTransport, both reassembly layers, loss feedback, decoding, drawing
 // and writing audio to the shared ring. The page only sends commands and
 // shows the messages this worker posts.
+//
+// Two ways in:
+//   - "tv": straight to the TV (docs/browser-pairing.md). One WebTransport
+//     session to the controller for pairing, sign-in and controls, and one
+//     per stream to the stream worker for media.
+//   - "bridge": through `tv-stream-connect browser` on this PC, for
+//     development. One session carries controls and the relayed media.
 
 import { Ring, RATE } from "./ring.js";
 import { GlRenderer } from "./renderer.js";
+import { TileDecoder, APPLY_FAILED, APPLY_SAME } from "./tiles.js";
+import {
+  openLink, pair, signIn, loadTV, forgetTV, savedPins, certificateHashes, LinkError,
+} from "./tvlink.js";
 
 const FRAGMENT_BYTES = 1100; // QUIC fragment payload (apps/paired/media.go)
 const MAX_PACKET = 4096;
@@ -14,18 +25,29 @@ const MAX_PICTURE = 1920 * 1080 * 3 / 2;
 const MAX_SLICE = 1 << 20;
 const SLICES = 6;
 const PACE_BITS_PER_MS = 82e3; // the TV worker paces video at 82 Mb/s
-const TRACK_VIDEO = 0, TRACK_AUDIO = 1, TRACK_FEEDBACK = 2;
+const TRACK_VIDEO = 0, TRACK_AUDIO = 1, TRACK_FEEDBACK = 2, TRACK_PROGRESS = 3;
+// Formats sent as JPEG pictures or JPEG tile updates. They decode in
+// WebAssembly (tiles.js) and carry a quality instead of a bitrate.
+const JPEG_CODECS = new Set(["mjpeg", "mjpeg-tiles-adaptive"]);
+const isJpeg = (codec) => JPEG_CODECS.has(codec);
 
-let canvas, context, renderer, ring, invitation, origin;
+let canvas, context, renderer, ring, invitation, origin, mode;
 // Picture options from the page, and the picture's on-screen size in
 // device pixels, which the scaling filters draw at.
 let view = { deblock: true, scaling: "linear", outputWidth: 0, outputHeight: 0 };
-let transport = null, connecting = null, control = null, datagrams = null;
+let connecting = null, datagrams = null;
 let settings = null, restarts = 0;
-// Closed from a start until the bridge reports the new stream connecting,
-// which it does only after the previous stream has stopped. Datagrams
-// still queued from the old stream must not reach the new decoder.
+// Closed from a start until the new stream's media is connecting, which
+// happens only after the previous stream has stopped. Datagrams still
+// queued from the old stream must not reach the new decoder.
 let mediaOpen = false;
+
+// Bridge mode: the one session to tv-stream-connect and its control writer.
+let bridge = null, bridgeControl = null;
+// TV mode: the saved TV, a pairing link from the TV's redirect, the signed-in
+// control link and the current stream's media session.
+let tv = null, invite = null, link = null, media = null;
+let progress = -1, playing = false;
 
 // ---- Commands from the page ------------------------------------------------
 
@@ -42,16 +64,29 @@ onmessage = ({ data }) => {
       // Without WebGL2 the 2D canvas draws; deblocking and scaling are off.
       if (!renderer) context = canvas.getContext("2d", { alpha: false, desynchronized: true });
       post({ type: "picture-support", webgl: Boolean(renderer) });
+      // Loaded now so the first JPEG picture finds it ready.
+      TileDecoder.create()
+        .then((decoder) => { tiles = decoder; })
+        .catch((error) => log(`JPEG decoder unavailable: ${error.message}`));
       log(renderer ? `Drawing with WebGL2 (${renderer.describe()})` : "Drawing with a 2D canvas: WebGL2 is unavailable");
       ring = new Ring(data.audio);
-      invitation = data.invitation;
       origin = data.origin;
+      mode = data.invitation ? "bridge" : "tv";
+      invitation = data.invitation;
+      invite = data.tvInvite ?? null;
       // Connect now, so the remote, inputs and menu work before playback.
-      connect().then(() => sendControl({ op: "hdmi-status" })).catch(() => {});
+      if (mode === "bridge") connect().then(() => sendControl({ op: "hdmi-status" })).catch(() => {});
+      else firstConnect();
+      break;
+    case "pair":
+      pairWithWords(data.words);
+      break;
+    case "forget-tv":
+      forgetThisTV();
       break;
     case "start":
       settings = data.settings;
-      log(`Start: ${settings.codec}, ${settings.codec === "mjpeg" ? `quality ${settings.quality}` : `${settings.bitrate} Mb/s`}, audio ${settings.audio ? "on" : "off"}`);
+      log(`Start: ${settings.codec}, ${isJpeg(settings.codec) ? `quality ${settings.quality}` : `${settings.bitrate} Mb/s`}, audio ${settings.audio ? "on" : "off"}`);
       restarts = 0;
       start();
       break;
@@ -60,13 +95,14 @@ onmessage = ({ data }) => {
       settings = null;
       mediaOpen = false;
       resetMedia();
+      closeMedia();
       sendControl({ op: "stop" });
       break;
     case "picture":
       Object.assign(view, data.picture);
       break;
     case "control":
-      // Buttons, pointer, inputs and panel pass straight to the bridge.
+      // Buttons, pointer, inputs and panel pass straight to the TV.
       connect().then(() => sendControl(data.message)).catch(() => {});
       break;
   }
@@ -94,17 +130,259 @@ let health = { lastData: 0, lastDrawn: 0, pictures: 0, outputs: 0, stallLogged: 
 async function start() {
   mediaOpen = false;
   resetMedia();
+  closeMedia();
   try {
     await connect();
     await sendControl({ op: "start", ...settings });
   } catch (error) {
-    post({ type: "error", message: `Could not reach tv-stream-connect: ${error.message}` });
+    post({ type: "error", message: error.message });
   }
 }
 
-// ---- Transport -------------------------------------------------------------
+const peerName = () => (mode === "bridge" ? "tv-stream-connect" : "the TV");
 
 function connect() {
+  return mode === "bridge" ? connectBridge() : connectTV();
+}
+
+function sendControl(message) {
+  if (mode === "tv") return link ? link.send(message) : Promise.resolve();
+  if (!bridgeControl) return Promise.resolve();
+  // Writes queue in order; nothing waits for the bridge to read them.
+  return bridgeControl.write(encoder.encode(JSON.stringify(message) + "\n")).catch(() => {});
+}
+
+const encoder = new TextEncoder();
+
+// ---- TV mode: pairing and sign-in ------------------------------------------------
+
+async function firstConnect() {
+  try {
+    tv = (await loadTV()) ?? null;
+  } catch (error) {
+    log(`Could not read the saved TV: ${error.message}`);
+  }
+  if (!tv && !invite) {
+    post({ type: "need-tv", first: true });
+    return;
+  }
+  if (!tv) {
+    log(`Opened from the TV's pairing address, ${invite.address}`);
+    post({ type: "need-words", address: invite.address });
+    return;
+  }
+  connectTV().then(() => sendControl({ op: "hdmi-status" })).catch(() => {});
+}
+
+// Signs in with the saved key: through the TV's redirect when the page
+// came from it, otherwise at the saved address with the saved hashes.
+function connectTV() {
+  if (link) return Promise.resolve();
+  if (connecting) return connecting;
+  connecting = (async () => {
+    if (!tv) throw new LinkError("This browser is not paired with a TV.", { needTV: true });
+    const target = invite ?? { address: tv.address, pins: savedPins(tv) };
+    if (!target.pins.length) {
+      throw new LinkError("The saved connection to the TV has expired.", { needTV: true });
+    }
+    log(`Signing in to ${tv.tvName ?? "the TV"} at ${target.address}`);
+    const opened = await openLink(target.address, target.pins);
+    try {
+      tv = await signIn(opened, tv, origin, target.address);
+    } catch (error) {
+      opened.close();
+      throw error;
+    }
+    invite = null;
+    attach(opened);
+  })();
+  connecting.then(() => { connecting = null; }, (error) => {
+    connecting = null;
+    reportLinkError(error);
+  });
+  return connecting;
+}
+
+async function pairWithWords(words) {
+  if (!invite) {
+    post({ type: "need-tv" });
+    return;
+  }
+  try {
+    log(`Pairing with the TV at ${invite.address}`);
+    const opened = await openLink(invite.address, invite.pins);
+    try {
+      tv = await pair(opened, words, origin, invite.address);
+    } catch (error) {
+      opened.close();
+      throw error;
+    }
+    log(`Paired with ${tv.tvName}`);
+    invite = null;
+    attach(opened);
+    sendControl({ op: "hdmi-status" });
+  } catch (error) {
+    reportLinkError(error);
+  }
+}
+
+function attach(opened) {
+  link = opened;
+  link.listen(onEvent);
+  link.session.closed
+    .then((info) => linkClosed(opened, info.reason))
+    .catch((error) => linkClosed(opened, error.message));
+  log(`Signed in to ${tv.tvName ?? "the TV"}`);
+  post({ type: "connected", tvName: tv.tvName });
+}
+
+function linkClosed(closed, reason) {
+  if (closed !== link) return;
+  link = null;
+  log(`Connection to the TV closed${reason ? `: ${reason}` : ""}`);
+  closeMedia();
+  resetMedia();
+  if (settings) post({ type: "error", message: reason || "The connection to the TV closed.", disconnected: true });
+}
+
+// Tells the page what the user has to do.
+function reportLinkError(error) {
+  log(`TV: ${error.message}`);
+  if (error.wrongWords) {
+    post({ type: "need-words", address: invite?.address, message: error.message });
+  } else if ((error.unpaired || error.otherTV) && invite) {
+    post({ type: "need-words", address: invite.address, message: error.message });
+  } else if (error.unpaired || error.otherTV) {
+    // Pairing again needs the words, so show the first-time steps.
+    post({ type: "need-tv", first: true, message: error.message });
+  } else if (error.needTV || error.unreachable) {
+    post({ type: "need-tv", message: error.message });
+  } else {
+    post({ type: "error", message: error.message });
+  }
+}
+
+async function forgetThisTV() {
+  if (link) {
+    await link.send({ op: "unpair" });
+    link.close();
+  }
+  link = null;
+  tv = null;
+  await forgetTV().catch(() => {});
+  log("Forgot the TV");
+  post({ type: "need-tv", first: true });
+}
+
+// ---- TV mode: media ------------------------------------------------------------------
+
+function hostOf(address) {
+  const end = address.lastIndexOf(":");
+  return end > 0 ? address.slice(0, end) : address;
+}
+
+async function openMedia(port, ticket) {
+  closeMedia();
+  if (!link || !settings) return;
+  const session = new WebTransport(`https://${hostOf(tv.address)}:${port}/media`, {
+    serverCertificateHashes: certificateHashes(link.pins),
+    requireUnreliable: true,
+    congestionControl: "low-latency",
+  });
+  media = session;
+  session.closed
+    .then((info) => mediaClosed(session, info.closeCode, info.reason))
+    .catch((error) => mediaClosed(session, 1, error.message));
+  try {
+    await session.ready;
+    if (session !== media) return;
+    // Room for a large picture's burst of datagrams.
+    try { session.datagrams.incomingHighWaterMark = 8192; } catch {}
+    datagrams = session.datagrams.writable.getWriter();
+    const stream = await session.createBidirectionalStream();
+    await stream.writable.getWriter().write(encoder.encode(JSON.stringify({ op: "media", ticket }) + "\n"));
+    // The TV says why a stream ended on this stream, before closing.
+    readMediaReason(session, stream.readable);
+  } catch (error) {
+    if (session === media) onEvent({ error: `Could not open the stream: ${error.message}` });
+    return;
+  }
+  progress = -1;
+  playing = false;
+  onEvent({ state: "connecting" });
+  readDatagrams(session.datagrams.readable, onTVDatagram);
+}
+
+function closeMedia() {
+  const session = media;
+  media = null;
+  if (mode === "tv") datagrams = null;
+  try { session?.close(); } catch {}
+}
+
+const mediaReasons = new WeakMap();
+
+async function readMediaReason(session, readable) {
+  const reader = readable.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      text += value;
+      const end = text.indexOf("\n");
+      if (end >= 0) {
+        const event = JSON.parse(text.slice(0, end));
+        if (event.error) {
+          mediaReasons.set(session, event.error);
+          // The TV waits for this before closing the session itself.
+          try { session.close(); } catch {}
+        }
+        return;
+      }
+    }
+  } catch {}
+}
+
+function mediaClosed(session, code, reason) {
+  if (session !== media) return;
+  // The reason line may still be on its way when the session closes.
+  if (!mediaReasons.has(session) && !session.waitedForReason) {
+    session.waitedForReason = true;
+    setTimeout(() => mediaClosed(session, code, reason), 200);
+    return;
+  }
+  if (mediaReasons.has(session)) {
+    code = 1;
+    reason = mediaReasons.get(session);
+  }
+  media = null;
+  datagrams = null;
+  if (!settings) return;
+  if (code) onEvent({ error: reason || "The stream stopped." });
+  else onEvent({ state: "stopped" });
+}
+
+// The TV's stream worker sends HDMI progress on track 3; the bridge turned
+// it into events, so do the same here.
+function onTVDatagram(datagram, arrived) {
+  if (datagram[0] === TRACK_PROGRESS) {
+    if (datagram.length === 2 && datagram[1] <= 4 && datagram[1] !== progress) {
+      progress = datagram[1];
+      onEvent(progress === 0 ? { state: "starting" } : { state: "waiting", input: progress });
+    }
+    return;
+  }
+  if (!playing && datagram[0] <= TRACK_AUDIO && mediaOpen) {
+    playing = true;
+    onEvent({ state: "playing" });
+  }
+  onDatagram(datagram, arrived);
+}
+
+// ---- Bridge mode -----------------------------------------------------------------------
+
+function connectBridge() {
   if (connecting) return connecting;
   connecting = (async () => {
     const hash = Uint8Array.from(invitation.h.match(/../g), (byte) => parseInt(byte, 16));
@@ -114,17 +392,17 @@ function connect() {
       congestionControl: "low-latency",
     });
     session.closed
-      .then((info) => closed(session, info.reason))
-      .catch((error) => closed(session, error.message));
+      .then((info) => bridgeClosed(session, info.reason))
+      .catch((error) => bridgeClosed(session, error.message));
     await session.ready;
     // Room for a large picture's burst of datagrams.
     try { session.datagrams.incomingHighWaterMark = 8192; } catch {}
     const stream = await session.createBidirectionalStream();
-    control = stream.writable.getWriter();
+    bridgeControl = stream.writable.getWriter();
     datagrams = session.datagrams.writable.getWriter();
-    transport = session;
+    bridge = session;
     readControl(stream.readable);
-    readDatagrams(session.datagrams.readable);
+    readDatagrams(session.datagrams.readable, onDatagram);
     await sendControl({ op: "hello", token: invitation.t });
     log("Connected to tv-stream-connect");
     post({ type: "connected" });
@@ -136,20 +414,12 @@ function connect() {
   return connecting;
 }
 
-function closed(session, reason) {
-  if (session !== transport && transport) return;
-  transport = connecting = control = datagrams = null;
+function bridgeClosed(session, reason) {
+  if (session !== bridge && bridge) return;
+  bridge = connecting = bridgeControl = datagrams = null;
   log(`Connection to tv-stream-connect closed${reason ? `: ${reason}` : ""}`);
   resetMedia();
   post({ type: "error", message: reason || "The connection to tv-stream-connect closed.", disconnected: true });
-}
-
-const encoder = new TextEncoder();
-
-function sendControl(message) {
-  if (!control) return Promise.resolve();
-  // Writes queue in order; nothing waits for the bridge to read them.
-  return control.write(encoder.encode(JSON.stringify(message) + "\n")).catch(() => {});
 }
 
 async function readControl(readable) {
@@ -167,26 +437,33 @@ async function readControl(readable) {
       }
     }
   } catch {
-    // closed() reports the reason.
+    // bridgeClosed() reports the reason.
   }
 }
+
+// ---- Events from the TV or the bridge ----------------------------------------------
 
 function onEvent(event) {
   if (event.state === "relay") {
     relay = event;
     return;
   }
+  if (event.state === "media") {
+    openMedia(event.port, event.ticket);
+    return;
+  }
   if (event.log) {
     post({ type: "log", at: now(), text: `Bridge: ${event.log}` });
     return;
   }
-  if (event.error) log(`Bridge error: ${event.error}`);
+  if (event.error) log(`Error: ${event.error}`);
   else if (event.notice) log(`Notice: ${event.notice}`);
   else if (event.state && !["pointer", "panel"].includes(event.state)) {
     log(`Stream ${event.state}${event.input ? ` (HDMI ${event.input})` : ""}`);
   }
   if (event.error) {
     mediaOpen = false;
+    closeMedia();
     post({ type: "error", message: event.error });
     return;
   }
@@ -197,16 +474,16 @@ function onEvent(event) {
   post({ type: "event", event });
 }
 
-async function readDatagrams(readable) {
+async function readDatagrams(readable, deliver) {
   const reader = readable.getReader();
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) return;
-      onDatagram(value, performance.now());
+      deliver(value, performance.now());
     }
   } catch {
-    // closed() reports the reason.
+    // The session's closed promise reports the reason.
   }
 }
 
@@ -251,7 +528,7 @@ function onDatagram(datagram, arrived) {
   const track = datagram[0];
   if (!mediaOpen || datagram.length < 8 || track > TRACK_AUDIO) return;
   if (health.lastData && arrived - health.lastData > 100) {
-    log(`No data from tv-stream-connect for ${Math.round(arrived - health.lastData)} ms`);
+    log(`No data from ${peerName()} for ${Math.round(arrived - health.lastData)} ms`);
   }
   health.lastData = arrived;
   stats.bytes += datagram.length;
@@ -306,7 +583,7 @@ function onVideoPacket(packet, arrived) {
   const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
   const number = view.getUint32(0), field = view.getUint32(4), offset = view.getUint32(8);
   const length = packet.length - HEADER;
-  const sliced = settings?.codec !== "mjpeg" && field >= 0x80000000;
+  const sliced = !isJpeg(settings?.codec) && field >= 0x80000000;
   const index = (field >>> 28) & 7;
   const size = sliced ? field & 0x0fffffff : field;
   const limit = sliced ? MAX_SLICE : MAX_PICTURE;
@@ -352,14 +629,14 @@ function onVideoPacket(packet, arrived) {
   timing.receive.push(arrived - picture.firstAt);
   timing.wire.push((total * 8) / PACE_BITS_PER_MS);
   const data = pictureBuffer.subarray(0, total); // decoders copy it
-  if (settings?.codec === "mjpeg") decodeJpeg(data, number, picture.firstAt, arrived);
+  if (isJpeg(settings?.codec)) decodeJpeg(data, number, picture.firstAt, arrived);
   else decodeH264(data, picture.firstAt, arrived);
 }
 
 // A later H.264 picture builds on the lost one. The GPU encoder answers by
 // refreshing the picture from top to bottom; other senders ignore this.
 function reportLoss(number) {
-  if (!datagrams || settings?.codec === "mjpeg") return;
+  if (!datagrams || isJpeg(settings?.codec)) return;
   const message = new Uint8Array(5);
   message[0] = TRACK_FEEDBACK;
   new DataView(message.buffer).setUint32(1, number);
@@ -438,15 +715,61 @@ function decoderFailed(error) {
   }
 }
 
-// ---- MJPEG -----------------------------------------------------------------
+// ---- JPEG pictures and tile updates -----------------------------------------
 
+// tiles.wasm composes plain JPEG pictures and TVT1/TVM1 tile updates into raw
+// I420, exactly as the desktop does, and the renderer converts and deblocks
+// it on the GPU. Tile updates build on each other, so every one is applied
+// in order, even when the picture it makes is never drawn.
+let tiles = null, partialUpdates = 0;
 let jpegsInFlight = 0, newestDrawn = -1;
 
 function decodeJpeg(data, number, firstAt, completeAt) {
+  if (!renderer || !tiles) {
+    // Without WebGL2 (or before the decoder loads) only plain MJPEG plays,
+    // through the browser's own decoder and colour conversion.
+    if (settings?.codec === "mjpeg") decodeJpegImage(data, number, firstAt, completeAt);
+    else stats.skipped++;
+    return;
+  }
+  let result;
+  try {
+    result = tiles.apply(data, number);
+  } catch (error) {
+    stats.decodeErrors++;
+    logLimited("jpeg", `JPEG decoder failed: ${error.message}`);
+    return;
+  }
+  health.outputs++;
+  if (result === APPLY_FAILED) {
+    // Damaged, or a shifted copy whose reference was lost. The sender's
+    // rotating refresh repairs the picture within a few seconds.
+    stats.decodeErrors++;
+    logLimited("jpeg", `Could not apply JPEG picture ${number}`);
+    return;
+  }
+  // Wait for a complete picture. If the opening one was lost, show the
+  // partial picture after about 2 s, as the desktop does; the sender's
+  // rotating refresh completes it.
+  if (!tiles.ready && ++partialUpdates < 120) return;
+  if (partialUpdates === 120) log("No complete JPEG picture arrived; showing the partial picture");
+  const decodedAt = performance.now();
+  if (result === APPLY_SAME && !firstFrame) {
+    // A repeated picture, as from a 30 fps game: nothing to redraw.
+    shown(firstAt, completeAt, decodedAt, decodedAt);
+    return;
+  }
+  const image = tiles.picture();
+  renderer.stageI420(image, view.deblock);
+  draw(null, image.width, image.height, firstAt, completeAt, decodedAt);
+}
+
+function decodeJpegImage(data, number, firstAt, completeAt) {
   if (jpegsInFlight >= 2) { stats.skipped++; return; }
   jpegsInFlight++;
   createImageBitmap(new Blob([data], { type: "image/jpeg" }))
     .then((bitmap) => {
+      health.outputs++;
       if (newestDrawn < 0 || ((number - newestDrawn) | 0) > 0) {
         newestDrawn = number;
         draw(bitmap, bitmap.width, bitmap.height, firstAt, completeAt);
@@ -510,7 +833,8 @@ function draw(image, width, height, firstAt, completeAt, decodedAt = performance
   if (renderer) {
     renderer.draw(image, width, height, {
       ...view,
-      // The desktop deblocks GPU H.264 only, which has no in-loop filter.
+      // GPU H.264 has no in-loop filter, so its picture is filtered here.
+      // JPEG planes were filtered before conversion (stageI420).
       deblock: view.deblock && settings?.codec === "h264-gpu-60",
     });
   } else {
@@ -520,7 +844,11 @@ function draw(image, width, height, firstAt, completeAt, decodedAt = performance
     }
     context.drawImage(image, 0, 0);
   }
-  const drawnAt = performance.now();
+  shown(firstAt, completeAt, decodedAt, performance.now());
+}
+
+// Bookkeeping for a picture on screen, drawn now or unchanged.
+function shown(firstAt, completeAt, decodedAt, drawnAt) {
   if (health.lastDrawn && drawnAt - health.lastDrawn > 150) {
     log(`Picture frozen for ${Math.round(drawnAt - health.lastDrawn)} ms; meanwhile ${health.pictures} pictures arrived and the decoder returned ${health.outputs}`);
   }
@@ -544,6 +872,8 @@ function resetMedia() {
   if (waiting) { waiting.frame.close(); waiting = null; }
   fragments = [new Fragments(), new Fragments()];
   picture = { started: false };
+  tiles?.reset();
+  partialUpdates = 0;
   newestDrawn = -1;
   firstFrame = true;
   health = { lastData: 0, lastDrawn: 0, pictures: 0, outputs: 0, stallLogged: false, queueHigh: false };
@@ -586,7 +916,7 @@ setInterval(() => {
     health.queueHigh = false;
     log("Decoder caught up");
   }
-  if (settings && settings.codec !== "mjpeg" && stats.pictures > 30) {
+  if (settings && !isJpeg(settings.codec) && stats.pictures > 30) {
     if (!decoder || awaitingKey) {
       // Both copies of the opening IDR lost: only a restart recovers.
       if (restarts < 2) {
@@ -615,7 +945,7 @@ setInterval(() => {
     draw: summary(timing.draw),
     total: summary(timing.total),
     queue: decoder ? decoder.decodeQueueSize : 0,
-    decoder: settings?.codec === "mjpeg" ? "image" : preferSoftware ? "software" : "default",
+    decoder: isJpeg(settings?.codec) ? (renderer && tiles ? "WebAssembly" : "image") : preferSoftware ? "software" : "default",
     incomplete: stats.incomplete,
     missing: stats.missing,
     skipped: stats.skipped,

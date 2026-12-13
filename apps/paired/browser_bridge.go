@@ -52,42 +52,6 @@ var browserFiles embed.FS
 
 const defaultBrowserPort = 45830
 
-// Codecs the browser player can decode: whole-picture GPU H.264 through
-// WebCodecs and fixed MJPEG through createImageBitmap.
-var browserCodecs = map[string]bool{"h264-gpu-60": true, "mjpeg": true}
-
-type browserMessage struct {
-	Op      string `json:"op"`
-	Token   string `json:"token,omitempty"`
-	Codec   string `json:"codec,omitempty"`
-	Bitrate int    `json:"bitrate,omitempty"`
-	Quality int    `json:"quality,omitempty"`
-	Audio   bool   `json:"audio,omitempty"`
-	Button  string `json:"button,omitempty"`
-	// Pointer position in the TV's 1920x1080 UI coordinates, or a click.
-	X     int  `json:"x,omitempty"`
-	Y     int  `json:"y,omitempty"`
-	Click bool `json:"click,omitempty"`
-	Input int  `json:"input,omitempty"`
-	On    bool `json:"on,omitempty"`
-}
-
-// browserEvent reports to the page. Error ends the stream; Notice does not.
-type browserEvent struct {
-	State      string          `json:"state,omitempty"`
-	Input      int             `json:"input,omitempty"`
-	Error      string          `json:"error,omitempty"`
-	Notice     string          `json:"notice,omitempty"`
-	Pointer    string          `json:"pointer,omitempty"`
-	Inputs     json.RawMessage `json:"inputs,omitempty"`
-	On         *bool           `json:"on,omitempty"`
-	Sent       uint64          `json:"sent,omitempty"`
-	Dropped    uint64          `json:"dropped,omitempty"`
-	RelayMaxUs uint64          `json:"relayMaxUs,omitempty"`
-	// A line for the page's event log; logLine also prints it here.
-	Log string `json:"log,omitempty"`
-}
-
 // logLine prints a timestamped line to the bridge's terminal, in the same
 // clock format as the page's event log.
 func logLine(format string, args ...any) {
@@ -166,7 +130,9 @@ func runBrowserBridge(ctx context.Context, ip string, args []string) error {
 		return err
 	}
 	files := http.FileServerFS(static)
-	csp := "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; " +
+	// 'wasm-unsafe-eval' lets the page compile its JPEG decoder (web/tiles.wasm);
+	// JavaScript eval stays blocked.
+	csp := "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; " +
 		"connect-src 'self' https://" + addr + "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	page := &http.Server{
 		Addr:              addr,
@@ -461,77 +427,6 @@ func (b *browserBridge) request(ctx context.Context, req request) (response, str
 	return reply, address, err
 }
 
-// pointerQueue holds what the browser wants the TV pointer to do. Moves
-// coalesce: only the newest position waits while the TV answers the
-// previous message. Clicks and buttons keep their order, and a click first
-// takes any pending move with it, so it lands where the user clicked.
-type pointerQueue struct {
-	mu     sync.Mutex
-	open   bool
-	target *request
-	queue  []request
-	wake   chan struct{}
-}
-
-func newPointerQueue() *pointerQueue { return &pointerQueue{wake: make(chan struct{}, 1)} }
-
-func (p *pointerQueue) signal() {
-	select {
-	case p.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (p *pointerQueue) move(x, y int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.open {
-		return
-	}
-	p.target = &request{Absolute: true, X: x, Y: y}
-	p.signal()
-}
-
-// push queues a click or button. It returns false when no pointer stream
-// is open.
-func (p *pointerQueue) push(item request) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.open || len(p.queue) >= 16 {
-		return p.open
-	}
-	if item.Click && p.target != nil {
-		p.queue = append(p.queue, *p.target)
-		p.target = nil
-	}
-	p.queue = append(p.queue, item)
-	p.signal()
-	return true
-}
-
-func (p *pointerQueue) next() (request, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if len(p.queue) > 0 {
-		item := p.queue[0]
-		p.queue = p.queue[1:]
-		return item, true
-	}
-	if p.target != nil {
-		item := *p.target
-		p.target = nil
-		return item, true
-	}
-	return request{}, false
-}
-
-func (p *pointerQueue) setOpen(open bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.open = open
-	p.target, p.queue = nil, nil
-}
-
 // pointerLoop keeps one pointer stream open while a stream plays, and
 // reconnects after two seconds if it drops, as the desktop does. The TV
 // answers each message with whether HDMI is in front; the browser sends
@@ -763,3 +658,61 @@ func (b *browserBridge) stream(ctx context.Context, session *webtransport.Sessio
 		}
 	}
 }
+
+// runPlayerPage serves the player page on its own, as the release site will:
+// the page then pairs with the TV directly (browser_tv.go). Its origin,
+// http://localhost:PORT, is one the TV accepts by default.
+func runPlayerPage(ctx context.Context, args []string) error {
+	port := defaultBrowserPort
+	if len(args) == 2 && args[0] == "--port" {
+		n, err := strconv.Atoi(args[1])
+		if err != nil || n < 1024 || n > 65535 {
+			return errors.New("invalid --port")
+		}
+		port = n
+	} else if len(args) != 0 {
+		return errors.New("usage: tv-stream-connect player [--port PORT]")
+	}
+	static, err := fs.Sub(browserFiles, "web")
+	if err != nil {
+		return err
+	}
+	files := http.FileServerFS(static)
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	hosts := map[string]bool{addr: true, net.JoinHostPort("localhost", strconv.Itoa(port)): true}
+	// The page reaches TVs at addresses it learns at run time.
+	// 'wasm-unsafe-eval' lets the page compile its JPEG decoder (web/tiles.wasm);
+	// JavaScript eval stays blocked.
+	csp := "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; " +
+		"connect-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	page := &http.Server{
+		Addr:              addr,
+		ReadHeaderTimeout: 5 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !hosts[r.Host] || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			h := w.Header()
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+			h.Set("Cross-Origin-Embedder-Policy", "require-corp")
+			h.Set("Content-Security-Policy", csp)
+			h.Set("Referrer-Policy", "no-referrer")
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("Cache-Control", "no-store")
+			files.ServeHTTP(w, r)
+		}),
+	}
+	listener, err := net.Listen("tcp4", addr)
+	if err != nil {
+		return err
+	}
+	go func() { <-ctx.Done(); page.Close() }()
+	fmt.Printf("Player page: http://localhost:%d/\n", port)
+	fmt.Println("On the TV, choose Pair a device and open the browser address it shows. Press Ctrl+C to stop.")
+	if err := page.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+

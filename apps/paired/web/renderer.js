@@ -71,6 +71,50 @@ void main() {
   output_color = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }`;
 
+// JPEG deblocking: tools/diagnostics/jpeg-tiles/deblock.h, which the desktop
+// applies to every JPEG mode, as a fragment shader on one I420 plane. One
+// pass filters the edges across one axis: vertical edges first (axis x),
+// then horizontal ones on the result, as deblock.h does. An edge every 8
+// pixels reads three pixels each side and writes at most two, so edges never
+// overlap and each pixel computes its own result. Integer arithmetic on
+// 0-255 values matches the C code exactly (checked against it by
+// apps/paired/webtest/tiles-test.mjs).
+const JPEG_DEBLOCK = HEADER + `
+uniform sampler2D steps; // quantizer step per 16x16 luma area
+uniform int cell;        // plane pixels per step: 16 luma, 8 chroma
+uniform int across_y;    // 0: vertical edges, 1: horizontal edges
+uniform ivec2 plane_size; // the source texture can be larger (scratch)
+int value(ivec2 p) { return int(texelFetch(source_image, p, 0).r * 255.0 + 0.5); }
+int step_at(ivec2 p) { return int(texelFetch(steps, p / cell, 0).r * 255.0 + 0.5); }
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 size = plane_size;
+  int self = value(p);
+  output_color = vec4(float(self) / 255.0);
+  ivec2 axis = across_y == 1 ? ivec2(0, 1) : ivec2(1, 0);
+  int position = across_y == 1 ? p.y : p.x, extent = across_y == 1 ? size.y : size.x;
+  // The edge whose p1 p0 | q0 q1 span covers this pixel, if any.
+  int edge = (position + 2) / 8 * 8, k = position - edge;
+  if (k > 1 || edge < 8 || edge + 2 >= extent) return;
+  ivec2 q = p - k * axis;
+  int s = max(step_at(q - axis), step_at(q));
+  int alpha = min(s, 64), beta = min(s / 4, 18), tc = min(s / 8, 12);
+  if (alpha == 0) return;
+  int p0 = value(q - axis), p1 = value(q - 2 * axis), p2 = value(q - 3 * axis);
+  int q0 = value(q), q1 = value(q + axis), q2 = value(q + 2 * axis);
+  if (abs(p0 - q0) >= alpha || abs(p1 - p0) >= beta || abs(q1 - q0) >= beta) return;
+  bool ap = abs(p2 - p0) < beta, aq = abs(q2 - q0) < beta;
+  int tc2 = tc + int(ap) + int(aq);
+  int delta = clamp(((q0 - p0) * 4 + (p1 - q1) + 4) >> 3, -tc2, tc2);
+  int mean = (p0 + q0 + 1) >> 1, result = self;
+  // The C code stores p1 and q1 through uint8_t casts, which wrap.
+  if (k == -2 && ap && tc > 0) result = (p1 + clamp((p2 + mean - 2 * p1) >> 1, -tc, tc)) & 255;
+  if (k == 1 && aq && tc > 0) result = (q1 + clamp((q2 + mean - 2 * q1) >> 1, -tc, tc)) & 255;
+  if (k == -1) result = clamp(p0 + delta, 0, 255);
+  if (k == 0) result = clamp(q0 - delta, 0, 255);
+  output_color = vec4(float(result) / 255.0);
+}`;
+
 const MATRICES = {
   bt709: [1.5748, 0.1873, 0.4681, 1.8556],
   smpte170m: [1.402, 0.344136, 0.714136, 1.772],
@@ -210,13 +254,23 @@ export class GlRenderer {
 
   setup() {
     const gl = this.gl;
-    this.programs = { yuv: this.program(YUV), deblock: this.program(DEBLOCK), scale: this.program(SCALE) };
+    this.programs = {
+      yuv: this.program(YUV), deblock: this.program(DEBLOCK), scale: this.program(SCALE),
+      jpegDeblock: this.program(JPEG_DEBLOCK),
+    };
     const yuv = this.programs.yuv;
     for (const name of ["plane_y", "plane_u", "plane_v", "nv12", "range", "matrix"]) {
       yuv[name] = gl.getUniformLocation(yuv.program, name);
     }
+    const jpeg = this.programs.jpegDeblock;
+    for (const name of ["steps", "cell", "across_y", "plane_size"]) jpeg[name] = gl.getUniformLocation(jpeg.program, name);
     this.planes = [this.texture(), this.texture(gl.LINEAR), this.texture(gl.LINEAR)];
-    this.planeSize = "";
+    // JPEG deblocking: luma and chroma step maps, the half-filtered plane,
+    // and the filtered planes the YUV pass then reads.
+    this.stepMaps = [this.texture(), this.texture()];
+    this.halfFiltered = this.texture();
+    this.filtered = [this.texture(), this.texture(gl.LINEAR), this.texture(gl.LINEAR)];
+    this.planeSize = this.stepSize = this.filteredSize = "";
     this.staged = null;
     if (this.fsr) this.fsr = null, this.loadFsr();
     this.vao = gl.createVertexArray();
@@ -294,6 +348,63 @@ export class GlRenderer {
     };
   }
 
+  // Stages a JPEG picture from tiles.js: I420 planes back to back, BT.709
+  // limited range like the desktop's default colour profile. The sender puts
+  // the captured YCbCr into the JPEG unchanged. With steps, the planes are
+  // deblocked first. Nothing is copied: call draw(null, ...) before the data
+  // changes.
+  stageI420({ width, height, data, steps }, deblock) {
+    const luma = width * height, chroma = luma / 4;
+    this.staged = {
+      nv12: false, width, height, source: data,
+      layout: [{ offset: 0, stride: width }, { offset: luma, stride: width / 2 }, { offset: luma + chroma, stride: width / 2 }],
+      matrix: MATRICES.bt709, fullRange: false, steps: deblock ? steps : null,
+    };
+  }
+
+  // Filters the uploaded I420 planes into this.filtered (JPEG_DEBLOCK).
+  deblockPlanes(f, cw, ch) {
+    const gl = this.gl, program = this.programs.jpegDeblock;
+    const size = `${f.steps.cells}x${f.steps.rows}`;
+    [f.steps.luma, f.steps.chroma].forEach((map, i) => {
+      gl.bindTexture(gl.TEXTURE_2D, this.stepMaps[i]);
+      if (size !== this.stepSize) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, f.steps.cells, f.steps.rows, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, f.steps.cells, f.steps.rows, gl.RED, gl.UNSIGNED_BYTE, map);
+    });
+    this.stepSize = size;
+    const planeSize = `${f.width}x${f.height}`;
+    if (planeSize !== this.filteredSize) {
+      this.filteredSize = planeSize;
+      [[this.halfFiltered, f.width, f.height], [this.filtered[0], f.width, f.height],
+        [this.filtered[1], cw, ch], [this.filtered[2], cw, ch]].forEach(([texture, w, h]) => {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+      });
+    }
+    gl.useProgram(program.program);
+    gl.uniform1i(program.source, 0);
+    gl.uniform1i(program.steps, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    for (let i = 0; i < 3; i++) {
+      const [w, h] = i ? [cw, ch] : [f.width, f.height];
+      gl.viewport(0, 0, w, h);
+      gl.uniform1i(program.cell, i ? 8 : 16);
+      gl.uniform2i(program.plane_size, w, h);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.stepMaps[i ? 1 : 0]);
+      // The half-filtered texture is luma-sized; chroma uses its corner.
+      for (const [axis, from, to] of [[0, this.planes[i], this.halfFiltered], [1, this.halfFiltered, this.filtered[i]]]) {
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, from);
+        gl.uniform1i(program.across_y, axis);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return this.filtered;
+  }
+
   uploadStaged() {
     const gl = this.gl, f = this.staged;
     this.staged = null;
@@ -310,10 +421,11 @@ export class GlRenderer {
       gl.bindTexture(gl.TEXTURE_2D, this.planes[i]);
       if (size !== this.planeSize) gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, gl.UNSIGNED_BYTE, null);
       gl.pixelStorei(gl.UNPACK_ROW_LENGTH, f.layout[i].stride / bytesPerPixel);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, format, gl.UNSIGNED_BYTE, this.buffer, f.layout[i].offset);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, format, gl.UNSIGNED_BYTE, f.source ?? this.buffer, f.layout[i].offset);
     }
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     this.planeSize = size;
+    const planes = f.steps ? this.deblockPlanes(f, cw, ch) : this.planes;
 
     const yuv = this.programs.yuv;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
@@ -322,7 +434,7 @@ export class GlRenderer {
     gl.useProgram(yuv.program);
     for (let i = 0; i < 3; i++) {
       gl.activeTexture(gl.TEXTURE0 + i);
-      gl.bindTexture(gl.TEXTURE_2D, this.planes[f.nv12 && i === 2 ? 1 : i]);
+      gl.bindTexture(gl.TEXTURE_2D, planes[f.nv12 && i === 2 ? 1 : i]);
     }
     gl.uniform1i(yuv.plane_y, 0);
     gl.uniform1i(yuv.plane_u, 1);
@@ -337,7 +449,7 @@ export class GlRenderer {
   }
 
   // Sizes in device pixels. output is the picture's area on screen. With
-  // image null, draws the frame stage() copied.
+  // image null, draws the frame stage() or stageI420() staged.
   draw(image, width, height, { deblock, scaling, outputWidth, outputHeight }) {
     if (this.lost) return;
     const gl = this.gl;

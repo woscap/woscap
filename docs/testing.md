@@ -33,7 +33,7 @@ beanjar viewer open b5 --remote
 The Bazzite trial runs Beanjar in a rootless Debian 13 Podman container named
 `tv-stream-beanjar-lab`. Run `tools/dev/beanjar.sh` from the repo to open the
 browser viewer. Select **b5** and use the viewer's remote to open **TV Stream**
-and choose **Pair a computer**. Enter the displayed words when prompted.
+and choose **Pair a device**. Enter the displayed words when prompted.
 
 ```sh
 tools/dev/tv.sh pair 127.0.1.1
@@ -42,9 +42,31 @@ tools/dev/tv.sh 127.0.1.1 --hdmi-status
 tools/dev/desktop.sh run-paired 127.0.1.1
 ```
 
-The launcher forwards the browser and TCP control ports over host loopback.
+The launcher forwards the viewer and TCP control ports over host loopback.
 Use the explicit address for the VM. This setup covers pairing and control
 requests. Video playback also needs the media UDP path and a working capture source.
+
+For the browser player, the launcher gives the host's loopback the VM's NAT
+address, 10.0.2.15, until the next reboot (`nmcli device modify`, no sudo; the
+saved `lo` profile is unchanged). It relays UDP 45821 and 45823, and TCP 45822
+to the VM's port 80, from there into the VM (`tools/dev/beanjar-relay.py`);
+a rootless host cannot bind port 80. Allow the player's origin on the VM's
+controller, then open `http://10.0.2.15:45822`. It waits until the app shows
+its pairing words. `tv.local` does not cross the VM's NAT; test the
+name on the B5. Native tools still use 127.0.1.1 for TCP 45820.
+
+```sh
+tv-stream-connect player --port 45831
+podman exec tv-stream-beanjar-lab beanjar shell b5 -- sh -c \
+  'A=/media/developer/apps/usr/palm/applications/org.webosbrew.tvstream4k;
+   $A/bin/tv-stream-control local $A/.tv-stream-state browser-origins "[\"http://localhost:45831\"]"'
+```
+
+Beanjar has no SSH port on the host. To run `tools/dev/tv.sh install` or
+`check` against it, put an `ssh` wrapper first in `PATH` that runs the
+command for `root@127.0.1.1` with
+`podman exec -i tv-stream-beanjar-lab beanjar shell b5 -- sh -c "$cmd"`.
+The 2026-12-12 trial installed 0.2.13 with browser pairing that way.
 
 On the Bazzite host, use
 `podman exec tv-stream-beanjar-lab beanjar list --local` to check the VM.

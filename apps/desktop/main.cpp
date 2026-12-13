@@ -62,6 +62,7 @@ constexpr char pair_log_name[] = "tv-stream-pair.log";
 constexpr char discovery_log_name[] = "tv-stream-discovery.log";
 constexpr char known_log_name[] = "tv-stream-known.log";
 constexpr char connection_log_name[] = "tv-stream-connection.log";
+constexpr char report_log_name[] = "tv-stream-report.log";
 volatile std::sig_atomic_t interrupted = 0;
 
 void interrupt(int)
@@ -986,6 +987,8 @@ int main(int argc, char** argv)
         Sender hdmi_query;
         Sender hdmi_switch;
         Sender button_sender;
+        Sender report_sender;
+        std::string report_status;
         std::deque<std::string> button_queue;
         std::string button_error;
         std::string button_address;
@@ -1258,6 +1261,13 @@ int main(int argc, char** argv)
             if (SDL_SetWindowFullscreen(window, !fullscreen))
                 fullscreen = !fullscreen;
         };
+        // TV report: read-only facts about the TV for diagnosing other models.
+        auto start_report = [&](bool hw_encoder) {
+            std::error_code failed;
+            std::filesystem::create_directories("reports", failed);
+            report_status = report_sender.tv_report(launcher, address.data(), hw_encoder, "reports", report_log_name)
+                ? "Making the TV report…" : report_sender.error();
+        };
         auto request_panel = [&](bool on) {
             panel_requested_on = on;
             panel_request_address = address.data();
@@ -1499,6 +1509,17 @@ int main(int argc, char** argv)
             }
             if (hdmi_recovery && SDL_GetTicks() >= next_hdmi_refresh)
                 request_hdmi_status();
+            const bool report_was_active = report_sender.active();
+            report_sender.poll();
+            if (report_was_active && !report_sender.active()) {
+                std::ifstream file(report_log_name);
+                const std::string log{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+                const std::string saved = last_log_line(log, "REPORT_SAVED\t");
+                report_status = report_sender.error().empty() && !saved.empty()
+                    ? "Saved " + saved.substr(sizeof("REPORT_SAVED\t") - 1) + ". Read it before sharing it."
+                    : helper_error(report_log_name, report_sender.error().empty()
+                          ? "The TV report was not saved. See tv-stream-report.log." : report_sender.error());
+            }
             const bool panel_was_active = panel.active();
             panel.poll();
             if (panel_was_active && !panel.active()) {
@@ -1721,6 +1742,19 @@ int main(int argc, char** argv)
                         ImGui::TextDisabled("%s", hdmi_switch_error.c_str());
                     ImGui::EndMenu();
                 }
+                if (ImGui::BeginMenu("TV report")) {
+                    ImGui::BeginDisabled(report_sender.active() || sender.active());
+                    if (ImGui::MenuItem("Save TV report"))
+                        start_report(false);
+                    if (ImGui::MenuItem("Save TV report with hardware encoder details"))
+                        start_report(true);
+                    ImGui::EndDisabled();
+                    if (sender.active())
+                        ImGui::TextDisabled("Stop the stream to make a TV report.");
+                    if (!report_status.empty())
+                        ImGui::TextDisabled("%s", report_status.c_str());
+                    ImGui::EndMenu();
+                }
                 if (ImGui::BeginMenu("Volume")) {
                     if (ImGui::MenuItem("Volume up"))
                         press_button("VOLUMEUP");
@@ -1759,7 +1793,7 @@ int main(int argc, char** argv)
                     if (checking_pairings) {
                         ImGui::TextUnformatted("Checking saved TVs…");
                     } else {
-                        ImGui::TextWrapped("On the TV, open TV Stream and choose Pair a computer.");
+                        ImGui::TextWrapped("On the TV, open TV Stream and choose Pair a device.");
                         ImGui::Spacing();
                         ImGui::BeginDisabled(pairing.active());
                         for (const auto& [ip, name] : discovered_tvs) {

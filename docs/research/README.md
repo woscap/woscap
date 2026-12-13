@@ -27,6 +27,7 @@ Older SSH launchers can send unencrypted media. Use the
 | Question | Measurements and tools |
 | --- | --- |
 | How fast is GPU H.264? | [Latency and optimization](gpu.md), [Vulkan sender](../../tools/diagnostics/gpu-mpeg2/README.md), [PyroWave comparison](../pyrowave-benchmark.md) |
+| Which LG TVs can run the GPU encoder? | [GPUs by model](lg-tv-gpus.md), [portability](gpu.md#portability-to-other-mali-gpus-2026-12-12), [format diagnostic](../tv-capabilities.md) |
 | Which software path fits the CPU? | [Shared x264](../../tools/diagnostics/x264-shared/README.md), [early TCP test](../../tools/diagnostics/x264-live/README.md), [yah264](../../tools/diagnostics/yah264/README.md), [Kvazaar](../../tools/diagnostics/kvazaar-shared/README.md) |
 | What limits MJPEG? | [Shared sender](../../tools/diagnostics/jpeg-shared/README.md), [in-process prototype](../../tools/diagnostics/direct-mjpeg/README.md), [frame budget](../../tools/diagnostics/direct-mjpeg/1080p60-budget.md), [TurboJPEG quality](../../tools/diagnostics/turbojpeg-quality/README.md) |
 | Can we reuse unchanged regions? | [JPEG tiles](../../tools/diagnostics/jpeg-tiles/README.md), [shifted-copy replay](jpeg-replay.md), [temporal tiles](../../tools/diagnostics/temporal-tiles/README.md) |

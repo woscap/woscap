@@ -2,7 +2,8 @@
 # Build, package, update and control TV Stream on the TV.
 #
 #   tv.sh build | test | capture       build or test the paired tools (containers)
-#   tv.sh package                      build the IPK (needs H264_GPU_BINARY)
+#   tv.sh build-ipk [--ares]          build a complete TV package in Podman
+#   tv.sh package [--ares]            package existing outputs with H264_GPU_BINARY
 #   tv.sh check TV_IP                  read-only: what is out of date, and where
 #   tv.sh deploy TV_IP [--build] [--gpu FILE]   update binaries over SSH
 #   tv.sh install TV_IP [IPK] [--build --gpu FILE]  install an IPK and restart
@@ -41,12 +42,23 @@ case "${1:-}" in
         exec "$here/tv-check.sh" "${@:2}"
         ;;
     help|--help|-h)
-        sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,/^set -/ { /^#/p; }' "$0" | sed 's/^# \{0,1\}//'
         ;;
     test)
         go_in_container go test -mod=readonly ./...
         ;;
-    package)
+    build-ipk|package)
+        if (( $# > 2 )) || [[ $# == 2 && $2 != --ares ]]; then
+            echo "Usage: $0 $1 [--ares]" >&2
+            exit 2
+        fi
+        if [[ $1 == build-ipk ]]; then
+            exec "$root/tools/tv-build/build.sh" "${@:2}"
+        fi
+        if [[ ${2:-} == --ares ]] && ! command -v ares-package >/dev/null; then
+            echo "Install ares-cli-rs and put ares-package on PATH." >&2
+            exit 1
+        fi
         exec "$here/tv-package.sh" "${@:2}"
         ;;
     *)

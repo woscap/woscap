@@ -83,7 +83,7 @@ func loadTV(dir, ip string) (savedTV, error) {
 			if known, ok := findPairedAddress(dir, ip); ok {
 				return known, nil
 			}
-			return tv, errors.New("TV is not paired. Open TV Stream on the TV and choose Pair a computer.")
+			return tv, errors.New("TV is not paired. Open TV Stream on the TV and choose Pair a device.")
 		}
 		return tv, err
 	}
@@ -424,6 +424,9 @@ func parseSenderArgs(args []string) (request, error) {
 		case "--hdmi-status":
 			req.Op = "hdmi-status"
 			continue
+		case "--report-hw-encoder":
+			req.Report = "hw-encoder"
+			continue
 		}
 		if len(args) == 0 {
 			return req, fmt.Errorf("missing value for %s", key)
@@ -465,6 +468,8 @@ func parseSenderArgs(args []string) (request, error) {
 				return req, fmt.Errorf("unknown remote button %s", value)
 			}
 			req.Op, req.Button = "button", value
+		case "--report":
+			req.Op, req.reportPath = "report", value
 		default:
 			return req, fmt.Errorf("unknown option %s", key)
 		}
@@ -496,6 +501,9 @@ func requestTV(ctx context.Context, ip string, args []string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if req.Op == "report" {
+		return requestReport(ctx, id, tv, req)
 	}
 	if req.Op == "start" {
 		if req.Source == "" {

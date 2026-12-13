@@ -19,14 +19,16 @@ The page and the WebTransport endpoint listen only on `127.0.0.1`. The
 printed URL carries the certificate hash and a random token in its fragment.
 The page stores them for the tab and removes the fragment. The bridge
 certificate is ECDSA P-256 and valid for 10 days. The page sends no-store,
-a strict CSP and the COOP and COEP headers. The bridge accepts only its own
+a strict CSP (`'wasm-unsafe-eval'` only for the JPEG decoder) and the COOP and COEP headers. The bridge accepts only its own
 origin and Host. TV builds exclude the bridge and WebTransport.
 
 **Design rules** (lightweight, non-blocking):
 
 - No framework, build step or third-party script: static files embedded in
   the helper. The only outside code is AMD's FSR 1 header pair, fetched by
-  the worker the first time FSR is chosen.
+  the worker the first time FSR is chosen. The one compiled file,
+  `web/tiles.wasm`, is committed; `apps/paired/wasm/build.sh` rebuilds it
+  (see JPEG below), so ordinary builds need no WebAssembly toolchain.
 - The page thread only handles controls. A module worker owns WebTransport,
   both reassembly layers, loss feedback, WebCodecs and an OffscreenCanvas.
   It draws each picture as soon as it decodes. There is no frame queue, and
@@ -46,8 +48,25 @@ origin and Host. TV builds exclude the bridge and WebTransport.
   new stream connecting. The bridge reports that only once the old stream
   has stopped, so the old stream's queued pictures never reach the new
   decoder.
-- MJPEG decodes with `createImageBitmap`, with at most two pictures in
-  flight. A busy decoder skips a picture rather than queueing it.
+- **JPEG** (adaptive tiles, the default format, and fixed MJPEG) decodes in
+  WebAssembly: `web/tiles.wasm` is the desktop's own `tile-decoder.h` and
+  libjpeg-turbo 2.1.4 (the TV's version), built by
+  `apps/paired/wasm/build.sh`. It composes tile updates into raw I420
+  without colour conversion, so the renderer converts with BT.709 limited
+  range like the desktop. `createImageBitmap` would have converted with
+  JPEG's BT.601 full range and blended chroma across atlas neighbours.
+  Every update is applied in order, because tiles build on earlier ones;
+  an update that changes nothing is not redrawn. Deblocking runs on the GPU
+  as a port of `deblock.h` (`JPEG_DEBLOCK` in `renderer.js`) on the planes
+  before conversion. Without WebGL2 only fixed MJPEG plays, through
+  `createImageBitmap`.
+- **Checks (2026-12-12, PC):** on recorded game, menu and shifted-copy pan
+  streams (1,043 updates), the WASM decoder matched the native
+  `tile-decoder.h` bit for bit, and the GPU filter matched `deblock.h`
+  exactly in headless Chromium (`webtest/tiles-test.mjs`, recordings from
+  `webtest/capture-tiles.py`). In Chromium on the RX 6750 XT, decoding a
+  full-motion game update took 6.4 ms mean (p95 9 ms) on the worker thread,
+  and upload plus GPU filtering 0.5 ms. Not yet streamed from the TV.
 - The interface uses plain labels, neutral colours and one accent. Status
   text appears only while something is pending or failing. Statistics stay
   hidden until requested.
@@ -59,10 +78,18 @@ the newest position waits while the TV answers the previous message. A click
 takes the pending move with it, so it lands where the user clicked. The TV
 reports HDMI or TV UI with each reply. Moves go to the TV only while its own
 screens are in front. The system cursor is the pointer, because the TV maps
-1920x1080 coordinates one to one. It hides after 5 s still. The page's
+1920x1080 coordinates one to one. Over the TV's screens it takes the shape of
+the TV's drop pointer at the picture's scale, hotspot on the tip, so the two
+overlap when they agree. It hides after 5 s still. The page's
 context menu mirrors the desktop's: Home, Back, inputs with their labels and
-signal state, volume, TV panel off and full screen. An **Input** list in the
-toolbar also switches HDMI. Inputs refresh when the menu opens and when the
+signal state, volume, TV panel off and full screen. The bar groups the TV's keys
+(Back, Home, Input) and the stream (Start, format, bitrate or quality,
+scaling, deblocking, sound; the format's tooltip describes the chosen format), shows the TV's name and stream in the middle, and
+ends with Full screen and **More**: Stats for nerds (a panel floating over the
+picture, with the event log), TV panel off, Save event log, Source code and
+Report a bug (shown when `REPOSITORY` in `main.js` is set; the issue is
+prefilled with the browser, settings, stats and recent events), and Forget
+this TV. Inputs refresh when the menu opens and when the
 pointer reports a change of foreground.
 
 **Statistics.** Per picture, the worker measures **receive** (first to last
@@ -267,8 +294,8 @@ complete access unit per encoded video chunk.
 Start with fixed MJPEG, then H.264 via WebCodecs and PCM via AudioWorklet.
 Reassemble in a worker, bound queues and discard late pictures. After loss,
 resume dependent H.264 decoding at a valid recovery point. Offer only the
-intersection of TV capabilities and tested browser decoders. Defer tiled
-JPEG, GPU effects and interpolation until the baseline passes.
+intersection of TV capabilities and tested browser decoders. Adaptive JPEG
+tiles are now the default format; defer interpolation.
 
 ## Decision test
 

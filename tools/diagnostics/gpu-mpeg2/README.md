@@ -429,6 +429,13 @@ Before the threshold change, at 1440p30 the B5 averaged 22.1 ms of GPU time and 
 30.0 fps. `tv-1440p.sh` measures this, and `record-1440p.sh` saves raw 1440p captures.
 [Results](../../../docs/research/1440p.md#gpu-h264-at-1440p30)
 
+## Other Mali GPUs
+
+The shaders assume 16-wide subgroups (Valhall). `malioc-targets.sh` and
+`malioc-estimate.py` compare the live shaders' cost on other Mali GPUs.
+[Results and the Bifrost problem](../../../docs/research/gpu.md#portability-to-other-mali-gpus-2026-12-12),
+[which LG TVs have which GPU](../../../docs/research/lg-tv-gpus.md).
+
 ## Conclusion
 
 Splitting H.264 between GPU and CPU sustains live 1080p60 on this TV, which

@@ -5,54 +5,117 @@
 <title>TV Stream</title>
 <style>
   :root { color-scheme: dark; background: #10171e; color: #f0f5f7; font: 28px system-ui, sans-serif; }
+  [hidden] { display: none !important; }
   body { margin: 7vh 8vw; }
   main { max-width: 1000px; }
-  header { display: flex; align-items: center; gap: 24px; }
+  main.wide { max-width: 1500px; }
+  header { display: flex; align-items: center; gap: 24px; margin-bottom: 8px; }
   h1 { font-size: 1.8rem; margin: 0; }
-  h2 { font-size: 1rem; margin-top: 1.4em; }
-  p { line-height: 1.4; }
-  button { font: inherit; min-height: 75px; padding: 0 26px; margin: 0 12px 12px 0;
+  h2 { font-size: 1.2rem; margin: 0 0 .6em; }
+  h3 { font-size: .8rem; margin: 0 0 .5em; color: #8fa3ad; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  p { line-height: 1.4; margin: 0 0 .8em; }
+  hr { border: 0; border-top: 2px solid #23323e; margin: 40px 0 32px; }
+  button { font: inherit; min-height: 75px; padding: 0 26px; margin: 0 12px 0 0;
     background: #23323e; color: #f0f5f7; border: 0; border-radius: 8px; }
   button.primary { background: #a3e7e2; color: #10171e; }
   button:focus { outline: 4px solid white; outline-offset: 4px; }
   button:disabled { opacity: .6; }
-  #words { font-size: 2rem; color: #a3e7e2; font-weight: 700; letter-spacing: .03em; }
-  #networks { display: grid; grid-template-columns: max-content 1fr; gap: 8px 28px; }
-  #networks dd { margin: 0; color: #d6e7eb; font-variant-numeric: tabular-nums; }
-  #networks dd span { display: block; }
-  .computer { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; }
+  .actions { margin-top: 32px; }
+  #status:empty, #pair-status:empty { display: none; }
+  #status { color: #d6e7eb; margin-top: 24px; }
+
+  /* Paired devices: one row each, its kind under its name, Forget on the right. */
+  #devices { display: flex; flex-direction: column; gap: 12px; }
+  .device { display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    padding: 14px 14px 14px 24px; background: #172029; border-radius: 10px; }
+  .device-name { display: block; font-weight: 600; }
+  .device-kind { display: block; font-size: .75rem; color: #8fa3ad; margin-top: 2px; }
+  .device button { margin: 0; min-height: 60px; flex: none; }
+
+  /* Pairing: numbered steps for a browser, the TV's addresses, the words. */
+  #pairing h1 { margin-bottom: 40px; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps > li { display: grid; grid-template-columns: 64px 1fr; gap: 0 24px; margin-bottom: 44px; }
+  .num { width: 64px; height: 64px; border-radius: 50%; background: #a3e7e2; color: #10171e;
+    font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .step-text { font-size: 1.1rem; line-height: 64px; margin: 0; }
+  #addresses { grid-column: 2; margin-top: 16px; border-collapse: collapse; font-size: 1.05rem; }
+  #addresses th { text-align: left; font-size: .8rem; font-weight: 600; color: #a9bcc5; padding: 0 48px 10px 0; }
+  #addresses td { padding: 14px 48px 14px 0; border-top: 2px solid #23323e; vertical-align: top;
+    font-variant-numeric: tabular-nums; }
+  #addresses .url, #addresses .ip { color: #a3e7e2; font-weight: 700; }
+  #addresses .network { color: #e3edf0; }
+  #words { grid-column: 2; font-size: 2.6rem; color: #a3e7e2; font-weight: 700; letter-spacing: .03em; margin: 12px 0 8px; }
+  #expires { grid-column: 2; color: #a9bcc5; font-size: .85rem; font-variant-numeric: tabular-nums; margin: 0; }
+  #pair-status { font-size: 1.1rem; }
 </style>
 <main>
-  <header><img src="icon.png" width="80" height="80" alt=""><h1>TV Stream</h1></header>
-  <p>Pair a computer to stream this TV’s HDMI input over your local network.</p>
-  <button id="pair" class="primary" disabled>Pair a computer</button>
-  <button id="retry" class="primary" hidden>Retry setup</button>
-  <section aria-live="polite">
-    <p id="words" hidden></p>
-    <p id="status" role="status"></p>
+  <header id="brand"><img src="icon.png" width="80" height="80" alt=""><h1>TV Stream</h1></header>
+
+  <!-- Home: pair a new device, and the devices already paired. -->
+  <section id="home">
+    <div class="actions">
+      <button id="pair" class="primary" disabled>Pair a device</button>
+      <button id="retry" class="primary" hidden>Retry setup</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div id="device-section" hidden>
+      <hr>
+      <h2>Paired devices</h2>
+      <div id="devices"></div>
+    </div>
   </section>
-  <section id="network-section" hidden>
-    <h2>TV addresses</h2>
-    <dl id="networks"></dl>
-  </section>
-  <section id="computer-section" hidden>
-    <h2>Paired computers</h2>
-    <div id="computers"></div>
+
+  <!-- Pairing: shown until Cancel, the window closing, or a new device pairing. -->
+  <section id="pairing" aria-labelledby="pairing-title" hidden>
+    <h1 id="pairing-title">Pair a device</h1>
+    <p id="pair-status" role="status" aria-live="polite"></p>
+    <ol class="steps" id="pair-details" hidden>
+      <li>
+        <span class="num">1</span>
+        <p class="step-text" id="open-text">Open one of these addresses in your browser:</p>
+        <table id="addresses">
+          <thead><tr><th class="url-col">Address</th><th>IP address</th><th>Network</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </li>
+      <li>
+        <span class="num">2</span>
+        <p class="step-text">Enter these words when the browser asks for them:</p>
+        <p id="words"></p>
+        <p id="expires"></p>
+      </li>
+    </ol>
+    <div class="actions">
+      <button id="cancel">Cancel</button>
+    </div>
   </section>
 </main>
 <script>
-  const pair = document.getElementById('pair');
-  const retry = document.getElementById('retry');
-  const words = document.getElementById('words');
-  const status = document.getElementById('status');
-  const computers = document.getElementById('computers');
-  const section = document.getElementById('computer-section');
-  const networkSection = document.getElementById('network-section');
-  const networks = document.getElementById('networks');
+  const $ = function (id) { return document.getElementById(id); };
+  const home = $('home');
+  const pairing = $('pairing');
+  const pair = $('pair');
+  const retry = $('retry');
+  const cancel = $('cancel');
+  const status = $('status');
+  const pairStatus = $('pair-status');
+  const pairDetails = $('pair-details');
+  const words = $('words');
+  const expires = $('expires');
+  const devices = $('devices');
+  const deviceSection = $('device-section');
+  const brand = $('brand');
+  const main = document.querySelector('main');
+  const addresses = document.querySelector('#addresses tbody');
+  const addressTable = $('addresses');
+  const openText = $('open-text');
   const helper = '/media/developer/apps/usr/palm/applications/org.webosbrew.tvstream4k/manage.sh';
-  const requests = new Set();
-  let expiry;
+  const PAIRING_MS = 120000;
+  let session = 0; // the pairing in progress; 0 when none
+  let known = null; // device keys before pairing began
   let refresh;
+  let countdown;
 
   function request(action, key, done) {
     if (typeof PalmServiceBridge !== 'function') {
@@ -60,13 +123,11 @@
       return;
     }
     if (key && !/^[0-9a-f]{64}$/.test(key)) {
-      done(new Error('Invalid computer identity.'));
+      done(new Error('Invalid device identity.'));
       return;
     }
     const bridge = new PalmServiceBridge();
-    requests.add(bridge);
     bridge.onservicecallback = function (message) {
-      requests.delete(bridge);
       let result;
       try {
         const response = JSON.parse(message);
@@ -97,110 +158,193 @@
       status.textContent = '';
       pair.disabled = false;
       pair.focus();
-      showComputers(false);
+      loadDevices(function (error, list) {
+        if (error) status.textContent = error.message;
+        else showDevices(list);
+      });
     });
   }
 
-  function showComputers(interactive) {
-    request('computers', '', function (error, peers) {
-      if (error) {
-        if (interactive) status.textContent = error.message;
-        return;
-      }
-      const active = document.activeElement;
-      if (!interactive && computers.contains(active)) return;
-      computers.replaceChildren();
-      Object.keys(peers).forEach(function (key) {
-        const peer = peers[key];
-        const row = document.createElement('div');
-        row.className = 'computer';
-        const label = document.createElement('span');
-        label.textContent = peer.name || 'Paired computer';
-        const forget = document.createElement('button');
-        forget.textContent = 'Forget';
-        forget.setAttribute('aria-label', 'Forget ' + label.textContent);
-        forget.onclick = function () {
-          request('forget', key, function (error) {
-            status.textContent = error ? error.message : 'Computer forgotten.';
-            showComputers(true);
+  // ---- Paired devices: computers and browsers in one list ----------------------
+
+  function loadDevices(done) {
+    request('computers', '', function (error, computers) {
+      if (error) { done(error); return; }
+      request('browsers', '', function (error, browsers) {
+        if (error) { done(error); return; }
+        const list = [];
+        Object.keys(computers).forEach(function (key) {
+          list.push({key: key, forget: 'forget', name: computers[key].name || 'Computer', kind: 'Computer'});
+        });
+        Object.keys(browsers).forEach(function (key) {
+          const entry = browsers[key];
+          list.push({key: 'b' + key, id: key, forget: 'browser-forget', name: entry.name || 'Browser',
+                     kind: 'Browser' + (entry.origin ? ' · ' + entry.origin : '')});
+        });
+        done(null, list);
+      });
+    });
+  }
+
+  function showDevices(list) {
+    const focused = devices.contains(document.activeElement);
+    devices.replaceChildren();
+    list.forEach(function (device) {
+      const row = document.createElement('div');
+      row.className = 'device';
+      const label = document.createElement('div');
+      const name = document.createElement('span');
+      name.className = 'device-name';
+      name.textContent = device.name;
+      const kind = document.createElement('span');
+      kind.className = 'device-kind';
+      kind.textContent = device.kind;
+      label.append(name, kind);
+      const forget = document.createElement('button');
+      forget.textContent = 'Forget';
+      forget.setAttribute('aria-label', 'Forget ' + device.name);
+      forget.onclick = function () {
+        forget.disabled = true;
+        request(device.forget, device.id || device.key, function (error) {
+          status.textContent = error ? error.message : device.name + ' forgotten.';
+          loadDevices(function (loadError, next) {
+            if (!loadError) showDevices(next);
             pair.focus();
           });
-        };
-        row.append(label, forget);
-        computers.append(row);
-      });
-      section.hidden = Object.keys(peers).length === 0;
+        });
+      };
+      row.append(label, forget);
+      devices.append(row);
     });
+    deviceSection.hidden = list.length === 0;
+    if (focused && !devices.contains(document.activeElement)) pair.focus();
   }
 
-  function showInterfaces() {
-    request('interfaces', '', function (error, interfaces) {
-      if (words.hidden) return;
-      networks.replaceChildren();
-      networkSection.hidden = false;
-      if (error || !interfaces.length) {
-        const message = document.createElement('dt');
-        message.textContent = error ? 'Could not read the TV’s network interfaces.' : 'No network interfaces found.';
-        networks.append(message, document.createElement('dd'));
-        return;
-      }
-      interfaces.forEach(function (network) {
-        const label = document.createElement('dt');
-        label.textContent = network.label ? network.label + ' (' + network.name + ')' : network.name;
-        const values = document.createElement('dd');
-        const addresses = network.addresses.length ? network.addresses : ['No IPv4 address'];
-        addresses.forEach(function (address) {
-          const value = document.createElement('span');
-          value.textContent = address;
-          values.append(value);
-        });
-        networks.append(label, values);
-      });
-    });
+  // ---- Pairing view ---------------------------------------------------------------
+
+  function showView(view) {
+    home.hidden = view !== home;
+    pairing.hidden = view !== pairing;
+    // The pairing view is all instructions: no logo, room for the table.
+    brand.hidden = view === pairing;
+    main.classList.toggle('wide', view === pairing);
   }
 
   function begin() {
-    clearTimeout(expiry);
-    clearInterval(refresh);
-    words.hidden = true;
-    networkSection.hidden = true;
-    pair.disabled = true;
-    status.textContent = 'Starting TV Stream…';
-    request('pair', '', function (error, result) {
-      pair.disabled = false;
-      pair.focus();
-      if (error) {
-        status.textContent = error.message;
-        return;
-      }
-      words.textContent = result.words;
-      words.hidden = false;
-      status.textContent = 'Enter these words on your computer.';
-      showInterfaces();
-      refresh = setInterval(function () { showComputers(false); }, 4000);
-      expiry = setTimeout(function () {
-        words.hidden = true;
-        networkSection.hidden = true;
-        clearInterval(refresh);
-        status.textContent = 'Pairing window closed.';
-        showComputers(false);
-      }, 120000);
+    const mine = ++session;
+    status.textContent = '';
+    pairDetails.hidden = true;
+    pairStatus.textContent = 'Starting TV Stream…';
+    showView(pairing);
+    // webOS turns the remote's Back into history.back(): one history entry
+    // for this view makes Back cancel pairing instead of leaving the app.
+    if (!(history.state && history.state.pairing)) history.pushState({pairing: true}, '');
+    cancel.focus();
+    // Remember who is paired now; a new entry means pairing succeeded.
+    loadDevices(function (error, list) {
+      if (mine !== session) return;
+      known = error ? null : new Set(list.map(function (device) { return device.key; }));
+      request('pair', '', function (error, result) {
+        if (mine !== session) return;
+        if (error) {
+          pairStatus.textContent = error.message;
+          return;
+        }
+        pairStatus.textContent = '';
+        words.textContent = result.words;
+        showAddresses(mine, result);
+        pairDetails.hidden = false;
+        const end = Date.now() + PAIRING_MS;
+        tick(end);
+        countdown = setInterval(function () { tick(end); }, 1000);
+        refresh = setInterval(function () { watch(mine); }, 2000);
+      });
     });
   }
 
+  function tick(end) {
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    expires.textContent = 'These words work for ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' more.';
+    if (left === 0) finish('The pairing window closed. Choose Pair a device to try again.');
+  }
+
+  // Polls the paired devices; a new one ends pairing.
+  function watch(mine) {
+    loadDevices(function (error, list) {
+      if (error || mine !== session || !known) return;
+      const added = list.filter(function (device) { return !known.has(device.key); });
+      if (added.length) finish(added[0].name + ' is paired.', list);
+    });
+  }
+
+  // Back to the home view. The controller closes the window itself after a
+  // pairing or when it expires; Cancel closes it at once.
+  function finish(message, list) {
+    if (!session) return;
+    session = 0;
+    if (history.state && history.state.pairing) history.back();
+    clearInterval(refresh);
+    clearInterval(countdown);
+    words.textContent = '';
+    status.textContent = message;
+    showView(home);
+    pair.focus();
+    if (list) showDevices(list);
+    else loadDevices(function (error, next) { if (!error) showDevices(next); });
+  }
+
+  function stopPairing() {
+    request('pair-cancel', '', function () {});
+    finish('Pairing cancelled.');
+  }
+
+  // Step 1's table: one row per network the TV is on, with its own host
+  // name (tv-eth0.local) and its address.
+  function showAddresses(mine, result) {
+    const links = result.links || [];
+    addresses.replaceChildren();
+    if (!links.length) {
+      openText.textContent = 'Browser pairing is not available on this TV right now.';
+      addressTable.hidden = true;
+      return;
+    }
+    openText.textContent = 'Open one of these addresses in your browser:';
+    addressTable.hidden = false;
+    const named = links.some(function (link) { return link.host; });
+    addressTable.querySelector('.url-col').hidden = !named;
+    links.forEach(function (link) {
+      const row = document.createElement('tr');
+      if (named) row.append(cell('url', link.host || ''));
+      row.append(cell('ip', link.address.replace(/^http:\/\//, '')),
+                 cell('network', link.label ? link.label + ' (' + link.interface + ')' : link.interface));
+      addresses.append(row);
+    });
+  }
+
+  function cell(className, text) {
+    const td = document.createElement('td');
+    td.className = className;
+    td.textContent = text;
+    return td;
+  }
+
   pair.onclick = begin;
+  cancel.onclick = stopPairing;
+  retry.onclick = setup;
+  window.addEventListener('popstate', function () {
+    if (session) stopPairing();
+  });
   document.addEventListener('keydown', function (event) {
     const steps = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1};
     if (!steps[event.key]) return;
     const buttons = Array.from(document.querySelectorAll('button:not(:disabled)'))
-      .filter(button => button.getClientRects().length > 0);
+      .filter(function (button) { return button.getClientRects().length > 0; });
     if (!buttons.length) return;
     event.preventDefault();
     const current = buttons.indexOf(document.activeElement);
     const next = current < 0 ? 0 : (current + steps[event.key] + buttons.length) % buttons.length;
     buttons[next].focus();
   });
-  retry.onclick = setup;
   setup();
 </script>
 </html>

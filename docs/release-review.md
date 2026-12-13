@@ -33,10 +33,10 @@ firmware or GPU support.
 
 ## 2. Make the TV release reproducible
 
-- Build from a clean checkout. Several required app, shader and script files
-  are currently untracked. `tv.sh build` omits senders and packaging depends
-  on local build directories. Pin inputs and build every sender in CI.
-  Verify the IPK contents, service ID, icons, version and binary architectures.
+- Run the [container build](development.md#build-a-tv-package) from a fresh
+  clone in CI. Confirm all probe sources and embedded browser assets are
+  tracked. The builder verifies package metadata, permissions, icons and
+  ARM architectures. Compare default IPK hashes across independent runners.
 - Generate a public manifest alongside the IPK. Include the matching app ID,
   version, download URL, SHA-256 of the final IPK and root requirement.
   Compare with the [webOS Brew example](https://github.com/webosbrew/docs/blob/main/test/repo.json).

@@ -52,6 +52,11 @@ type request struct {
 	Absolute bool `json:"absolute,omitempty"`
 	X        int  `json:"x,omitempty"`
 	Y        int  `json:"y,omitempty"`
+
+	// TV report options: "probe", optionally with "hw-encoder" (report.go).
+	Report string `json:"report,omitempty"`
+	// Where tv-stream-connect saves the report; never sent.
+	reportPath string
 }
 
 type response struct {

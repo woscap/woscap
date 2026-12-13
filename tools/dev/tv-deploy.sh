@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update TV Stream on an installed, paired development TV. Run through tv.sh.
+# Update TV Stream on an installed development TV over SSH. Run through tv.sh.
 set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
@@ -19,7 +19,8 @@ deploy    Upload the paired runtime binaries and restart the controller.
           the same capture revision; without it the TV keeps its GPU sender.
 install   Install a full IPK (default: the one for appinfo.json's version),
           wait for the installer's result, then restart the controller.
-          --build rebuilds everything and packages it with the --gpu sender.
+          --build runs the deploy builds and packages existing 1080p senders
+          with the --gpu sender. Use tv.sh build-ipk to rebuild 1080p too.
           --no-restart leaves the controller alone, as Homebrew Channel does,
           to test how the app replaces it.
 restart   Restart the controller so it runs the installed binaries.
@@ -94,9 +95,11 @@ if [[ "$mode" == deploy ]]; then
         "$root/build/paired/capture-1440p-arm32.so"
         "$root/build/1440p-stream/x264-shared"
         "$root/build/1440p-stream/jpeg-1440p"
+        "$root/build/paired/tv-probe-arm32"
+        "$root/apps/tv/probe/tv-stream-probe.sh"
     )
     targets=(bin/tv-stream-control bin/tv-stream-worker service/tv-stream-capture
-             service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p)
+             service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p bin/tv-probe bin/tv-stream-probe)
     if [[ -n "$gpu" ]]; then
         sources+=("$gpu")
         targets+=(bin/gpu-shared)
@@ -125,7 +128,7 @@ elif [[ "$mode" == install ]]; then
     [[ -n "$ipk" ]] || ipk="$root/build/paired/org.webosbrew.tvstream4k_${version}_all.ipk"
     if "$dry_run"; then
         printf 'TV %s\n' "$tv"
-        "$build" && printf 'Build everything and package with GPU sender %s.\n' "$gpu"
+        "$build" && printf 'Run deploy builds and package existing 1080p senders with GPU sender %s.\n' "$gpu"
         printf 'Install %s, then restart the controller.\n' "$ipk"
         exit 0
     fi
@@ -134,7 +137,7 @@ elif [[ "$mode" == install ]]; then
         H264_GPU_BINARY=$gpu "$here/tv-package.sh" >/dev/null
     fi
     [[ -s "$ipk" ]] || { echo "Missing package $ipk. Build it with tools/dev/tv.sh package." >&2; exit 1; }
-    for input in "$root"/build/paired/{tv-stream-control-arm64,tv-stream-worker-arm64,tv-stream-capture-arm32,capture-1440p-arm32.so} \
+    for input in "$root"/build/paired/{tv-stream-control-arm64,tv-stream-worker-arm64,tv-stream-capture-arm32,capture-1440p-arm32.so,tv-probe-arm32} \
         "$root"/build/1440p-stream/{x264-shared,jpeg-1440p}; do
         if [[ -e "$input" && "$input" -nt "$ipk" ]]; then
             echo "$input is newer than $ipk. Package again, or use install --build." >&2
@@ -154,19 +157,24 @@ elif "$dry_run"; then
 fi
 
 # Development updates stop an active stream without asking (docs/development.md).
-status=$("$here/tv.sh" "$tv" status)
-if [[ "$status" == '{"streaming":true}' ]]; then
+# A stream is a running worker. Ask over SSH, so an unpaired PC can update
+# the TV too, for example to test pairing itself.
+workers() {
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" 'pidof tv-stream-worker || :'
+}
+running=$(workers) || { echo "Cannot reach root@$tv over SSH." >&2; exit 1; }
+if [[ -n "$running" ]]; then
     echo "Stopping the active stream for this update."
     ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" \
         'for pid in $(pidof tv-stream-worker); do kill -TERM "$pid"; done' || :
     for attempt in $(seq 1 20); do
         sleep 0.5
-        status=$("$here/tv.sh" "$tv" status)
-        [[ "$status" != '{"streaming":true}' ]] && break
+        running=$(workers) || :
+        [[ -z "$running" ]] && break
     done
 fi
-if [[ "$status" != '{"streaming":false}' ]]; then
-    echo "The paired TV must be idle. Status: $status" >&2
+if [[ -n "$running" ]]; then
+    echo "The TV must be idle. tv-stream-worker is still running: $running" >&2
     exit 1
 fi
 

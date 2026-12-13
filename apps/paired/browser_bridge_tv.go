@@ -12,3 +12,7 @@ import (
 func runBrowserBridge(context.Context, string, []string) error {
 	return errors.New("the browser bridge runs on the PC")
 }
+
+func runPlayerPage(context.Context, []string) error {
+	return errors.New("the player page runs on the PC")
+}

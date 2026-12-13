@@ -18,7 +18,14 @@ padded=$(( (height + 15) / 16 * 16 )) mb_w=$(( width / 16 ))
 mb_h=$(( padded / 16 ))
 size="-DWIDTH=$width -DHEIGHT=$height -DPADDED=$padded -DMB_W=$mb_w -DMB_H=$mb_h -DWIDE_W=$(( mb_w / 4 )) -DWIDE_H=$(( (mb_h + 3) / 4 )) -DCOARSE_W=$(( mb_w / 2 )) -DCOARSE_H=$(( (mb_h + 1) / 2 ))"
 csize="-DTV_WIDTH=$width -DTV_HEIGHT=$height -DTVSTREAM_RING_WIDTH=$width -DTVSTREAM_RING_HEIGHT=$height"
-"$root/tools/dev/desktop.sh" exec sh -ec '
+runner=("$root/tools/dev/desktop.sh" exec)
+programs=(gpu-bench gpu-h264 gpu-shared ring-replay ring-record)
+if [[ ${TV_SENDER_ONLY:-0} == 1 ]]; then
+  # Already inside the TV toolchain image.
+  runner=()
+  programs=(gpu-shared)
+fi
+"${runner[@]}" sh -ec '
   for s in pyramid motion wide coarse search smooth encode probe; do
     glslangValidator --target-env vulkan1.1 $4 -V "$1/$s.comp" -o "$2/spv/$s.spv" >/dev/null
   done
@@ -46,10 +53,11 @@ csize="-DTV_WIDTH=$width -DTV_HEIGHT=$height -DTVSTREAM_RING_WIDTH=$width -DTVST
     done
     echo "};"
   } >"$2/shaders.h"
+  [ "$6" = 1 ] && exit 0
   for p in gpu-bench gpu-h264 gpu-shared ring-replay ring-record; do
     gcc -O2 -Wall -Wextra $5 -I"$2" -I"$3" "$1/$p.c" -ldl -lm -pthread -o "$2/$p-host"
   done
-' sh "$here" "$out" "$headers" "$size" "$csize"
-for p in gpu-bench gpu-h264 gpu-shared ring-replay ring-record; do
+' sh "$here" "$out" "$headers" "$size" "$csize" "${TV_SENDER_ONLY:-0}"
+for p in "${programs[@]}"; do
   "$sdk/bin/arm-webos-linux-gnueabi-gcc" -O2 -mcpu=cortex-a73 -Wall -Wextra $csize -I"$out" -I"$headers" "$here/$p.c" -ldl -lm -pthread -o "$out/$p"
 done

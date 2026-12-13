@@ -98,6 +98,13 @@ case "${1:-}" in
         done
         exit 1
         ;;
+    pair-cancel)
+        if [ ! -S "$state/control.sock" ]; then
+            printf '{}\n'
+        else
+            "$ctl" local "$state" pair-cancel
+        fi
+        ;;
     computers)
         if [ ! -S "$state/control.sock" ]; then
             printf '{}\n'
@@ -109,6 +116,18 @@ case "${1:-}" in
         case "${2:-}" in *[!0-9a-f]*|"") exit 2 ;; esac
         [ "${#2}" -eq 64 ] || exit 2
         "$ctl" local "$state" forget "$2"
+        ;;
+    browsers)
+        if [ ! -S "$state/control.sock" ]; then
+            printf '{}\n'
+        else
+            "$ctl" local "$state" browsers
+        fi
+        ;;
+    browser-forget)
+        case "${2:-}" in *[!0-9a-f]*|"") exit 2 ;; esac
+        [ "${#2}" -eq 64 ] || exit 2
+        "$ctl" local "$state" browser-forget "$2"
         ;;
     *) exit 2 ;;
 esac

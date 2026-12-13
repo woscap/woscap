@@ -52,7 +52,7 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("stream worker has no local control interface")
 		}
 		if len(args) < 3 || len(args) > 4 {
-			return errors.New("usage: local STATE_DIR pair|computers|forget [KEY]")
+			return errors.New("usage: local STATE_DIR pair|pair-cancel|computers|forget|browsers|browser-forget|browser-origins [ARG]")
 		}
 		conn, err := net.DialTimeout("unix", filepath.Join(args[1], "control.sock"), time.Second)
 		if err != nil {
@@ -99,6 +99,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("usage: tv-stream-connect browser TV_IP [--port PORT]")
 		}
 		return runBrowserBridge(ctx, args[1], args[2:])
+	case "player":
+		if buildRole != "desktop" {
+			return errors.New("usage: tv-stream-connect player [--port PORT]")
+		}
+		return runPlayerPage(ctx, args[1:])
 	case "pointer-stream":
 		if buildRole != "desktop" || len(args) != 2 {
 			return errors.New("usage: tv-stream-connect pointer-stream TV_IP")

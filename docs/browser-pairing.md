@@ -1,9 +1,11 @@
-# Browser pairing and direct connection: specification
+# Browser pairing and direct connection
 
-Status: proposed, not implemented. It needs a security review before the TV
-accepts controls from a browser. This file is the brief for the implementing
-session. [browser-client.md](browser-client.md) has the product proposal and
-the results from the PC-bridge prototype.
+Status: built and tested locally and in Beanjar (2026-12-12), not yet on the
+B5. It needs a security review before a release. The design replaced an
+earlier proposal that used a QR code and a six-digit approval code; the
+reasons are under [Decisions](#decisions).
+[browser-client.md](browser-client.md) has the product proposal and the
+results from the PC-bridge prototype.
 
 ## Goal
 
@@ -17,363 +19,330 @@ time.
 The PC bridge (`tv-stream-connect browser`) stays as the development path.
 Its link token keeps working for that mode only.
 
-## Why it differs from native pairing
+## What the user does
 
-Native pairing (`apps/paired/server.go`, `pair`) runs CPace over a mutually
-authenticated TLS connection. It binds the exchange to the TLS exporter and
-the user types three words on the computer. Page scripts have neither a TLS
-exporter nor client certificates in WebTransport. Instead, the browser:
+1. Open the player page (the release site, or its installed PWA). If this
+   browser has paired before, the page signs in to the saved TV and stops
+   here. A sign-in also downloads the TV's certificate schedule for the next
+   three months.
+2. Otherwise the page says: open TV Stream on the TV and choose
+   **Pair a device**.
+3. The TV shows three words and a table of where to open it: per network,
+   its own name (`http://tv-eth0.local`), its IP address and the network
+   ("Built-in Ethernet (eth0)"). The user may open that address before
+   choosing **Pair a device**: it waits, and continues by itself.
+4. That address answers with a redirect to the player page. The redirect
+   carries the TV's address and the hashes of the certificates the TV serves
+   now. It carries no secret.
+5. The page asks for the three words, pairs, and signs in.
 
-- authenticates the TV's transport by pinning its certificate hash through
-  `serverCertificateHashes`, with the hash taken from the TV's own screen
-  (QR code or pasted link);
-- authenticates itself with a non-exportable Web Crypto key, approved once
-  on the TV and proven with a signature on every connection.
+Native and browser pairing share the same words and the same pairing window.
+The first successful pairing of either kind closes the window.
 
-Once the server certificate is pinned, the connection is encrypted and
-authenticated to the TV. Another host on the LAN cannot read the invitation
-or impersonate the TV. A password-authenticated exchange (PAKE) would add
-nothing over a secret sent inside that channel, so this design uses none.
-The risk that remains is a leaked invitation: the QR code photographed, or a
-link copied. Approval on the TV with a matching code on both screens covers
-that.
+## Why certificate pinning needs pairing
+
+WebTransport accepts a self-signed server certificate only when the page
+pins its SHA-256 hash (`serverCertificateHashes`), and only for certificates
+valid at most 14 days. The redirect gives the page those hashes, but it
+travels over plain HTTP, so another host on the LAN could substitute its own
+address and hashes. Pairing closes that gap:
+
+- CPace over the three words, with a channel identifier that covers the
+  page's origin and the pinned hashes. A man in the middle that served other
+  certificates computes a different CPace session and the words fail. The
+  words never leave the TV's screen; an attacker gets one online guess per
+  attempt, and the attempt limits cap that.
+- During pairing, the TV gives the browser its long-term Ed25519 identity,
+  authenticated by CPace, and the browser gives the TV a non-extractable
+  Web Crypto key.
+- Every later sign-in is a signature exchange over a transcript that covers
+  the pinned hashes, so a connection that reached anything but the TV fails.
 
 ## Threat model
 
 | Attacker | Must not be able to |
 | --- | --- |
-| Another host on the LAN, passive or active | Pair, authenticate, read or inject media or controls, or replay an old exchange. |
-| Someone who saw or copied an invitation | Pair without the person at the TV approving a code that differs from the real browser's. |
+| Another host on the LAN, passive or active | Pair, sign in, read or inject media or controls, or replay an old exchange. Rewriting the plain-HTTP redirect gets at most one guess at the words per attempt. |
+| Someone who saw the words | Pair after the window closes (two minutes, or the first pairing). |
 | Another website in the same browser | Use the paired key (storage is scoped to an origin) or connect at all (the TV checks the origin). |
-| A former browser after revocation | Authenticate again. |
-| A stolen IndexedDB copy | Sign: the private key is non-exportable. A fully compromised browser profile is out of scope. |
+| A former browser after revocation | Sign in again. |
+| A stolen IndexedDB copy | Sign: the private key is non-extractable. A fully compromised browser profile is out of scope. |
 
 Trusted: the TV, its screen as a display channel, and the origin that serves
 the player. The player's origin can change the code that holds the key, so
 use a dedicated origin with a strict CSP and no third-party scripts.
 
-## Parts and keys
+## Ports
+
+| Port | Protocol | Open | Purpose |
+| --- | --- | --- | --- |
+| 45820 | TCP | always | Native control (existing). |
+| 45821 | UDP | always | Browser control: WebTransport, path `/tv`. |
+| 80 | TCP | always | Plain-HTTP redirect to the player page; a waiting page while pairing is closed. |
+| 45822 | TCP | when 80 cannot be bound | The same, for a controller that is not root (development). |
+| 5353 | UDP | always | mDNS: the `_tv-stream._tcp` advert, and the host name `tv.local` and `tv-IFACE.local` (`mdnshost.go`). |
+| 45823 | UDP | during a browser stream | Media: WebTransport in the worker, path `/media`. |
+| 45830 | TCP | development only, on the PC | The bridge and `tv-stream-connect player`. |
+
+IANA lists 45679–45823 as unassigned. 45824 (dai-shell) and 45825
+(qdb2service) are assigned, so stay below them. Nothing else on the B5
+image in Beanjar listens near these ports, nor on TCP 80. The controller
+runs as root, so it binds 80 and the address needs no port. The TV never
+listens on 443, so a browser that tries HTTPS first falls back quickly.
+
+### Host name
+
+The controller answers mDNS host queries for `tv.local` and for one name per
+Ethernet or Wi-Fi interface, `tv-eth0.local` and `tv-wlan0.local`. The
+interface names always answer with that interface's IPv4 address. `tv.local`
+answers with the Ethernet address when the asker is on Ethernet's subnet,
+otherwise with the address of the interface the query arrived on. The B5 has
+Ethernet and Wi-Fi up on one subnet (2026-12-12): it hears each query on
+both, and without the preference answered with both addresses, so a browser
+could pick Wi-Fi. Addresses are looked up per query, so a change needs
+nothing. Interface names are claimed at start for interfaces that exist
+then, with or without an address; an interface without one does not
+answer. It shares UDP 5353 with webOS's avahi (which publishes
+`LGwebOSTV-XXXX-1.local`, not ours) and with the service advert. At start it
+probes each name and takes `tv-2.local`, `tv-3.local` (or `tv-eth0-2.local`)
+... when another device answers for it, so two TVs on one network differ; the TV app
+shows the name it got. It answers A and, with an NSEC record, says there is
+no AAAA, so resolvers asking for both do not wait. Tested on 2026-12-12:
+`avahi-resolve` and `getent hosts` (nss-mdns) on the Fedora PC against the
+responder there, and one-shot queries inside Beanjar. Beanjar's NAT stops
+multicast, so a PC resolving the TV's name is still to be tested on the B5.
+
+## Keys and files
 
 | Item | Where | Notes |
 | --- | --- | --- |
 | TV identity | `identity.json` (existing) | Ed25519, long-term, the same key native pairing pins. |
-| Transport certificate | new `transport.json` in the state directory | ECDSA P-256, self-signed, valid 13 days (browsers accept at most 14). A new certificate is made after 6 days, so two always overlap. Only the transport key rotates, never the identity. |
-| Certificate record | sent to browsers | `{hash, notBefore, notAfter, signature}`. The signature is the TV identity's Ed25519 signature over `tv-stream/transport-cert/1` + hash + notBefore + notAfter (encoding below). |
-| Browser key | the browser's IndexedDB | ECDSA P-256 from `crypto.subtle.generateKey(..., extractable=false)`. The `CryptoKey` object is stored directly; IndexedDB can clone it. |
-| Approved browsers | new `browsers.json` on the TV | Keyed by `hex(SHA-256(SPKI))`: `{name, origin, key (SPKI), added, lastSeen}`. Kept apart from `peers.json`, so native pairing is unchanged. |
-| Invitation | controller memory only | 32 random bytes, single use, valid 2 minutes. The TV stores only SHA-256 of it. A new invitation replaces the old one. |
+| Transport certificates | `transport.json` in the state directory | ECDSA P-256, self-signed, made ahead (schedule below). The keys never leave the state directory. |
+| Certificate record | sent to browsers | `{hash, notBefore, notAfter, signature}`. The TV identity signs `"tv-stream/transport-cert/1" ‖ hash ‖ u64be(notBefore) ‖ u64be(notAfter)`. |
+| Browser key | the browser's IndexedDB (`tv-stream` database) | ECDSA P-256 from `generateKey(..., extractable=false)`. IndexedDB stores the `CryptoKey` directly. |
+| Paired browsers | `browsers.json` | Keyed by `hex(SHA-256(SPKI))`: `{name, origin, key, added, lastSeen}`. Kept apart from `peers.json`, so native pairing is unchanged. |
+| Player origins | `browser-origins.json` | The origins allowed to connect. The default is the development player, `http://localhost:45830` and `http://127.0.0.1:45830`. Set it with `tv-stream-control local STATE browser-origins '[...]'`. Only https, or http on localhost or 127.0.0.1, is accepted. |
 
-Browser support to check before building:
-- `serverCertificateHashes` works in Chrome and Firefox. The bridge already
-  uses it.
-- Ed25519 verification in Web Crypto is in Firefox 129+, Safari 17+ and
-  recent Chrome. If a target lacks it, vendor a reviewed verifier such as
-  noble-ed25519 (MIT) rather than weakening the design.
-- ECDSA P-256 signing works everywhere. Web Crypto returns signatures as
-  IEEE P1363 (`r‖s`, 64 bytes). Go must split it into `r` and `s` and call
-  `ecdsa.Verify` on `SHA-256(message)`. `ecdsa.VerifyASN1` would reject it.
+### Certificate schedule
 
-## Endpoints on the TV
+`transport.go` keeps certificates for the next 92 days:
 
-- **Control:** the controller (`tvcontrol`) gets an HTTP/3 WebTransport
-  listener on UDP 45821, path `/tv`, served with the current transport
-  certificate.
-  - `CheckOrigin` accepts only an approved player origin (list below). For
-    an authenticated session, it also requires the origin stored with that
-    browser.
-  - Unauthenticated sessions reuse the native limits: a 3 s deadline to
-    finish authentication, and per-address slots.
-- **Media:** the worker serves WebTransport on its own UDP port, path
-  `/media`, using the same transport certificate. The controller passes
-  the certificate and key to the worker the way it passes other start
-  parameters. Use a file in the private state directory, never the command
-  line.
-  - The controller issues a single-use 32-byte media ticket in the `start`
-    reply. The worker accepts the first session with that ticket from the
-    same origin, then refuses all others.
-  - This avoids relaying media through the controller, which would double
-    per-packet crypto on the B5's CPU.
-  - Measure worker CPU against the native QUIC path, as in
-    [transport.md](research/transport.md).
-- **Datagrams:** WebTransport datagrams carry the existing media framing
-  unchanged: tracks 0–3, the outer fragment header and the inner video
-  header, including `gpuSlices`.
-  - Size fragments to the session's maximum datagram size, which is
-    smaller than the raw QUIC limit (quarter-stream-ID prefix).
-  - Loss feedback comes back as `[2, seq BE32]`, as now.
-- **Build:** WebTransport enters the TV binaries. Keep the patched quic-go
-  (`third_party/quic-go`, `DisableCongestionControl`). Check binary size,
-  and give the worker the same `quicConfig()`.
+- each is valid 13 days, and a new one starts every 12 days, so they
+  overlap by a day;
+- the TV serves the newest certificate that has been valid for at least an
+  hour, so a browser whose clock runs a little behind still accepts it;
+- an expired certificate is kept for one more day, then dropped;
+- the schedule is only extended at its end, so records a browser already
+  holds stay valid;
+- the TV refuses to make certificates while its clock reads before 2026, and
+  retries every minute after boot until the clock is set, then every six
+  hours.
 
-Approved player origins:
-- the release origin (to be chosen; see Open decisions);
-- for development, `http://127.0.0.1:PORT` and `http://localhost:PORT`,
-  which browsers treat as secure contexts.
-
-Store the list in the state directory and set it through `manage.sh`. Show
-it on the TV's browser screen.
+Every sign-in sends the browser the full signed list. A browser that signs
+in at least once every three months never needs the redirect again. The
+page pins every saved certificate that has not expired.
 
 ## Encoding
 
-Both sides must produce identical bytes. Put these test vectors in Go tests
-and a small JS test.
-
 - `b64u` is unpadded base64url.
 - `field(x)` is a 4-byte big-endian length followed by the bytes of `x`.
-- Strings are UTF-8. Times are Unix seconds as 8-byte big-endian integers.
-- `H` is SHA-256.
-- `certHash` is `H(DER of the transport certificate)`, as in
-  `serverCertificateHashes`.
-- `browserKey` is the browser's public key as SPKI DER
-  (`exportKey("spki")`).
-- `browserId` is `hex(H(browserKey))`.
+- `pinList` is the pinned hashes sorted and concatenated.
+- `browserKey` is the browser's public key as SPKI DER, and `browserId` is
+  `hex(SHA-256(browserKey))`.
+- All messages are JSON lines on the session's first bidirectional stream.
 
-## Invitation (TV to browser, out of band)
+## Redirect
 
-The TV shows a QR code of a link to the player:
+The controller serves plain HTTP on TCP 80 (45822 when 80 cannot be bound).
+While pairing is open, `GET /` answers `303` to:
 
 ```text
-https://PLAYER_ORIGIN/#v=1&a=192.168.1.166:45821&c=<b64u certHash>&e=<notAfter>&k=<b64u TV identity>&s=<b64u 32-byte secret>
+ORIGIN/#v=1&a=HOST:45821&c=HASH,HASH
 ```
 
-- `a` is the TV's address and port. Use the address on the interface the
-  user is on; `localAddresses()` already lists them.
-- `c` and `e` are the current certificate hash and its expiry. `k` is the
-  TV's Ed25519 identity.
-- The page reads the fragment, removes it at once with
-  `history.replaceState`, and keeps the secret in memory only. It never
-  writes the secret to storage, logs or the event log.
-- If the page already has this TV (same `k`), the link only refreshes the
-  address and pin, and the secret is not used. The same QR code then serves
-  both "pair" and "refresh connection".
-- Camera-free desktops: the TV also shows the link as text, to type or
-  paste from a phone that scanned it. For the lab, a natively paired
-  computer can ask for an invitation with a new control op,
-  `browser-invitation`, and print it. That still needs approval on the TV.
+- `ORIGIN` is the first allowed player origin. `?to=ORIGIN` picks another
+  one from the allowed list, and nothing else.
+- `HOST` is the host the browser used to reach the redirect, so forwarding
+  and multi-homed TVs work. It must be an IP address or a plain host name.
+  When it is a name such as `tv.local`, `HOST` is the TV address the
+  connection reached instead, so WebTransport does not depend on the
+  browser resolving `.local` names a second time.
+- `c` lists the hashes of the certificates the TV may serve now.
+- Responses have `Cache-Control: no-store`, `Referrer-Policy: no-referrer`
+  and `Content-Security-Policy: default-src 'none'`.
+- While pairing is closed, `GET /` answers `200` with a page that says to
+  choose **Pair a device** on the TV, links the player for browsers that
+  already paired, and reloads every two seconds (`<meta http-equiv=refresh>`;
+  its CSP allows inline styles only). It carries no address or hash.
 
-## Pairing exchange
+The page reads the fragment and removes it with `history.replaceState`.
 
-The page opens WebTransport to `https://a/tv` with
-`serverCertificateHashes: [c]` and `requireUnreliable: true`. All messages
-are JSON lines on the first bidirectional stream, the same framing the
-bridge uses now.
+## Pairing
 
-1. **Browser → TV**
-   ```json
-   {"op":"pair","invitation":"<b64u secret>","key":"<b64u SPKI>","name":"Firefox on Linux","nonce":"<b64u 32 bytes>"}
-   ```
-   - The TV checks `H(secret)` against the invitation, with expiry and a
-     limit of 5 attempts. It consumes the invitation now, so a second use
-     fails even if this pairing is rejected.
-   - It checks the name: at most 40 characters, printable, and shown on the
-     TV escaped.
-   - The key must be P-256 SPKI.
-2. **TV → Browser**
-   ```json
-   {"state":"pair-check","tv":"<b64u identity>","certificate":"<b64u certHash>","nonce":"<b64u 32 bytes>","signature":"<b64u Ed25519 over T>"}
-   ```
-   - The pairing transcript `T` is `H(field("tv-stream/browser-pair/1") ‖
-     field(origin) ‖ field(tvIdentity) ‖ field(certHash) ‖
-     field(H(secret)) ‖ field(browserKey) ‖ field(name) ‖
+The page opens WebTransport to `https://HOST:45821/tv`, pinning the
+redirect's hashes. The TV checks the origin against the allowed list.
+
+1. **Browser → TV**: `{"op":"pair","start":…,"sid":…,"pins":[…]}`
+   - CPace, CPACE-RISTRETTO255-SHA512 from draft-irtf-cfrg-cpace. The browser
+     is the initiator (`web/cpace.js`) and the TV the responder
+     (`mendsec/cpace`, as in native pairing).
+   - `PRS` is the three words, lower case, separated by single spaces.
+   - `CI` is `"tv-stream/browser-pair/1\0" ‖ field(origin) ‖
+     field(pinList)`. Native pairing binds to the TLS exporter instead.
+   - `ADa` is `{"name":"Chrome on Linux","key":"<b64u SPKI>"}`, and `ADb` is
+     the TV's identity. CPace authenticates both.
+   - The TV checks that every pin is in its schedule, that the window is
+     open, and the attempt limits: shared with native pairing, and per
+     address.
+2. **TV → Browser**: `{"state":"pair-reply","reply":…}`
+3. **Browser → TV**: `{"op":"pair-confirm","confirm":…}`. Wrong words fail
+   here on the TV, with "The words did not match", or earlier in the browser.
+4. The TV stores the browser, closes the pairing window and the redirect,
+   and continues as after a sign-in with `ready`.
+
+The browser checks that `ready` names the identity CPace gave it, keeps the
+certificate records that identity signed, and saves the TV.
+
+## Sign-in
+
+1. The page pins its saved hashes and connects.
+2. **Browser → TV**: `{"op":"hello","browser":ID,"nonce":…,"pins":[…]}`
+3. **TV → Browser**: `{"state":"challenge","tv":…,"nonce":…,"signature":…}`
+   - `R = SHA-256(field("tv-stream/browser-auth/1") ‖ field(origin) ‖
+     field(tvIdentity) ‖ field(pinList) ‖ field(browserKey) ‖
      field(browserNonce) ‖ field(tvNonce))`.
-   - The TV signs `"tv-stream/browser-pair/1/tv" ‖ T`.
-   - The browser checks that `tv` equals `k` from the invitation and
-     `certificate` equals `c`, then verifies the signature.
-3. **Browser → TV**
-   ```json
-   {"op":"pair-proof","signature":"<b64u ECDSA P1363 over \"tv-stream/browser-pair/1/browser\" ‖ T>"}
-   ```
-   - The TV verifies this with the offered key. This proves the key holder
-     is on this connection.
-4. **Both screens show the code.**
-   - The code is `uint32_be(H("tv-stream/browser-code/1" ‖ T)[0:4]) mod
-     1000000`, shown as six digits in two groups: `482 913`.
-   - The TV shows: "Allow **Firefox on Linux** (from `ORIGIN`) to control
-     this TV? Code **482 913**", with **Allow** and **Deny**, and Deny
-     focused first.
-   - The page shows: "Check that the TV shows **482 913**, then choose
-     Allow on the TV."
-   - Only one approval can be pending at a time. It times out after 60 s.
-5. **TV → Browser**
-   - On approval, the TV writes `browsers.json` (written atomically, like
-     `writeState`) and sends `{"state":"paired"}`. The session is then
-     authenticated.
-   - Otherwise it sends `{"error":"Pairing was denied on the TV."}` or
-     `{"error":"Pairing timed out."}` and closes.
+   - The TV signs `"tv-stream/browser-auth/1/tv" ‖ R` with Ed25519. The
+     browser checks the identity and the signature before it signs
+     anything.
+   - An unknown browser gets `{"error":…,"unpaired":true}`; a browser paired
+     from another origin is refused.
+4. **Browser → TV**: `{"op":"auth","signature":…}`, ECDSA P-256 over
+   `"tv-stream/browser-auth/1/browser" ‖ R`. Web Crypto returns IEEE P1363
+   (`r‖s`); Go splits it and verifies.
+5. **TV → Browser**: `{"state":"ready","tv":…,"tvName":…,"certificates":[…]}`
 
-The browser stores this record in IndexedDB:
-- `tvIdentity` and a display name for the TV;
-- `address`;
-- the certificate records: `[{hash, notAfter}]`;
-- `origin` and `pairedAt`;
-- the `CryptoKey` pair.
+The page asks for the words again when the TV doesn't know it, or when the
+saved TV's identity changed (reinstall). It shows the first-time steps when
+it cannot reach the TV, for example after an address change.
 
-## Reconnect authentication
+## Controls and media
 
-1. The page connects with `serverCertificateHashes` set to every stored
-   record that hasn't expired: current and next.
-2. **Browser → TV**
-   ```json
-   {"op":"hello","browser":"<browserId>","nonce":"<b64u 32 bytes>"}
-   ```
-3. **TV → Browser**
-   ```json
-   {"state":"challenge","tv":"<b64u identity>","certificate":"<b64u certHash served>","nonce":"<b64u 32 bytes>","signature":"<b64u Ed25519 over \"tv-stream/browser-auth/1/tv\" ‖ R>","certificates":[{"hash":"…","notBefore":0,"notAfter":0,"signature":"…"}]}
-   ```
-   - The auth transcript `R` is `H(field("tv-stream/browser-auth/1") ‖
-     field(origin) ‖ field(tvIdentity) ‖ field(certHash) ‖
-     field(browserKey) ‖ field(browserNonce) ‖ field(tvNonce))`.
-   - The TV states which certificate it served, because the page cannot
-     see it. The browser checks that `tv` equals the stored identity, that
-     `certificate` is one of its pins, and both signatures.
-   - The browser then replaces its stored certificate records with the
-     signed list, keeping at most two.
-   - If the TV doesn't know the browser, it answers
-     `{"error":"This browser is not paired with the TV.","unpaired":true}`
-     instead. The page then offers to pair again.
-4. **Browser → TV**
-   ```json
-   {"op":"auth","signature":"<b64u ECDSA P1363 over \"tv-stream/browser-auth/1/browser\" ‖ R>"}
-   ```
-   - The TV verifies with the stored key, checks that the origin equals the
-     stored origin, and updates `lastSeen`.
-   - It answers `{"state":"ready"}`, or an error and closes.
+After `ready`, the session takes the bridge's ops (`start`, `stop`,
+`button`, `pointer`, `hdmi-status`, `set-hdmi`, `panel`) and `unpair`, with
+the bridge's events. They share `browser_shared.go`. The owner string is
+`browser:ID`, so the one-stream rule and `stopRunningStream` treat browsers
+like computers. Leaving the page stops a stream it owns.
 
-After `ready`, the session takes the ops the bridge has now: `start`,
-`stop`, `button`, `pointer`, `hdmi-status`, `set-hdmi` and `panel`, with the
-same events. The `start` reply adds `{"media":{"port":N,"ticket":"<b64u>"}}`.
-The page opens a second WebTransport session to `https://host:N/media`
-with the same certificate hashes, then sends `{"op":"media","ticket":…}`
-on its first stream.
+`start` runs a worker with a single-use 32-byte media ticket, and the reply
+names the media port. The worker serves WebTransport on UDP 45823 with the
+current certificate, accepts the first session from the paired origin that
+sends `{"op":"media","ticket":…}`, and refuses all others. Datagrams carry
+the existing media framing. QUIC congestion control is off, as for native
+media. If the stream fails, the worker writes `{"error":…}` on the stream
+and waits up to a second for the page to close the session, because Chrome
+reports a session closed by the server only as "Connection lost".
 
-Move the op handling, the pointer queue and the event types out of
-`browser_bridge.go` into a file that both the bridge and the TV endpoint
-build. Then one tested implementation serves both.
-
-## Certificate rotation and changes
-
-| Situation | Behaviour |
-| --- | --- |
-| Normal use | Every authenticated session refreshes the signed certificate list. The TV makes the next certificate 6 days into a 13-day validity. |
-| Browser away less than 13 days | One of its pins still matches. It connects and receives new records. |
-| Browser away longer, or the TV's address changed | The connection fails. The page shows **Refresh connection** and asks for the TV's QR code or link. The page checks that the link's `k` equals the stored identity, then updates the address and pins without pairing again. |
-| TV identity changed (reinstall) | The link's `k` differs. The page treats it as a new TV and requires pairing. It never silently replaces a trusted identity. |
-| Browser site data cleared | The key is gone. Pair again. Forget the old entry on the TV. |
+Session limits on UDP 45821: 32 sessions in all, 4 per address that have not
+signed in yet, 3 s to start pairing or sign-in.
 
 ## Revocation
 
-- **On the TV:** the browser screen lists approved browsers with name,
-  origin, added and last seen, each with **Forget**.
-  - Forget removes the entry and closes that browser's sessions at once.
-  - It also stops a stream that browser owns, as native `forget` does with
-    `workerOwner`.
-- **In the page:** **Forget this TV** sends `{"op":"unpair"}` while
-  authenticated, then deletes the IndexedDB record.
-- **Ownership:** use `browser:<browserId>` as the owner string. Then
-  `stopRunningStream` and the one-stream rule treat browsers and computers
-  the same way.
+- **On the TV:** the app lists **Paired browsers** with **Forget**
+  (`manage.sh browsers`, `manage.sh browser-forget ID`). Forget closes that
+  browser's sessions at once and stops a stream it owns.
+- **In the page:** **Forget TV** sends `unpair`, then deletes the saved TV.
 
-## TV app changes
+## Files
 
-`apps/tv/webos-app/index.html` and `manage.sh`, through the existing
-PalmServiceBridge → `manage.sh` → `tvcontrol local` path:
-
-- **Pair a browser:** `manage.sh browser-invite` runs `local
-  browser-invite`, which returns `{link, svg}`.
-  - Render the QR code in Go and return SVG. `rsc.io/qr` (BSD-3) is small.
-  - The screen shows the QR code, the link as text, and a 2-minute
-    countdown.
-- **Approval:** while the screen is open, poll `local browser-pending`
-  every second. Show the prompt with the code; `local browser-approve` or
-  `browser-deny` answers it.
-  - The person scanning is at the TV, so the app is in front. If the user
-    leaves the app, any pending approval is denied.
-- **Browsers list:** `local browsers` and `local browser-forget ID`, next
-  to the existing list of computers.
-- **Origins:** `local browser-origins` shows the approved player origins.
-  Edit them by `manage.sh` only, for now.
-
-## Page changes (`apps/paired/web/`)
-
-- **Startup:** read the invitation fragment (pair or refresh), or load the
-  saved TVs from IndexedDB. Keep the bridge's `#h=…&t=…` mode for
-  development.
-- **Pairing screen:** show "Connecting", then the code and "Choose Allow on
-  the TV", then the result. Errors use the TV's wording.
-- **TV menu:** the saved TV appears in the header. Add **Refresh
-  connection** and **Forget this TV**.
-- **Media:** a second WebTransport session per stream. The worker,
-  reassembly and renderer stay as they are.
-- **Event log:** add pairing and authentication steps, but never secrets,
-  nonces or signatures.
+- `apps/paired/transport.go`: certificate schedule and store.
+- `apps/paired/browser_tv.go`: redirect, control endpoint, pairing, sign-in
+  and controls. `browser_media.go`: the worker's media endpoint.
+- `apps/paired/web/tvlink.js`: the browser side of pairing and sign-in, and
+  the saved TV. `web/cpace.js`: the CPace initiator. `web/worker.js`: the
+  "tv" mode next to the bridge mode.
+- `apps/paired/web/vendor/noble.js`: noble-curves 2.5.0 and noble-hashes
+  2.5.0 (MIT), bundled with esbuild 0.28.2. To rebuild it, install exactly
+  those versions from npm, check the tarballs' SHA-256 against
+  `42afa067…079` (curves) and `6987ee3d…55e` (hashes), and bundle an entry
+  that re-exports only `ristretto255`, `ristretto255_hasher` and `ed25519`
+  from `@noble/curves/ed25519.js`, `sha512` and `sha256` from
+  `@noble/hashes/sha2.js`, and `hmac` from `@noble/hashes/hmac.js`, as an
+  ES module. Keep the header comment.
 
 ## Tests
 
-- **Go unit tests:**
-  - transcripts and the code against fixed vectors shared with a JS test;
-  - P1363 verification, and rejection of malformed SPKI and signatures;
-  - invitation expiry, single use and the attempt limit;
-  - approval timeout, and denial;
-  - replay of an old `auth` signature with a new TV nonce (must fail);
-  - a wrong origin;
-  - a revoked key, and forget closing live sessions;
-  - certificate records signed by another identity.
-- **Fuzz:** the JSON parsers for each op. `fuzz_security_test.go` has the
-  pattern.
-- **Browsers:** pair, reconnect, rotation (fake clock or short validity in
-  a test build), refresh connection, and forget, in Firefox and Chrome.
-  The headless Chrome harness from the prototype works with
-  `--enable-gpu`. Add Firefox.
-- **On the TV, through `tools/dev/tv.sh`:**
-  - streaming with WebTransport media in the worker, against native QUIC,
-    with motion: worker CPU, capture-to-sent, losses;
-  - install, reboot and revoke.
+- `go test ./...` in `apps/paired`: `TestTransportSchedule`,
+  `TestBrowserPairSignInAndForget`, `TestBrowserRefusals`,
+  `TestBrowserCallback`, `TestVerifyP1363` and `TestBrowserMediaSession`.
+  The test client pins hashes the way a browser does.
+- `node --test apps/paired/webtest/`: CPace against the draft's test
+  vectors.
+- Headless Chrome (2026-12-12), against a local controller and against
+  Beanjar: redirect, wrong words, pairing, silent sign-in after reload, a
+  second TV replacing the saved one, Forget on the TV and in the page, and
+  an MJPEG stream from the VM's UI capture. Beanjar forwards only TCP, so
+  `tools/dev/beanjar.sh` gives the host's loopback the VM's address,
+  10.0.2.15, until reboot, and relays TCP 45822 (to the VM's port 80) and
+  UDP 45821 and 45823 from it with `tools/dev/beanjar-relay.py`. Open
+  `http://10.0.2.15:45822` on the host; the VM shows the address without a
+  port.
+- Still to do:
+  - on the B5, through `tools/dev/tv.sh`: H.264 with WebTransport media in
+    the worker against native QUIC, with motion: worker CPU,
+    capture-to-sent, losses. Check the size of the TV binaries.
+  - Firefox; certificate rollover with a fake clock in a real browser;
+    fuzzing the browser ops' JSON (`fuzz_security_test.go` has the pattern).
+
+## Decisions
+
+Rejected alternatives, so later sessions need not reopen them:
+
+- **Serve the player from the TV.** A plain-HTTP page is not a secure
+  context (no WebCodecs, no Web Crypto keys), and HTTPS with a self-signed
+  certificate shows the browser's warning.
+- **A link with a secret, or certificates embedded in the site.** The link
+  travels over plain HTTP, and shared certificates have no binding to the
+  TV, so the page would need its own encryption layer. CPace over words on
+  the TV's screen gives the binding without one.
+- **QR code and an approval code on both screens** (the earlier proposal).
+  Needed a camera or a typed link, and a second confirmation step on the TV.
+- **WebRTC.** Needs signalling, SCTP with its own congestion control, and
+  pion on the TV. WebTransport carries the existing framing unchanged.
+- **Port 80 or 443, and mDNS names.** Privileged ports, a TLS warning on
+  443, and mDNS support varies by router and client.
 
 ## Open decisions
 
-1. **Player origin and hosting.** The page needs COOP and COEP headers for
-   `SharedArrayBuffer`, and a strict CSP.
-   - GitHub Pages cannot set headers, but a service worker can add them
-     (the coi-serviceworker approach): the first visit registers it and
-     reloads once, and from then on the worker adds
-     `Cross-Origin-Opener-Policy: same-origin` and
-     `Cross-Origin-Embedder-Policy: require-corp` to every response. The
-     page loads nothing cross-origin, so `require-corp` is enough and also
-     works in Safari. The service worker must also cover the worker script,
-     the AudioWorklet module and the `fsr/` files. The CSP goes in a
-     `<meta http-equiv>` tag. Limits: there are no service workers in
-     Firefox private windows, and a hard reload (Shift+F5) bypasses the
-     worker until the next reload. The page must then reload once, or say
-     why it cannot play; it must not loop. A host with real headers
-     (Cloudflare Pages, Netlify) avoids both limits.
-   - A `USER.github.io` origin is shared by every Pages project of that
-     account, so all of them could use the paired key. Use a custom domain,
-     or a dedicated account.
-   - The domain becomes the approved release origin. Changing it later
-     means pairing every browser again.
-   - Until then, use the localhost origins.
-2. **Chrome's local network access prompt.** A public origin connecting to
-   a private address may make Chrome ask the user for permission. Test it
-   with WebTransport, and word the page's help text for it.
-3. **TV name.** Choose between the webOS device name (luna) and "TV Stream"
-   plus the fingerprint prefix, as native discovery uses.
-4. **Whether a natively paired computer may pre-approve a browser.** The
-   default is no: the TV always asks. That keeps a single rule for the
-   review.
+1. **Release origin and hosting.** The page needs COOP and COEP for
+   `SharedArrayBuffer`, and a strict CSP. GitHub Pages cannot set headers,
+   but a service worker can (the coi-serviceworker approach), with a
+   `<meta>` CSP. Limits: no service workers in Firefox private windows, and
+   a hard reload bypasses the worker until the next reload; the page must
+   then reload once or explain, not loop. A host with real headers avoids
+   both. A `USER.github.io` origin is shared by every Pages project of that
+   account, so use a custom domain or a dedicated account. Changing the
+   origin later means pairing every browser again.
+2. **Chrome's local network access permission.** Chrome 142 and later may
+   ask before a public origin connects to a private address. Test it with
+   WebTransport from the release origin and word the help text for it. The
+   same permission would let an HTTPS page `fetch` the plain-HTTP redirect
+   directly, a possible later shortcut for Chrome only.
+3. **TV name.** "TV Stream" plus the identity's fingerprint prefix, as now,
+   or the webOS device name.
 
 ## Security review checklist
 
-Ask a reviewer to confirm:
-
-- Each signature has its own label, so no signature can be reused in
-  another context.
-- Both transcripts include the origin, the TV identity, the served
-  certificate hash, the browser key and fresh nonces from both sides.
-- The invitation is consumed before approval and is never logged.
-- Approval needs the remote on the TV, and Deny is the default.
-- No op other than `pair`, `hello`, `auth` and `media` runs before
-  authentication.
-- The certificate never lasts longer than 14 days, and its key never leaves
-  the state directory.
-- The media ticket is single use and bound to the same origin.
+- Each signature has its own label, so none can be reused in another
+  context.
+- The CPace channel identifier covers the origin and the pinned hashes, and
+  the sign-in transcript covers the origin, the TV identity, the pins, the
+  browser key and fresh nonces from both sides.
+- The words never leave the TV's screen and are never logged; the redirect
+  carries no secret.
+- Pairing needs the remote on the TV, is limited in time and attempts, and
+  closes after the first success.
+- No op other than `pair`, `hello`, `auth` and `media` runs before sign-in.
+- Every pinned hash is checked against the TV's own schedule. A certificate
+  never lasts more than 14 days.
+- The media ticket is single use and bound to the paired origin.
 - Native pairing and its guarantees are unchanged.

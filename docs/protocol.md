@@ -8,7 +8,13 @@
   followed by a UTF-8 JSON request, up to 128 KiB. Responses use the same
   framing and report failures in `error`. Commands include `status`, `inputs`,
   `panel`, `hdmi-status`, `set-hdmi`, `button`, `pointer-stream`, `start`, `stop`,
-  and `logs`. `button` accepts only the [allowed remote buttons](../apps/paired/remote_buttons.go).
+  `logs`, `report` and `report-status`. `button` accepts only the [allowed remote buttons](../apps/paired/remote_buttons.go).
+- `report` starts a [TV report](tv-capabilities.md#tv-report-community-data-collection) and
+  returns at once. Its `report` field holds the options: `probe`, optionally with
+  `hw-encoder`. The TV refuses while a stream runs. `report-status` returns `state`
+  (`idle`, `running`, `done` or `failed`), the current `step`, and at the end the
+  report `text`, at most 64 KiB. `tv-stream-connect TV_IP --report DIR [--report-hw-encoder]`
+  saves it as `tv-report-MODEL-DATE.txt`.
 - `hdmi-status` returns the foreground HDMI port (`current`, with `0` for
   Home or apps) and webOS's input labels, cable state, and signal state.
   `set-hdmi` accepts an `input` from 1 through 4 and confirms the requested

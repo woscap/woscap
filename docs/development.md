@@ -33,7 +33,48 @@ Use a separate build directory such as `build/desktop-vscode`.
 
 ## Paired Homebrew preview
 
-Build the desktop first (see [Desktop build](#desktop-build)).
+### Build a TV package
+
+Use x86-64 Linux with Bash, rootless Podman, `flock` (util-linux) and network
+access. Run from the repository root. A desktop build, host SDK, TV, SSH key
+and existing encoder images are all optional for this step.
+
+```sh
+IPK=$(tools/dev/tv.sh build-ipk)
+printf '%s\n' "$IPK"
+(cd build/tv/paired && sha256sum -c "$(basename "$IPK").sha256")
+```
+
+Install the printed IPK through Homebrew Channel for a first install.
+See the [user guide](guide.md) for pairing. The build targets the same
+mixed ARM32 and ARM64 environment as the B5. Verify compatibility before
+trying another model.
+
+The [Containerfile](../tools/tv-build/Containerfile) pins the Go base by digest,
+Debian repositories by date and upstream archives by SHA-256. Podman caches
+these layers. Go downloads and verifies modules using the repository's
+`go.sum` and local quic-go fork. The [Makefile](../tools/tv-build/Makefile)
+then compiles without network access. It rebuilds the controller, worker,
+probe, capture, GPU shaders and sender, JPEG, PCM, x264 and HTJ2K. The
+matching Linux helper is `build/tv/paired/tv-stream-connect`.
+
+The default packager normalizes archive order, ownership and timestamps.
+The build checks the app and native service metadata, icons, permissions
+and ARM architectures before reporting success. Compare the IPK hashes
+from two source trees to check reproducibility. Include the embedded
+`apps/paired/web/` assets and the probe sources in both trees.
+
+This build keeps outputs under `build/tv/` and ignores host SDK and sender
+overrides. For a paired development TV, pass the printed path explicitly
+to `tools/dev/tv.sh install "$TV_IP" "$IPK"`. The older incremental commands
+below use separate build directories and their own freshness checks.
+
+### Incremental development
+
+For playback, build the [desktop client](#desktop-build). To compile just the
+TV runtime and paired CLI, install the [webOS Brew native SDK](https://www.webosbrew.org/develop/guides/env-setup/)
+and run its `relocate-sdk.sh` after extraction. Set `VULKAN_HEADERS` to the
+include directory containing `vulkan/vulkan.h` for the TV probe.
 Set `WEBOS_SDK` to the webOS ARM32 SDK directory. The default assumes a
 sibling `tv-stream` checkout with the SDK under `build/sdk/`.
 
@@ -43,19 +84,18 @@ tools/dev/tv.sh build
 tools/dev/tv.sh test
 ```
 
-This step builds the helper, TV controller, worker and capture binaries.
-Build the encoders separately. For a first install, [assemble the IPK](#install-a-full-ipk)
-and install through Homebrew Channel. Pair before using [developer updates](#updating-the-tv).
+This step builds the helper, TV controller, worker, capture binaries and probe.
 
 ### Encoder prerequisites
 
-A clean checkout cannot yet build a complete IPK on its own. The scripts
-expect local Podman images `localhost/lg-tv-stream-encoder:latest` and
+Only the individual diagnostic scripts below expect local Podman images `localhost/lg-tv-stream-encoder:latest` and
 `localhost/lg-tv-stream-codec-benchmark:latest`, the libjpeg-turbo source
 and ARM64 archives under `build/turbojpeg-quality/`, and the webOS SDK.
 HTJ2K requires `turbo-clang23/libturbojpeg.a`. The 1080p JPEG build
 defaults to `turbo-arm64`. Set `JPEG_BUILD=turbo-clang23` to use the same archive.
 Packaging uses ImageMagick (`magick`), Python 3, tar and ar.
+
+For individual rebuilds, use these commands.
 
 | Package inputs | Build from the repository root |
 | --- | --- |
@@ -69,6 +109,34 @@ Check [GPU build history](handoff.md#builds) before choosing a sender.
 Use the installed service path for capture tests. On the B5 a copy run
 from `/tmp` failed with `LSRegisterPubPriv FAILED` because Luna checks the
 executable path against the installer-generated role.
+
+### Optional deployment with ares-cli-rs
+
+Put the [ares-cli-rs v0.7.3 binaries](https://github.com/webosbrew/ares-cli-rs/releases/tag/v0.7.3)
+on PATH. TV Stream needs a rooted TV with Homebrew Channel. Use the TV's
+address and the SSH key already authorized for root. Register it once.
+
+```sh
+ares-setup-device --add stream-tv --info host="$TV_IP" --info username=root \
+  --info port=22 --info privateKey="$HOME/.ssh/id_ed25519"
+ares-install -d stream-tv --list
+```
+
+The builder includes the Rust packager. Run
+`IPK=$(tools/dev/tv.sh build-ipk --ares)` to try it. The native service triggers the ARM
+architecture and the CLI rejects forcing `all`. Use the printed path
+explicitly. Without a path, `tv.sh install` selects the incremental
+`build/paired/*_all.ipk` for the current app version.
+
+The following upstream commands change the TV. Stop streaming first.
+Only listing installed apps and local packaging have been verified on our
+setup. Use the [paired update workflow](#updating-the-tv) for controller
+restart, health checks and binary rollback.
+
+```sh
+ares-install -d stream-tv "$IPK"  # set IPK to the printed package path
+ares-launch -d stream-tv org.webosbrew.tvstream4k
+```
 
 ## Paired CLI
 
@@ -92,13 +160,13 @@ Every TV update goes through `tools/dev/tv.sh`. Do not copy files with `scp`
 or run `luna-send` by hand. The scripts handle the steps that manual updates
 missed: the capture lock, an idle check, the installer's result, the
 controller restart and a final check. Set `TV_IP` to the TV's IPv4 address.
-TV updates require an installed app, pairing and SSH access.
+TV updates require an installed app and SSH access; the PC need not be paired.
 
 | What changed | Command |
 | --- | --- |
 | Go code (`apps/paired`), capture (`apps/tv/capture`), 1440p encoders | `tools/dev/tv.sh deploy "$TV_IP" --build` |
 | The same, plus a new GPU sender | `tools/dev/tv.sh deploy "$TV_IP" --build --gpu build/NAME/gpu-shared` |
-| webOS app files, `services.json`, `appinfo.json` version, the 1080p JPEG, x264, HTJ2K or PCM senders | `tools/dev/tv.sh install "$TV_IP" --build --gpu build/NAME/gpu-shared` |
+| webOS app files, `services.json`, `appinfo.json` version, the 1080p JPEG, x264, HTJ2K or PCM senders | `IPK=$(tools/dev/tv.sh build-ipk) && tools/dev/tv.sh install "$TV_IP" "$IPK"` |
 | Desktop C++ only | `tools/dev/desktop.sh build` |
 | Nothing; check what is out of date | `tools/dev/tv.sh check "$TV_IP"` |
 | The controller runs an old binary | `tools/dev/tv.sh restart "$TV_IP"` |
@@ -147,17 +215,18 @@ registered package version, and the app keeps its Luna capture role and pairings
 
 Use a full IPK for app metadata or Luna service registration changes, for the
 senders that deploy does not carry, and for distribution. Raise the version in
-`apps/tv/webos-app/appinfo.json` for each package. `tv.sh package` takes the
-paired outputs, the senders in `build/4k30-test/build/` and both 1440p encoders.
-It requires `H264_GPU_BINARY`. There is no default, because packaging the old
-`build/gpu-mpeg2/gpu-shared` by mistake undid GPU fixes in 0.2.11 and 0.2.12.
-[Builds](handoff.md#builds) names the accepted sender.
+`apps/tv/webos-app/appinfo.json` for each release. For a paired development TV, build
+and pass the exact package path to the installer.
 
 ```sh
-H264_GPU_BINARY="$PWD/build/gpu-candidate/gpu-shared" tools/dev/tv.sh package
-# For an already paired development TV only
-tools/dev/tv.sh install "$TV_IP"
+IPK=$(tools/dev/tv.sh build-ipk) && tools/dev/tv.sh install "$TV_IP" "$IPK"
 ```
+
+For incremental experiments only, `tv.sh package` reuses the local paired
+outputs, senders in `build/4k30-test/build/` and both 1440p encoders. It
+requires `H264_GPU_BINARY` because selecting an old sender by mistake undid
+GPU fixes in 0.2.11 and 0.2.12. [Builds](handoff.md#builds) names the
+accepted sender. The container build always compiles its own from source.
 
 `install` refuses an IPK older than the binaries it should contain. On the TV
 it copies the package to `/tmp` and calls `appInstallService/dev/install`.

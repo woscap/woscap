@@ -19,13 +19,81 @@ the patched quic-go in `third_party/quic-go`. Media connections now set
 The package version is still 0.2.13. Run a native desktop stream with
 motion before relying on it.
 
-The browser player runs through `tv-stream-connect browser` (see
-[browser-client.md](browser-client.md)). Direct browser pairing with the TV
-is specified, not built, in [browser-pairing.md](browser-pairing.md).
+### State on 2026-12-12 (all uncommitted)
 
-Browser player state at the end of 2026-12-11. All of it is uncommitted;
-rebuild `tv-stream-connect` with `tools/dev/tv.sh build` to pick up the page,
-because `web/` is embedded in the binary.
+- **The B5 runs 0.2.14 (installed 2026-12-12 15:25)** with the `gpu-live`
+  sender: browser pairing, the TV app's Pair a device view and the mDNS
+  names `tv.local`, `tv-eth0.local` (192.168.1.166) and `tv-wlan0.local`
+  (192.168.1.153), all checked from the PC. The B5 has Ethernet and Wi-Fi
+  up on one subnet. The redirect goes to `http://localhost:45830`, so run
+  `build/paired/tv-stream-connect player` on the PC. `tv.sh deploy` and
+  `install` no longer need the PC paired: the idle check uses SSH.
+
+- **Browser pairing is built.** A browser opens the redirect address the TV
+  shows while pairing, enters the three words, and then signs in to the TV
+  directly over WebTransport, with three months of signed certificate
+  hashes ([browser-pairing.md](browser-pairing.md)). It passed the Go and
+  CPace tests and headless Chrome against a local controller and against
+  Beanjar. It is **not on the B5**: the B5's 0.2.13 has no browser endpoints.
+- **Beanjar runs this build as 0.2.13.** `build/paired/org.webosbrew.tvstream4k_0.2.13_all.ipk`
+  holds the browser code under the B5's current version number. Raise the
+  version in `apps/tv/webos-app/appinfo.json` before installing on the B5.
+- **Beanjar browser testing.** `tools/dev/beanjar.sh` gives the host's
+  loopback the VM's address 10.0.2.15 until reboot (`nmcli device modify`,
+  no sudo) and relays TCP 45822 (to the VM's port 80) and UDP 45821/45823
+  into the VM (`tools/dev/beanjar-relay.py`). Open `http://10.0.2.15:45822`
+  on the host. Steps are in [testing.md](testing.md). Beanjar emulates the ARM CPU
+  in software and has no Mali GPU or HDMI capture: use it to check that
+  things work, not for speed. MJPEG from its UI capture runs at about
+  1.5 fps, and GPU H.264 cannot start there.
+- **Onboarding: `http://tv-eth0.local` on port 80.** The controller
+  answers mDNS for `tv.local` and one name per interface, `tv-eth0.local`
+  and `tv-wlan0.local` (`tv-2.local` and so on when a name is taken;
+  `mdnshost.go`; the names are placeholders) and serves the redirect on TCP 80 at all
+  times, with 45822 as the fallback when it is not root. While pairing is
+  closed the page waits and reloads itself. The TV app shows a table with
+  each network's name, IP address and description. Deployed to Beanjar on 2026-12-12 (`tv.sh deploy --build`,
+  backup `backup.TPGTUB`); the app page change needs an IPK install. Not on
+  the B5; resolving the name from a PC needs the B5, because Beanjar's NAT
+  stops multicast ([browser-pairing.md](browser-pairing.md#host-name)).
+- **Formats per TV.** Agreed: a diagnostic on the TV decides which formats
+  each TV offers and which is the default, with a small table only for
+  limits a probe must not trigger ([tv-capabilities.md](tv-capabilities.md)).
+  The browser player now defaults to adaptive JPEG tiles, which run on the
+  TV's CPU and so on every TV.
+- **Browser JPEG tiles (2026-12-12, uncommitted, not yet streamed).** The
+  player offers JPEG tiles 1080p60 (default), H.264 1080p60 and MJPEG
+  1080p60, with a description for each. JPEG decodes in WebAssembly
+  (`web/tiles.wasm`, rebuilt by `apps/paired/wasm/build.sh`; it needs
+  `brew install lld wasi-libc wasi-runtimes`), which also fixes browser
+  MJPEG colours (BT.709 limited, as on the desktop). Deblocking for JPEG
+  runs on the GPU. Both matched the desktop's C code exactly on recorded
+  streams ([browser-client.md](browser-client.md)). The page CSP gained
+  `'wasm-unsafe-eval'`. **Still to do:** a live stream from the B5. Bridge
+  mode needs this PC paired again (it reported "computer is not paired");
+  direct mode needs a controller with `mjpeg-tiles-adaptive` in
+  `browserCodecs` (`tv.sh deploy --build --gpu build/gpu-live/gpu-shared`).
+  Then compare tiles with GPU H.264 side by side; later, move shifted-copy
+  planning to the TV's GPU.
+- **GPU encoder portability.** The shaders assume 16-wide subgroups, which
+  holds on Valhall (the B5's G57) but not on Bifrost (G31, G52, ...), where
+  the stream would be silently wrong. The Mali Offline Compiler shows no
+  spills on any Mali GPU and per-core costs from 0.64x (G615/G720) to 2.8x
+  (G31) of the G57 ([research/gpu.md](research/gpu.md#portability-to-other-mali-gpus-2026-12-12)).
+  [research/lg-tv-gpus.md](research/lg-tv-gpus.md) maps LG models to GPUs:
+  the 2022-25 C series has a Mali-G52 MP3 (Bifrost, so the encoder needs
+  the small-subgroup path there, and Vulkan in its driver is unconfirmed),
+  the B4/B5 a G57 MC1, the G4 (probably G5) a G510, and many 2025-26 LCD
+  sets PowerVR (MJPEG only).
+
+For development, `tv-stream-connect player` serves the page on
+`http://localhost:45830`, the TV's default allowed origin. The PC bridge
+(`tv-stream-connect browser`, [browser-client.md](browser-client.md)) still
+works.
+
+Browser player state at the end of 2026-12-11. Rebuild `tv-stream-connect`
+with `tools/dev/tv.sh build` to pick up the page, because `web/` is embedded
+in the binary.
 - WebGL2 renderer (`web/renderer.js`): YUV plane upload, deblocking, and
   Linear, Bicubic, anti-ringing Bicubic and FSR 1 EASU scaling. These are
   in the context menu and saved in localStorage. Keep FSR 1.0; the EASU code
@@ -39,10 +107,21 @@ because `web/` is embedded in the binary.
 - Not yet tested in a real Firefox window: the F11 detection, the event log,
   and WebGL2 with WebCodecs.
 
-Next: implement [browser-pairing.md](browser-pairing.md). Hosting leans
-towards GitHub Pages with a COOP/COEP service worker (see its Open
-decisions). The page currently refuses to run unless `crossOriginIsolated`
-is true, so the Firefox private window case needs its own message.
+Next, in order:
+1. Install browser pairing on the B5 with a raised version, then measure a
+   browser H.264 stream against native QUIC (worker CPU, losses). Test in
+   Firefox too.
+2. The first step of [tv-capabilities.md](tv-capabilities.md): the GPU
+   sender's startup checks (subgroup size, features, driver), and the TV
+   sending its working formats to the clients.
+3. Bifrost support for the C series: check Vulkan in a C-series TV's
+   `libmali` and run `gpu-caps` there, then add the small-subgroup path and
+   test it under lavapipe or SwiftShader with a small subgroup size.
+4. Choose the release origin and hosting. Hosting leans towards GitHub Pages
+   with a COOP/COEP service worker (see the Open decisions in
+   [browser-pairing.md](browser-pairing.md)). The page refuses to run unless
+   `crossOriginIsolated` is true, so the Firefox private window case needs
+   its own message.
 
 ## Builds
 
@@ -63,7 +142,8 @@ when [building an IPK](development.md#install-a-full-ipk).
 
 ## Research
 
-- [GPU sender latency, direct input and shader optimization](research/gpu.md)
+- [GPU sender latency, direct input, shader optimization and portability](research/gpu.md)
+- [GPUs in LG webOS TVs by model](research/lg-tv-gpus.md)
 - [1440p codec study and proposed HEVC experiment](research/1440p.md)
 - [HDMI, framebuffer capture and remote input](research/capture.md)
 - [JPEG, x264 and desktop processing](research/playback.md)

@@ -129,6 +129,15 @@ bool Sender::press_button(const std::string& launcher, const std::string& addres
     return launch({launcher, address, "--button", name}, log, "Could not send the remote button.");
 }
 
+bool Sender::tv_report(const std::string& launcher, const std::string& address, bool hw_encoder,
+                       const std::string& directory, const std::string& log)
+{
+    std::vector<std::string> arguments = {launcher, address, "--report", directory};
+    if (hw_encoder)
+        arguments.emplace_back("--report-hw-encoder");
+    return launch(std::move(arguments), log, "Could not make the TV report. See tv-stream-report.log.");
+}
+
 bool Sender::pair(const std::string& launcher, const std::string& address,
                   const std::string& words, const std::string& log)
 {

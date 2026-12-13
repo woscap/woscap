@@ -14,6 +14,19 @@ other TVs is unknown. There is no standalone desktop release yet.
 trust. A paired computer can view the TV interface, control the TV and
 replace another stream.
 
+## Build from source
+
+On x86-64 Linux with Bash, Podman and `flock`, run this from the repository root.
+
+```sh
+tools/dev/tv.sh build-ipk
+```
+
+The first build downloads the toolchain and codecs. It writes a verified TV
+package and checksum under `build/tv/paired/`. No TV connection is needed.
+See [TV build details](docs/development.md#build-a-tv-package) and the
+[Linux desktop build](docs/development.md#desktop-build).
+
 ## Project guides
 
 - **Development** — [Build and update](docs/development.md), [tests](docs/testing.md),

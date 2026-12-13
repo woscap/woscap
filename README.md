@@ -1,16 +1,41 @@
+<p align="center"><img src="apps/tv/assets/mark.svg" width="96" height="96" alt="woscap logo"></p>
+
 # woscap
 
-woscap is a WebOS Virtual Capture Card for LG TVs.
+woscap turns a rooted LG webOS TV into a virtual capture card. Watch or record
+the active HDMI input or TV screen on another device, and control the TV from
+the client. On the tested LG B5, GPU encoding can deliver 1080p at 60 fps
+with playable latency.
 
-woscap lets you capture your TV picture and stream it to your device. You can
-record that stream, or use a wireless controller to play your devices.
+**The TV must be rooted and have Homebrew Channel installed.** This is an
+early preview for people comfortable testing on their own TVs. The browser
+player is at [woscap.github.io](https://woscap.github.io/). It connects directly to the TV on your
+LAN, so the site does not carry your video or remote commands.
+Browser pairing is still being tested on hardware.
 
-On an LG OLED B5, woscap can reach a 1080p 60 fps H.264 stream at playable
-latency by encoding on the GPU.
+## TV compatibility
+
+The package's native capture and GPU components currently target the tested
+B5 platform. Shared or similar GPU hardware is a reason to investigate a
+model, not evidence that this build is safe or fully working on it. Firmware,
+capture libraries, CPU ABI and Vulkan support also matter.
+
+| TV | Evidence | Current expectation |
+| --- | --- | --- |
+| **2025 LG B5 (OLED48B5PUA)** | Tested on a rooted unit | HDMI capture and Linux playback tested; 1080p60 GPU H.264 demonstrated. Direct browser playback still needs a live hardware test. |
+| **2024 LG B4** | Suspected: K24 is close to the B5's K24N platform | Promising candidate for capture and GPU encoding; no end-to-end test. |
+| **2025 QNED85/86/87 on K24N** | Suspected: platform shared with B5 | Promising hardware candidate; no end-to-end test. Check the exact model and firmware first. |
+| **2024 G4 / 2025 G5 and related O24/O24N OLEDs** | Reported Mali-G510 GPU, but different SoC | Potential future support; current package and GPU encoder have not been verified. |
+| **2022–2025 C2–C5 OLEDs** | Mali-G52 family in research reports | May need a different GPU path and ABI checks. No claim of current GPU H.264 support. |
+| **Other webOS TVs** | No project test evidence | Unknown. |
+
+See the [hardware research](docs/research/lg-tv-gpus.md) and
+[TV capability plan](docs/tv-capabilities.md). If you test another rooted TV,
+please share its model, firmware and the [diagnostic report](docs/tv-capabilities.md#tv-report-community-data-collection).
 
 ## Build from source
 
-On x86-64 Linux with Bash, Podman and `flock`, run this from the repository root.
+On x86-64 Linux with Bash, Podman and `flock`, run this from the repository root:
 
 ```sh
 tools/dev/tv.sh build-ipk
@@ -18,13 +43,13 @@ tools/dev/tv.sh build-ipk
 
 The first build downloads the toolchain and codecs. It writes a verified TV
 package and checksum under `build/tv/paired/`. No TV connection is needed.
-See [TV build details](docs/development.md#build-a-tv-package) and the
-[Linux desktop build](docs/development.md#desktop-build).
+Install the IPK through Homebrew Channel. See the [TV build details](docs/development.md#build-a-tv-package),
+[Linux desktop build](docs/development.md#desktop-build) and [usage guide](docs/guide.md).
 
 ## Project guides
 
 - **Development** — [Build and update](docs/development.md), [tests](docs/testing.md),
   [architecture](docs/architecture.md) and [protocol](docs/protocol.md)
-- **Distribution** — [Release checklist](docs/release-review.md) and [credits](docs/credits.md)
+- **Distribution** — [Initial release plan](docs/initial-release.md), [release review](docs/release-review.md) and [credits](docs/credits.md)
 - **Research** — [Hardware and codec results](docs/research/README.md) and [GPU build history](docs/handoff.md)
-- **Proposals** — [Browser playback](docs/browser-client.md) and [other proposals](docs/future-ideas.md)
+- **Browser** — [Player design and test status](docs/browser-client.md) and [pairing design](docs/browser-pairing.md)

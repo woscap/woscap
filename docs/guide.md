@@ -3,7 +3,7 @@
 This preview has been tested on a rooted 2025 LG B5 OLED48B5PUA with
 Homebrew Channel and a Linux PC on the same LAN. Other models and firmware
 are unverified. The package includes both ARM32 and ARM64 binaries.
-The browser client is still a [proposal](browser-client.md).
+The browser client is under active test. See [browser status](browser-client.md) and [pairing design](browser-pairing.md).
 
 ## Install and pair
 

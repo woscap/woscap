@@ -1,0 +1,30 @@
+name: Build TV package candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Podman
+        run: sudo apt-get update && sudo apt-get install -y podman
+      - name: Build and verify TV package
+        run: tools/dev/tv.sh build-ipk
+      - name: Check package checksum
+        run: |
+          cd build/tv/paired
+          sha256sum --check ./*.ipk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: woscap-tv-${{ github.sha }}
+          path: |
+            build/tv/paired/*.ipk
+            build/tv/paired/*.ipk.sha256
+          if-no-files-found: error
+          retention-days: 30

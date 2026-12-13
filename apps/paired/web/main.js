@@ -21,7 +21,7 @@ const ui = {
 
 // The project's public repository, for Source code and Report a bug.
 // Empty hides both entries.
-const REPOSITORY = "";
+const REPOSITORY = "https://github.com/woscap/woscap";
 
 const TV_WIDTH = 1920, TV_HEIGHT = 1080;
 const CURSOR_HIDE_MS = 5000;

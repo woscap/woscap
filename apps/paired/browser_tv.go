@@ -53,10 +53,9 @@ import (
 	"github.com/quic-go/webtransport-go"
 )
 
-// Player origins the TV accepts until the owner sets others. The release
-// origin is not chosen yet (docs/browser-pairing.md, Open decisions); the
-// default is the development page from `woscap player`.
-var defaultPlayerOrigins = []string{"http://localhost:45830", "http://127.0.0.1:45830"}
+// Player origins the TV accepts until the owner sets others. The dedicated
+// release site is first, so pairing redirects there by default.
+var defaultPlayerOrigins = []string{"https://woscap.github.io", "http://localhost:45830", "http://127.0.0.1:45830"}
 
 const (
 	browserLineLimit = 16 << 10

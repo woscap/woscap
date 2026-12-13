@@ -493,7 +493,7 @@ func TestBrowserCallback(t *testing.T) {
 		t.Fatalf("redirect: %d %s", got.Code, got.Body)
 	}
 	location, err := url.Parse(got.Header().Get("Location"))
-	if err != nil || location.Scheme+"://"+location.Host != testOrigin {
+	if err != nil || location.Scheme+"://"+location.Host != defaultPlayerOrigins[0] || location.Path != "/" {
 		t.Fatalf("redirect target %q", got.Header().Get("Location"))
 	}
 	fragment, _ := url.ParseQuery(location.Fragment)

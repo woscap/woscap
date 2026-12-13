@@ -313,7 +313,7 @@ Rejected alternatives, so later sessions need not reopen them:
 
 ## Open decisions
 
-1. **Release origin and hosting.** The page needs COOP and COEP for
+1. **Release origin and hosting.** The release origin is `https://woscap.github.io`. The page needs COOP and COEP for
    `SharedArrayBuffer`, and a strict CSP. GitHub Pages cannot set headers,
    but a service worker can (the coi-serviceworker approach), with a
    `<meta>` CSP. Limits: no service workers in Firefox private windows, and

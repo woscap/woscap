@@ -16,9 +16,9 @@ UDP and Unix sockets for Go integration tests.
 | `tools/dev/tv.sh test package IPK` | Checks metadata, layout, permissions and mixed ARM ABIs with Python 3 and ar. Verify the adjacent checksum separately. |
 | `tools/dev/tv.sh test container` | Go suite in Podman. Run `tools/dev/tv.sh bootstrap` once. |
 
-Pull requests run the host, race and role checks. The scheduled and manual
-workflow adds fuzz campaigns. The package candidate workflow handles clean IPK
-builds and package verification.
+Pull requests, pushes to main and release builds run the host, race and role
+checks. Scheduled and manual runs of Host checks add fuzz campaigns. The
+release workflow also handles clean IPK builds and package verification.
 
 ## Fuzzing
 
@@ -54,7 +54,7 @@ require physical hardware.
 For codec changes, see [encoder development](encoder-development.md#verify-on-the-actual-playback-path)
 for the replay and live comparison workflow.
 
-Check `tools/dev/tv.sh "$TV_IP" status` before a hardware test, and save the
+Check `tools/dev/tv.sh status` before a hardware test, and save the
 sender log before another stream replaces it. Record the model and firmware,
 source revision, package SHA-256 and tested component hashes. Play adaptive
 JPEG tiles, fixed MJPEG and GPU H.264 with audio, remote control and scaling.

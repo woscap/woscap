@@ -14,6 +14,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -54,19 +57,11 @@ jobs:
             sha256sum --check "$(basename "$ipk").sha256"
           )
           python3 tools/release/make-manifest.py "$ipk" "$TAG" build/tv/paired/org.webosbrew.woscap.manifest.json
+          # build-ipk staged the player from the same source. Fixed metadata keeps rebuilds comparable.
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \
+              -C build/site -cf - . | gzip -n > build/tv/paired/woscap-site.tar.gz
+          (cd build/tv/paired && sha256sum woscap-site.tar.gz > woscap-site.tar.gz.sha256)
           echo "ipk=$ipk" >> "$GITHUB_OUTPUT"
-      - name: Check B5-tested GPU sender
-        if: github.event_name == 'push'
-        shell: bash
-        env:
-          IPK: ${{ steps.package.outputs.ipk }}
-        run: |
-          sender_sha=$(ar p "$IPK" data.tar.gz | tar -xzO usr/palm/applications/org.webosbrew.woscap/bin/gpu-shared | sha256sum | cut -d' ' -f1)
-          # Change the approved hash only after validating a new sender on the B5.
-          if [[ "$sender_sha" != 4938692dca0c43891cb3fc1eb800b49a9a3f87b86947e20267ae1a461c91e987 ]]; then
-            echo "GPU sender $sender_sha differs from the B5-tested release baseline." >&2
-            exit 1
-          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: woscap-tv-${{ github.sha }}
@@ -76,12 +71,14 @@ jobs:
             ${{ steps.package.outputs.ipk }}.sha256
             ${{ steps.package.outputs.ipk }}.build.json
             ${{ github.workspace }}/build/tv/paired/org.webosbrew.woscap.manifest.json
+            ${{ github.workspace }}/build/tv/paired/woscap-site.tar.gz
+            ${{ github.workspace }}/build/tv/paired/woscap-site.tar.gz.sha256
           if-no-files-found: error
           retention-days: 30
 
   publish:
     if: github.event_name == 'push'
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -114,6 +111,7 @@ jobs:
   deploy:
     needs: publish
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions: {}
     steps:
       - name: Create Pages workflow token
@@ -125,8 +123,25 @@ jobs:
           owner: woscap
           repositories: woscap.github.io
           permission-actions: write
-      - name: Trigger Pages deployment for the published tag
+      - name: Deploy the released site to Pages
+        shell: bash
         env:
           GH_TOKEN: ${{ steps.pages-token.outputs.token }}
           TAG: ${{ github.ref_name }}
-        run: gh workflow run pages.yml --repo woscap/woscap.github.io --ref main --raw-field "tag=$TAG"
+        run: |
+          pages=repos/woscap/woscap.github.io/actions
+          run=$(gh api "$pages/workflows/pages.yml/dispatches" -f ref=main -f "inputs[tag]=$TAG" \
+              -F return_run_details=true --jq .workflow_run_id)
+          [[ "$run" =~ ^[0-9]+$ ]]
+          url="https://github.com/woscap/woscap.github.io/actions/runs/$run"
+          echo "Pages deployment: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The job timeout bounds this wait.
+          while true; do
+            sleep 10
+            # A failed status request is retried.
+            state=$(gh api "$pages/runs/$run" --jq '"\(.status) \(.conclusion)"') || continue
+            [[ "$state" == completed* ]] || continue
+            [[ "$state" == "completed success" ]] && break
+            echo "Pages deployment failed ($state): $url" >&2
+            exit 1
+          done

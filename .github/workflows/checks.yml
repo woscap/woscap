@@ -1,6 +1,9 @@
 name: Host checks
 
 on:
+  workflow_call:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -27,7 +30,7 @@ jobs:
       - run: tools/dev/tv.sh test race
       - run: tools/dev/tv.sh test roles
   fuzz:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

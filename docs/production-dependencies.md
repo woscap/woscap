@@ -4,6 +4,8 @@
 stages the TV runtime, and `tools/tv-build/verify.py` checks its package
 paths, metadata and ELF ABIs. `tools/release/build-site.py` stages the static
 site from `apps/player/web/` and the site-specific service worker and icon.
+The release workflow attaches that site as `woscap-site.tar.gz`. The Pages
+workflow stages the site from the published release tag.
 
 | Shipped part | Source and build inputs |
 | --- | --- |

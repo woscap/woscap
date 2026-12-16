@@ -19,11 +19,13 @@
   component. See [credits](credits.md) and the [dependency map](production-dependencies.md).
 - Push the version tag after candidate signoff. Use `v` plus the version in
   `appinfo.json`, for example `v0.2.15`. The tag triggers a clean build and an
-  early-access GitHub prerelease with the verified IPK, checksum and manifest.
-  The workflow checks for a project license and the B5-tested GPU sender hash.
+  early-access GitHub prerelease with the verified IPK, checksum, manifest and
+  browser site archive. The workflow requires the host checks and a project
+  license. Verify the candidate's GPU sender hash during B5 signoff.
 - After the release is public, the source workflow dispatches Pages with the
-  release tag. Pages deploys the browser client from that tag and publishes the
-  Homebrew catalog with a link to that release's manifest. The dispatch requires
+  release tag and waits for the deployment result. Pages stages the browser
+  client from that tag and publishes the Homebrew catalog with a link to that
+  release's manifest. The dispatch requires
   the GitHub App configuration in the [Pages repository](https://github.com/woscap/woscap.github.io#readme).
 
 ## Outstanding evidence

@@ -1,6 +1,6 @@
 # Browser media pipeline
 
-The static player in `apps/paired/web/` connects directly to the controller
+The static player in `apps/player/web/` connects directly to the controller
 over WebTransport and uses a separate media connection to the stream worker.
 For local protocol development, `woscap browser TV_IP` relays native QUIC
 media through a loopback WebTransport endpoint. See [pairing and media

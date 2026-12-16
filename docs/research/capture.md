@@ -5,7 +5,7 @@
 A desktop trace showed 5–6 complete pictures per second with no preview
 backlog. The following timings separate capture from remote input.
 
-- **TV UI capture** (`captureUIFrames` in `apps/paired/ui_capture.go`). Each frame starts
+- **TV UI capture** (`captureUIFrames` in `apps/tv/stream/ui_capture.go`). Each frame starts
   `luna-send` for `executeOneShot`, which writes a 6 MB RGB screenshot to a file, then pipes it
   to the capture process. That gives about 175 ms per frame (5.7 fps, sender `gap` p50
   ~175 ms). A picture is about 200 ms old on arrival and shown for another 175 ms. The

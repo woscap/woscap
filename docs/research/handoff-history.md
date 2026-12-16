@@ -81,7 +81,7 @@ motion before relying on it.
 - **Browser JPEG tiles (2026-12-12, uncommitted, not yet streamed).** The
   player offers JPEG tiles 1080p60 (default), H.264 1080p60 and MJPEG
   1080p60, with a description for each. JPEG decodes in WebAssembly
-  (`web/tiles.wasm`, rebuilt by `apps/paired/wasm/build.sh`; it needs
+  (`web/tiles.wasm`, rebuilt by `apps/player/wasm/build.sh`; it needs
   `brew install lld wasi-libc wasi-runtimes`), which also fixes browser
   MJPEG colours (BT.709 limited, as on the desktop). Deblocking for JPEG
   runs on the GPU. Both matched the desktop's C code exactly on recorded

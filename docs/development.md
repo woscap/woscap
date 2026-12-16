@@ -116,7 +116,7 @@ another development build.
 ## Faster loop: deploy binaries only
 
 A full package build recompiles everything. When you only changed Go code
-(`apps/paired`), capture (`apps/tv/capture`) or the 1440p encoders, `deploy`
+(`apps/tv/stream`), capture (`apps/tv/capture`) or the 1440p encoders, `deploy`
 rebuilds and swaps just those binaries over SSH. It needs the webOS SDK
 (below). It does not update the 1080p senders, app files or the package
 version, so finish with `build-install`.
@@ -208,9 +208,9 @@ out of date. It reports:
 
 ## Browser player assets
 
-The player in `apps/paired/web/` is static files embedded in the helper, with
+The player in `apps/player/web/` is static files embedded in the helper, with
 no build step. The one compiled file, `web/tiles.wasm`, is committed;
-rebuild it with `apps/paired/wasm/build.sh` after changing its decoder sources
+rebuild it with `apps/player/wasm/build.sh` after changing its decoder sources
 (the script lists the clang and WASI requirements). `tv.sh client` runs
 `tools/release/build-site.py`, which stages the GitHub Pages copy in
 `build/site/`.
@@ -244,7 +244,7 @@ until reboot. The launcher uninstall flow still needs hardware verification.
 ## Experimental direct GPU input
 
 The client requests Auto. The helper and worker reject `direct=1` with Auto
-or UI in `apps/paired/ui_capture.go`. Direct DMA-BUF experiments require an
+or UI in `apps/tv/stream/ui_capture.go`. Direct DMA-BUF experiments require an
 HDMI-only request (`--source hdmi`), matching capture and GPU binaries and a
 compatible TV. [Historical measurements](research/gpu.md#direct-gpu-input)
 

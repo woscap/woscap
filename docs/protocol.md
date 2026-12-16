@@ -11,7 +11,7 @@ numbering the protocol and for TVs and players of different versions.
   followed by a UTF-8 JSON request, up to 128 KiB. Responses use the same
   framing and report failures in `error`. Commands include `status`, `inputs`,
   `panel`, `hdmi-status`, `set-hdmi`, `button`, `pointer-stream`, `start`, `stop`,
-  `logs`, `report` and `report-status`. `button` accepts only the [allowed remote buttons](../apps/paired/remote_buttons.go).
+  `logs`, `report` and `report-status`. `button` accepts only the [allowed remote buttons](../apps/internal/protocol/remote_buttons.go).
 - `report` starts a [TV report](tv-capabilities.md#tv-report-community-data-collection) and
   returns at once. Its `report` field holds the options: `probe`, optionally with
   `checks` (try each encoder) and `hw-encoder`. The TV refuses while a stream runs, and
@@ -111,7 +111,7 @@ length prefix, then `type:move`, `type:click` or `type:button` text). webOS
 accelerates each move message on each axis separately, regardless of timing, and
 caps one message at 58 px. Measured on the B5 in the TV's 1920×1080 UI
 coordinates: a move of 2 goes 2 px, 5 goes 11, 10 goes 31, and 20 or more goes
-58. `apps/paired/pointer.go` therefore builds each movement from those steps,
+58. `apps/tv/stream/pointer.go` therefore builds each movement from those steps,
 tracks the cursor's position, and pins it to the top-left corner first, and
 again after 5 s without movement. After 15 s idle it first sends a 1-unit wake
 move and waits 150 ms. Measured on the B5: after 20 to 30 s idle, webOS merges

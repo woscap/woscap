@@ -95,9 +95,9 @@ shows how to check additional Mali cores. [Arm Mali Offline Compiler](https://de
    Decode the output with an independent reference where available, then
    verify the application decoder. Compare exact output for lossless
    changes and match quality or payload for lossy comparisons.
-2. Wire the sender into [worker launch and relay](../apps/paired/media.go),
-   [browser codec handling](../apps/paired/browser_shared.go) and the
-   [browser worker](../apps/paired/web/worker.js) as needed. Keep capture
+2. Wire the sender into [worker launch and relay](../apps/tv/stream/media.go),
+   [browser codec handling](../apps/internal/protocol/browser_shared.go) and the
+   [browser worker](../apps/player/web/worker.js) as needed. Keep capture
    and sender dimensions, cadence, color layout and timestamps aligned.
    Test both sides of any format or capability change with the supported
    client versions.

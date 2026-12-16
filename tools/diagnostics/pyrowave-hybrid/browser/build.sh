@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds pyro.wasm beside pyro.js. Toolchain as in apps/paired/wasm/build.sh.
+# Builds pyro.wasm beside pyro.js. Toolchain as in apps/player/wasm/build.sh.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$here/pyro.wasm}

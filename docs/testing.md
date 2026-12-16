@@ -6,15 +6,15 @@ UDP and Unix sockets for Go integration tests.
 
 | Command | Coverage and prerequisites |
 | --- | --- |
-| `tools/dev/tv.sh test` | Default host suite. All Go tests under both CLI and controller builds, browser JS and native ASan/UBSan fixtures. Go 1.26+, Git, Node 24+, Clang with libFuzzer and libjpeg headers/library. |
+| `tools/dev/tv.sh test` | Default host suite. Go tests for the CLI and TV services, browser JS and native ASan/UBSan fixtures. Go 1.26+, Git, Node 24+, Clang with libFuzzer and libjpeg headers/library. |
 | `tools/dev/tv.sh test go` | Go unit tests, fuzz seeds, loopback protocol, security regressions and stream lifecycle. |
 | `tools/dev/tv.sh test browser` | Node CPace vectors and fragment reassembly. |
 | `tools/dev/tv.sh test native` | Replays native decoder seeds and minimized failures with ASan and UBSan. Compares acceptance, dimensions and picture bytes via checksums against the checked-in WASM decoder in Node. |
-| `tools/dev/tv.sh test race` | Go race detector with the controller role. Requires cgo and a supported host compiler/architecture. |
+| `tools/dev/tv.sh test race` | Go race detector across the module. Requires cgo and a supported host compiler/architecture. |
 | `tools/dev/tv.sh test roles` | Cross-builds Linux ARM64 controller and worker without SDK or TV. |
 | `tools/dev/tv.sh test fuzz` | Bounded native and Go fuzzing. See budgets below. |
 | `tools/dev/tv.sh test package IPK` | Checks metadata, layout, permissions and mixed ARM ABIs with Python 3 and ar. Verify the adjacent checksum separately. |
-| `tools/dev/tv.sh test container` | CLI Go suite in Podman. Run `tools/dev/tv.sh bootstrap` once. |
+| `tools/dev/tv.sh test container` | Go suite in Podman. Run `tools/dev/tv.sh bootstrap` once. |
 
 Pull requests run the host, race and role checks. The scheduled and manual
 workflow adds fuzz campaigns. The package candidate workflow handles clean IPK
@@ -25,8 +25,8 @@ builds and package verification.
 Maintain portable native seed inputs under `tools/fuzz/seeds/` and minimized
 decoder failures under `tools/fuzz/regressions/`. Each record in a native input
 is a big-endian length followed by a decoder update. Keep Go failures under
-`apps/paired/testdata/fuzz/<target>/` after confirming the test fails before
-the fix. Go discovers fuzz targets by name.
+`testdata/fuzz/<target>/` in the package that owns the fuzz test. Confirm the
+test fails before the fix. Go discovers fuzz targets by name.
 
 The smoke campaign defaults to five seconds for the native target
 (`WOSCAP_FUZZ_SECONDS`) and five seconds per Go target (`WOSCAP_GO_FUZZ_TIME`).
@@ -35,7 +35,7 @@ uses two fuzz workers. The native writable corpus and failure files go in
 `build/fuzz/`. CI retains failure artifacts for 30 days.
 
 For recorded-stream GPU deblocking and decode comparisons, run
-`node apps/paired/webtest/tiles-test.mjs RECORDING.tiles` with Chromium
+`node apps/player/webtest/tiles-test.mjs RECORDING.tiles` with Chromium
 (`CHROME` can override the launcher). See `webtest/capture-tiles.py` for recording.
 
 ## VM integration

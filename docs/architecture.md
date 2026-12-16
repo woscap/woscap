@@ -10,7 +10,7 @@ This division keeps playback work off the B5's four Cortex-A73 cores.
 ```mermaid
 flowchart LR
   subgraph PC["Browser"]
-    UI["Player controls<br/>apps/paired/web/main.js"]
+    UI["Player controls<br/>apps/player/web/main.js"]
     VIDEO["Media worker<br/>WebAssembly / WebCodecs / WebGL2"]
     UI --> VIDEO
   end
@@ -44,17 +44,18 @@ WebTransport on UDP 45823.
 
 | Part | Source | Runs as | Role |
 | --- | --- | --- | --- |
-| Browser player | `apps/paired/web/` | Browser | Menus, decoding, display, audio and upscaling |
-| Paired helper `woscap` | `apps/paired/` (default build tags) | PC | Discovery, pairing, control requests, QUIC media receive, CLI |
-| Controller `woscap-control` | `apps/paired/` (`-tags tvcontrol`) | TV, ARM64, started at boot | Paired TLS control server, mDNS advert, pairing window, HDMI status and switching, remote buttons and pointer (webOS `networkinput` socket), starts workers |
-| Worker `woscap-worker` | `apps/paired/` (`-tags tvworker`) | TV, ARM64, one per stream | QUIC media server, capture lock, launches capture, encoder and PCM sender, relays their packets |
+| Browser player | `apps/player/web/` | Browser | Menus, decoding, display, audio and upscaling |
+| Paired helper `woscap` | `apps/cli/` | PC | Discovery, pairing, control requests, QUIC media receive, CLI |
+| Controller `woscap-control` | `apps/tv/control/` | TV, ARM64, started at boot | Paired TLS control server, mDNS advert, pairing window, HDMI status and switching, remote buttons and pointer (webOS `networkinput` socket), starts workers |
+| Worker `woscap-worker` | `apps/tv/worker/` | TV, ARM64, one per stream | QUIC media server, capture lock, launches capture, encoder and PCM sender, relays their packets |
 | Capture `woscapd` | `apps/tv/capture/` | TV, ARM32 native Luna service | Loads LG's 32-bit `libvtcapture.so.1`, copies NV12 frames into the shared ring or GPU input planes. `capture-1440p.so` adds the 4K→1440p downscale |
 | Encoders | `tools/diagnostics/{jpeg-shared,x264-shared,gpu-mpeg2,htj2k}` | TV; GPU sender is ARM32 (32-bit `libmali.so`), the rest ARM64 | Read the ring, encode, send framed UDP to the worker |
 | PCM sender | `apps/tv/audio/` | TV, ARM64 | Captures audio and sends raw PCM packets |
 | webOS app | `apps/tv/webos-app/` | TV launcher | Pairing screen, setup check, boot hook (`startup.sh` → `manage.sh boot`) |
 
-The Go code is one module built three ways. Build tags select the role
-(`role_control.go`, `role_worker.go`, `role_all.go`).
+The Go module lives in `apps/`. The CLI, controller, and worker have separate
+entry points. The common wire types and framing live in `apps/internal/protocol/`.
+The PC binary embeds the browser assets from `apps/player/` for local serving.
 
 ## On the TV
 
@@ -109,7 +110,7 @@ flowchart LR
   L -->|"controller binary replaced<br/>and no stream"| R["stop it, manage.sh boot"]
 ```
 
-- **Self-restart** (`apps/paired/self_update.go`, controllers after 0.2.12).
+- **Self-restart** (`apps/tv/stream/self_update.go`, controllers after 0.2.12).
   When the controller's file is replaced and no stream is running, it `exec`s the
   new binary. It waits until the file has been unchanged for one check, and it
   only runs an ELF file. Streams are never interrupted. The worker, capture
@@ -198,8 +199,10 @@ See [native protocol](protocol.md), [browser pairing](browser-pairing.md) and
 
 | Path | Contents |
 | --- | --- |
-| `apps/paired/web/` | Browser player, media worker, renderer and audio worklet |
-| `apps/paired/` | Go paired helper, controller and worker |
+| `apps/player/web/` | Browser player, media worker, renderer and audio worklet |
+| `apps/cli/` | PC CLI and local browser bridge |
+| `apps/tv/stream/` | TV controller and stream worker implementation |
+| `apps/internal/protocol/` | Protocol shared by the CLI and TV services |
 | `apps/tv/webos-app/` | webOS app, `manage.sh`, `startup.sh`, `services.json` |
 | `apps/tv/capture/` | Native capture service |
 | `tools/dev/` | Build, package, deploy, check and TV helper scripts |

@@ -3,9 +3,9 @@
 `third_party/quic-go.patch` adds one option to quic-go v0.66.0 (MIT).
 `tools/dev/quic-go.sh` downloads that release, checks it against its go.sum
 hash, applies the patch and writes the result to `build/quic-go`, which
-`apps/paired/go.mod` uses through a `replace` directive. `tv.sh build`,
+`apps/go.mod` uses through a `replace` directive. `tv.sh build`,
 `client`, `test` and `build-ipk` run the script; run it yourself before using
-`go` directly in `apps/paired`.
+`go` directly in `apps`.
 
 `Config.DisableCongestionControl` makes a connection send whenever data is
 queued, ignoring the Reno congestion window and the pacer. TV Stream sets it

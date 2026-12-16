@@ -142,7 +142,7 @@ newer_than() {
     find "$@" -type f ! -path '*/.config/*' ! -path '*/build/*' ! -name '*_test.go' \
         -newer "$root/$binary" -print -quit 2>/dev/null
 }
-paired=$(newer_than build/paired/woscap "$root/apps/paired" "$root/third_party/quic-go.patch")
+paired=$(newer_than build/paired/woscap "$root/apps" "$root/third_party/quic-go.patch")
 [[ -z "$paired" ]] || warn "paired helper and TV runtime are older than ${paired#"$root"/}; run tv.sh build-ipk"
 capture_build=build/paired/woscapd-arm32
 [[ "$root/build/tv/paired/woscapd-arm32" -nt "$root/$capture_build" || ! -e "$root/$capture_build" ]] &&

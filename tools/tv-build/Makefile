@@ -18,17 +18,17 @@ jpeg_flags := -DWOSCAP_JPEG_SHARED -DWOSCAP_JPEG_WORKERS=3 -I$(jpeg) -I$(audio) 
     -I$(diag)/jpeg-tiles -I$(diag)/direct-mjpeg -I$(diag)/x264-shared -I/opt/jpeg -I/opt/jpeg-build
 turbo := /opt/jpeg-build/libturbojpeg.a
 ht := build/htj2k
-# The package version, stamped into every Go binary (apps/paired/version.go).
+# The package version, stamped into every Go binary (apps/internal/buildinfo/version.go).
 version := $(shell sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' apps/tv/webos-app/appinfo.json)
-stamp := -X main.version=$(version)
+stamp := -X woscap/internal/buildinfo.Version=$(version)
 
 .PHONY: all go capture gpu jpeg x264 htj2k wavelet
 all: go capture gpu jpeg x264 htj2k wavelet
 
 go:
-	cd apps/paired && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$(stamp)" -o ../../$(paired)/woscap .
-	cd apps/paired && CGO_ENABLED=0 GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $(stamp)" -tags tvcontrol -o ../../$(paired)/woscap-control-arm64 .
-	cd apps/paired && CGO_ENABLED=0 GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $(stamp)" -tags tvworker -o ../../$(paired)/woscap-worker-arm64 .
+	cd apps && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$(stamp)" -o ../$(paired)/woscap ./cli/cmd/woscap
+	cd apps && CGO_ENABLED=0 GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $(stamp)" -o ../$(paired)/woscap-control-arm64 ./tv/control
+	cd apps && CGO_ENABLED=0 GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $(stamp)" -o ../$(paired)/woscap-worker-arm64 ./tv/worker
 
 capture:
 	tools/dev/tv-capture.sh

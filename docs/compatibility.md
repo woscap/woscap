@@ -204,7 +204,7 @@ are the recommended mode everywhere because they need no GPU on the TV.
 ### Adding a TV or an encoder
 
 **A TV:** its owner sends a TV report. We save it in
-`apps/paired/testdata/tvs/` with the modes we expect, as a test. If a step fails, we
+`apps/tv/stream/testdata/tvs/` with the modes we expect, as a test. If a step fails, we
 add a known-problem entry, an encoder or a capture method. Once someone has watched a
 mode on that TV, we add its platform and the mode to the tested list.
 
@@ -310,7 +310,7 @@ differs.
 
 - The number lives in one Go constant and one JavaScript constant. A test fails if
   they differ.
-- `apps/paired/testdata/protocol/` holds example messages and packets. The Go and
+- `apps/internal/protocol/testdata/protocol/` holds example messages and packets. The Go and
   JavaScript tests both read them.
 - CI compares the examples with those in the last release tag. It fails if an
   existing example changed and the number did not. New examples are always allowed.

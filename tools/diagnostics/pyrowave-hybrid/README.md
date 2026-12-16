@@ -398,7 +398,7 @@ tools/dev/tv.sh wavelet-profile TV_IP 60
 ```
 
 After changing pyro.c or pyro.js, rebuild with browser/build.sh and copy
-both files into apps/paired/web.
+both files into apps/player/web.
 
 ### Compact mode maps and discardable detail trials
 

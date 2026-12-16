@@ -71,7 +71,7 @@ the preview after SDL's YUV-to-RGB conversion and before scaling. This
 keeps the TV encoder, its reference frames, network traffic, recordings
 and other clients unchanged. The browser now has a port of this presentation filter.
 
-The [browser filter](../../apps/paired/web/renderer.js), ported from the native
+The [browser filter](../../apps/player/web/renderer.js), ported from the native
 fragment shader, samples
 both sides of 8-pixel boundaries in the source image. It gives more weight
 to 16-pixel macroblock boundaries. It reduces the correction on textured
@@ -133,7 +133,7 @@ The encoder settings remain unchanged.
 
 The SDL reference filter and its offscreen test have been removed with the
 native desktop client. The measurements above are retained as research history.
-The browser presentation filter lives in `apps/paired/web/renderer.js`.
+The browser presentation filter lives in `apps/player/web/renderer.js`.
 
 ## Sender follow-up, 2026-12-11
 

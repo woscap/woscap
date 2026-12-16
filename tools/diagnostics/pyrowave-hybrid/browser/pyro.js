@@ -1,4 +1,4 @@
-// Wraps pyro.wasm. Same interface as apps/paired/web/tiles.js, so the player's
+// Wraps pyro.wasm. Same interface as apps/player/web/tiles.js, so the player's
 // worker can treat both decoders alike.
 export const APPLY_FAILED = 0, APPLY_SAME = 1, APPLY_CHANGED = 2;
 

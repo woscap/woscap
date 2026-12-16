@@ -6,7 +6,7 @@ import shutil
 import sys
 
 root = Path(__file__).resolve().parents[2]
-source = root / "apps/paired/web"
+source = root / "apps/player/web"
 destination = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else root / "build/site"
 if destination.exists():
     shutil.rmtree(destination)

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Writes build/quic-go: quic-go at the version below, checked against its
-# go.sum hash, with third_party/quic-go.patch applied. apps/paired/go.mod
+# go.sum hash, with third_party/quic-go.patch applied. apps/go.mod
 # points its replace directive there. See third_party/quic-go.md.
-# Run it before building apps/paired; it does nothing when already current.
+# Run it before building the Go apps; it does nothing when already current.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 module=github.com/quic-go/quic-go

@@ -4,7 +4,9 @@
 /dist/
 /artifacts/
 /recordings/
-/apps/paired/paired
+/apps/woscap
+/apps/control
+/apps/worker
 CMakeUserPresets.json
 CMakeCache.txt
 CMakeFiles/
@@ -47,7 +49,7 @@ id_ed25519*
 /.ssh/
 /.codex/
 /.agents/
-/apps/paired/.config/go/
+/apps/.config/go/
 .vscode/*.local.json
 
 # Editor and OS metadata

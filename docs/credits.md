@@ -12,14 +12,14 @@ in the application's `licenses/` directory.
 | [tv-native-apis](https://github.com/webosbrew/tv-native-apis/tree/4a4876569f9408cb404398f896e21c2ecda0af81) | webOS API declarations | [Upstream notice](../apps/tv/capture/LICENSE.tv-native-apis) |
 
 The browser player embeds AMD's [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575)
-headers in `apps/paired/web/fsr/`, under the [MIT license](../apps/paired/web/fsr/LICENSE.txt)
+headers in `apps/player/web/fsr/`, under the [MIT license](../apps/player/web/fsr/LICENSE.txt)
 (Copyright 2021 Advanced Micro Devices). The bridge serves them to the
 browser, so they ship inside `woscap`.
 
 ## Release notice inventory
 
-The static site and embedded player include [noble](../apps/paired/web/vendor/LICENSE-noble.txt)
-and [icon](../apps/paired/web/icons/LICENSE.txt) notices alongside the FSR notice.
+The static site and embedded player include [noble](../apps/player/web/vendor/LICENSE-noble.txt)
+and [icon](../apps/player/web/icons/LICENSE.txt) notices alongside the FSR notice.
 The TV package includes the project license, capture and browser notices,
 and the notices for the linked Go and native components from [`licenses/`](../licenses/).
 The package also includes the [PyroWave notice](../third_party/pyrowave/LICENSE).

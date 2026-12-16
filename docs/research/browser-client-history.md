@@ -14,8 +14,8 @@ before the TV changes. The helper keeps its native, pinned connection to the
 TV and relays the TV's media datagrams unchanged to a browser on the same PC
 over WebTransport. The browser does the reassembly, decoding and loss
 feedback it would do against a TV endpoint. The TV needs no update and no
-new browser handshake. Source: `apps/paired/browser_bridge.go` and
-`apps/paired/web/`.
+new browser handshake. Source: `apps/cli/browser_bridge.go` and
+`apps/player/web/`.
 
 The page and the WebTransport endpoint listen only on `127.0.0.1`. The
 printed URL carries the certificate hash and a random token in its fragment.
@@ -29,7 +29,7 @@ origin and Host. TV builds exclude the bridge and WebTransport.
 - No framework, build step or third-party script: static files embedded in
   the helper. The only outside code is AMD's FSR 1 header pair, fetched by
   the worker the first time FSR is chosen. The one compiled file,
-  `web/tiles.wasm`, is committed; `apps/paired/wasm/build.sh` rebuilds it
+  `web/tiles.wasm`, is committed; `apps/player/wasm/build.sh` rebuilds it
   (see JPEG below), so ordinary builds need no WebAssembly toolchain.
 - The page thread only handles controls. A module worker owns WebTransport,
   both reassembly layers, loss feedback, WebCodecs and an OffscreenCanvas.
@@ -53,7 +53,7 @@ origin and Host. TV builds exclude the bridge and WebTransport.
 - **JPEG** (adaptive tiles, the default format, and fixed MJPEG) decodes in
   WebAssembly: `web/tiles.wasm` is the desktop's own `tile-decoder.h` and
   libjpeg-turbo 2.1.4 (the TV's version), built by
-  `apps/paired/wasm/build.sh`. It composes tile updates into raw I420
+  `apps/player/wasm/build.sh`. It composes tile updates into raw I420
   without colour conversion, so the renderer converts with BT.709 limited
   range like the desktop. `createImageBitmap` would have converted with
   JPEG's BT.601 full range and blended chroma across atlas neighbours.
@@ -140,7 +140,7 @@ Findings:
 browser has it, and through the 2D canvas otherwise, with the options
 disabled. WebGPU was not used because browser support is still patchy.
 The shaders are the desktop client's, ported to GLSL ES 3.00 in
-[`renderer.js`](../../apps/paired/web/renderer.js):
+[`renderer.js`](../../apps/player/web/renderer.js):
 
 - Deblocking: `deblock.frag` as one pass into a texture, on by default for
   GPU H.264 only, as on the desktop.
@@ -259,7 +259,7 @@ on reconnect. Reject expired, replayed and revoked credentials before
 allowing capture, remote commands or replacement of an existing stream.
 Clearing site data requires pairing again.
 
-The native [CPace exchange](../../apps/paired/client.go) uses a TLS exporter
+The native [CPace exchange](../../apps/cli/client.go) uses a TLS exporter
 unavailable to page scripts. Specify and review the browser handshake,
 including how both screens derive the confirmation code, before enabling
 real TV controls. Preserve the existing native authentication guarantees.

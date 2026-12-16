@@ -70,7 +70,7 @@ P0 is release-blocking review/correctness work; P1 is the next maintainability p
 
 ### S1 — P0: independent security review
 
-Scope: `apps/paired/`, browser JS/WASM, native decoders/capture, TV launcher and
+Scope: the Go apps, browser JS/WASM, native decoders/capture, TV launcher and
 management scripts, build/download/release scripts, `third_party/quic-go.patch`.
 Map unauthenticated LAN, paired-client, browser-origin, local-process and supply-chain
 boundaries. Inspect CPace transcripts and identity binding, certificate rotation,

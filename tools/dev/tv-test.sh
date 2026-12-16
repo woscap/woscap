@@ -13,12 +13,11 @@ run() {
 
 go_suite() (
     run tools/dev/quic-go.sh
-    cd apps/paired
+    cd apps
     run go test -mod=readonly ./...
-    run go test -mod=readonly -tags tvcontrol ./...
 )
 browser_suite() {
-    run node --test apps/paired/webtest/*.test.mjs
+    run node --test apps/player/webtest/*.test.mjs
 }
 native_suite() {
     local campaign=$1 fixture output="$root/build/fuzz"
@@ -33,7 +32,7 @@ native_suite() {
         for fixture in tools/fuzz/seeds/tile-decoder/* tools/fuzz/regressions/*; do
             "$output/compare-tiles" "$fixture" > "$output/expected/${fixture##*/}"
         done
-        run node apps/paired/webtest/compare-tiles.mjs "$output/expected" \
+        run node apps/player/webtest/compare-tiles.mjs "$output/expected" \
             tools/fuzz/seeds/tile-decoder/* tools/fuzz/regressions/*
     fi
     if [[ $campaign == yes ]]; then
@@ -43,13 +42,15 @@ native_suite() {
 }
 go_fuzz() (
     run tools/dev/quic-go.sh
-    cd apps/paired
-    local targets target
-    targets=$(go test -mod=readonly -list '^Fuzz' .)
-    while IFS= read -r target; do
-        [[ $target == Fuzz* ]] || continue
-        run go test -mod=readonly -run='^$' -fuzz="^${target}$" -fuzztime="${WOSCAP_GO_FUZZ_TIME:-5s}" -parallel=2 .
-    done <<< "$targets"
+    cd apps
+    local package targets target
+    for package in ./cli ./internal/protocol ./tv/stream; do
+        targets=$(go test -mod=readonly -list '^Fuzz' "$package")
+        while IFS= read -r target; do
+            [[ $target == Fuzz* ]] || continue
+            run go test -mod=readonly -run='^$' -fuzz="^${target}$" -fuzztime="${WOSCAP_GO_FUZZ_TIME:-5s}" -parallel=2 "$package"
+        done <<< "$targets"
+    done
 )
 case "${1:-host}" in
     host) go_suite; browser_suite; native_suite no ;;
@@ -58,15 +59,13 @@ case "${1:-host}" in
     native) native_suite no ;;
     race)
         run tools/dev/quic-go.sh
-        cd apps/paired
-        run go test -mod=readonly -race -tags tvcontrol ./...
+        cd apps
+        run go test -mod=readonly -race ./...
         ;;
     roles)
         run tools/dev/quic-go.sh
-        cd apps/paired
-        for role in tvcontrol tvworker; do
-            run env CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -tags "$role" -o /dev/null .
-        done
+        cd apps
+        run env CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly ./tv/control ./tv/worker
         ;;
     fuzz) native_suite yes; go_fuzz ;;
     package)

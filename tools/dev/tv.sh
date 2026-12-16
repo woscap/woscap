@@ -26,9 +26,9 @@ here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
 out="$root/build/paired"
 image=docker.io/library/golang:1.26
-# The package version, stamped into every Go binary (apps/paired/version.go).
+# The package version, stamped into every Go binary (apps/internal/buildinfo/version.go).
 version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$root/apps/tv/webos-app/appinfo.json")
-stamp="-X main.version=$version"
+stamp="-X woscap/internal/buildinfo.Version=$version"
 go_in_container() {
     if ! podman image exists "$image"; then
         echo "Go image unavailable. Run $0 bootstrap." >&2
@@ -36,17 +36,17 @@ go_in_container() {
     fi
     mkdir -p "$out/cache" "$out/modules" "$out/home"
     podman run --rm --pull=never --userns=keep-id --security-opt label=disable \
-        -v "$root:$root" -w "$root/apps/paired" \
+        -v "$root:$root" -w "$root/apps" \
         -e HOME="$out/home" -e GOTELEMETRY=off \
         -e GOCACHE="$out/cache" -e GOMODCACHE="$out/modules" "$image" \
         sh -ec '"$0"; exec "$@"' "$root/tools/dev/quic-go.sh" "$@"
 }
 
-build_paired() {
+build_go_apps() {
     go_in_container env STAMP="$stamp" sh -ec '
-        CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$STAMP" -o ../../build/paired/woscap .
-        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -tags tvcontrol -o ../../build/paired/woscap-control-arm64 .
-        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -tags tvworker -o ../../build/paired/woscap-worker-arm64 .
+        CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$STAMP" -o ../build/paired/woscap ./cli/cmd/woscap
+        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -o ../build/paired/woscap-control-arm64 ./tv/control
+        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -o ../build/paired/woscap-worker-arm64 ./tv/worker
     '
 }
 
@@ -58,7 +58,7 @@ case "${1:-}" in
         exec bash "$root/tools/diagnostics/pyrowave-hybrid/profile-tv.sh" "${@:2}"
         ;;
     build)
-        build_paired
+        build_go_apps
         "$here/tv-capture.sh"
         ;;
     wavelet-dev)
@@ -82,8 +82,8 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         raise
 PY
         wavelet="$root/tools/diagnostics/pyrowave-hybrid"
-        bash "$wavelet/browser/build.sh" "$root/apps/paired/web/pyro.wasm"
-        build_paired
+        bash "$wavelet/browser/build.sh" "$root/apps/player/web/pyro.wasm"
+        build_go_apps
         bash "$wavelet/build.sh" --live
         "$here/tv-check.sh" "$2" || :
         "$here/tv-deploy.sh" deploy "$2" --wavelet "$root/build/pw-hybrid"
@@ -93,7 +93,7 @@ PY
         exec "$here/tv-capture.sh"
         ;;
     client)
-        go_in_container env CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$stamp" -o ../../build/paired/woscap .
+        go_in_container env CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$stamp" -o ../build/paired/woscap ./cli/cmd/woscap
         python3 "$root/tools/release/build-site.py"
         printf '%s\n%s\n' "$out/woscap" "$root/build/site"
         ;;

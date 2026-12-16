@@ -237,13 +237,13 @@ Updated 2026-12-15. Not yet run on a TV.
   without creating a device, and, for the hardware encoder option, makes the
   read-only V4L2 and OpenMAX queries. It opens only V4L2 nodes with a codec name
   that no process holds open.
-- The controller runs it on `report` (`apps/paired/report.go`, [protocol](protocol.md)).
+- The controller runs it on `report` (`apps/tv/stream/report.go`, [protocol](protocol.md)).
 - **More → Diagnostic tool…** in the browser player runs it with the checks, shows the
   results, saves the report and opens a GitHub issue to attach it to.
   `woscap TV_IP --report DIR` does the same from the PC helper, without the issue.
 - **Checks** (`woscap-probe --checks`). Each is its own report section and process, holds
   the capture lock and has a time limit. `woscap-worker check`
-  (`apps/paired/encoder_check.go`) does the work:
+  (`apps/tv/stream/encoder_check.go`) does the work:
   - HDMI capture, if an input with a signal is in front, and TV interface capture: pictures
     per second, and whether the picture is all one color.
   - JPEG tiles, MJPEG, H.264 on the CPU and H.264 on the GPU at 1080p60. Each installed

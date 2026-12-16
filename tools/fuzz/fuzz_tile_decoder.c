@@ -1,7 +1,7 @@
 // libFuzzer harness for the shared TVT1/TVM1 tile container decoder,
 // whole-frame JPEG path, deblocking and DQT scan
 // (tools/diagnostics/jpeg-tiles/tile-decoder.h, deblock.h; used by
-// the browser through apps/paired/wasm/tiles.c).
+// the browser through apps/player/wasm/tiles.c).
 // Input: repeated [u32be length][update bytes]; sequence numbers 1,2,3...
 #include "tile-decoder.h"
 #include "deblock.h"
@@ -22,7 +22,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         size -= 4;
         if (n > size)
             n = size;
-        // Match MAX_PICTURE in apps/paired/web/worker.js.
+        // Match MAX_PICTURE in apps/player/web/worker.js.
         if (n && n <= 1920 * 1080 * 3 / 2) {
             int luma, chroma;
             (void)deblock_steps_from_jpeg(data, n, &luma, &chroma);

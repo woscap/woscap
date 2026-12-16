@@ -1,10 +1,17 @@
-name: Build TV package candidate
+name: Build and release woscap
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
+
+concurrency:
+  group: tv-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -12,24 +19,114 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check package version and release tag
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("apps/tv/webos-app/appinfo.json"))["version"])')
+          tag="v$version"
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ "$REF_NAME" != "$tag" ]]; then
+              echo "Release tag must match appinfo.json ($tag)." >&2
+              exit 1
+            fi
+            if [[ ! -s LICENSE ]]; then
+              echo "A project LICENSE is required for a public release." >&2
+              exit 1
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Install Podman
         run: sudo apt-get update && sudo apt-get install -y podman
       - name: Build and verify TV package
-        run: tools/dev/tv.sh build-ipk
-      - name: Create Homebrew Channel manifest candidate
+        id: package
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          ipk=$(find build/tv/paired -maxdepth 1 -name "org.webosbrew.woscap_*.ipk" -print -quit)
-          python3 tools/release/make-manifest.py "$ipk" "v$(python3 -c 'import json; print(json.load(open("apps/tv/webos-app/appinfo.json"))["version"])')" build/tv/paired/org.webosbrew.woscap.manifest.json
-      - name: Check package checksum
+          ipk=$(tools/dev/tv.sh build-ipk)
+          (
+            cd "$(dirname "$ipk")"
+            sha256sum --check "$(basename "$ipk").sha256"
+          )
+          python3 tools/release/make-manifest.py "$ipk" "$TAG" build/tv/paired/org.webosbrew.woscap.manifest.json
+          echo "ipk=$ipk" >> "$GITHUB_OUTPUT"
+      - name: Check B5-tested GPU sender
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          IPK: ${{ steps.package.outputs.ipk }}
         run: |
-          cd build/tv/paired
-          sha256sum --check ./*.ipk.sha256
+          sender_sha=$(ar p "$IPK" data.tar.gz | tar -xzO usr/palm/applications/org.webosbrew.woscap/bin/gpu-shared | sha256sum | cut -d' ' -f1)
+          # Change the approved hash only after validating a new sender on the B5.
+          if [[ "$sender_sha" != 4938692dca0c43891cb3fc1eb800b49a9a3f87b86947e20267ae1a461c91e987 ]]; then
+            echo "GPU sender $sender_sha differs from the B5-tested release baseline." >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: woscap-tv-${{ github.sha }}
+          overwrite: true
           path: |
-            build/tv/paired/*.ipk
-            build/tv/paired/*.ipk.sha256
-            build/tv/paired/*.manifest.json
+            ${{ steps.package.outputs.ipk }}
+            ${{ steps.package.outputs.ipk }}.sha256
+            ${{ steps.package.outputs.ipk }}.build.json
+            ${{ github.workspace }}/build/tv/paired/org.webosbrew.woscap.manifest.json
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: woscap-tv-${{ github.sha }}
+          path: dist
+      - name: Publish GitHub prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          export GH_REPO="$GITHUB_REPOSITORY"
+          if ! state=$(gh release view "$TAG" --json isDraft,isPrerelease --jq '[.isDraft,.isPrerelease] | @tsv'); then
+            gh release create "$TAG" --verify-tag --prerelease --title "$TAG" --generate-notes dist/*
+          elif [[ "$state" == true$'\t'* ]]; then
+            gh release upload "$TAG" --clobber dist/*
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            [[ "$state" == $'false\ttrue' ]]
+            published=$(mktemp -d)
+            gh release download "$TAG" --pattern '*' --dir "$published"
+            for asset in dist/*; do
+              cmp "$asset" "$published/${asset##*/}"
+            done
+          fi
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Create Pages workflow token
+        uses: actions/create-github-app-token@v3
+        id: pages-token
+        with:
+          app-id: ${{ vars.PAGES_APP_ID }}
+          private-key: ${{ secrets.PAGES_APP_PRIVATE_KEY }}
+          owner: woscap
+          repositories: woscap.github.io
+          permission-actions: write
+      - name: Trigger Pages deployment for the published tag
+        env:
+          GH_TOKEN: ${{ steps.pages-token.outputs.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh workflow run pages.yml --repo woscap/woscap.github.io --ref main --raw-field "tag=$TAG"

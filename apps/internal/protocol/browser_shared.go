@@ -12,7 +12,7 @@ import (
 // Codecs the browser player can decode: GPU H.264 through WebCodecs, and
 // fixed MJPEG and adaptive JPEG tiles through its WebAssembly JPEG decoder
 // (web/tiles.js).
-var BrowserCodecs = map[string]bool{"h264-gpu-60": true, "mjpeg": true, "mjpeg-tiles-adaptive": true, Wavelet: true, Wavelet1440p: true}
+var BrowserCodecs = map[string]bool{"h264-gpu-60": true, "mjpeg": true, "mjpeg-tiles-adaptive": true, Wavelet: true, Wavelet1440p: true, Wavelet1440p60: true}
 
 type BrowserMessage struct {
 	Op      string `json:"op"`

@@ -209,7 +209,8 @@ where powf rounding changed one step by 1e-7.
 UDP of the other senders. It shares [encode.h](encode.h) with the benchmark.
 [live.h](live.h) is the picture header. [browser/pyro.c](browser/pyro.c) is
 the decoder for 5/3 and Haar-first pictures, in WebAssembly SIMD on one thread. The player and
-worker know the formats as wavelet-60 (1080p60) and wavelet-1440p (1440p60).
+worker know the formats as wavelet-60 (1080p60), wavelet-1440p (1440p30) and
+wavelet-1440p60 (1440p60, experimental).
 
 | i7-12700K, one thread | Decode p50 / p95 |
 |---|---:|
@@ -235,8 +236,7 @@ after 10 to 13 pictures.
 ```sh
 bash tools/diagnostics/pyrowave-hybrid/build-live.sh   # after build.sh
 node tools/diagnostics/pyrowave-hybrid/browser/test.mjs FILE.pwh REFERENCE.i420
-tools/dev/tv.sh deploy TV_IP --wavelet build/pw-hybrid
-build/paired/woscap player                             # http://localhost:45830
+tools/dev/tv.sh build-install                          # then http://localhost:45830
 ```
 
 The first live HDMI session through the worker and browser at 60 Mbps had
@@ -298,7 +298,7 @@ whether the extra markers affect overall GPU time.
 
 From the repo root, run the installed sender and capture module for 15
 seconds on the current HDMI input with `tools/dev/tv.sh wavelet-profile
-TV_IP 30`. Use `60` to request 60 fps from capture and measure how many
+30`. Use `60` to request 60 fps from capture and measure how many
 pictures the sender completes. The diagnostic stops active playback and
 writes GPU, capture, and UDP logs under `build/pw-hybrid/profile-*`. The UDP
 receiver counts pictures seen. Browser decode and presentation are outside
@@ -394,7 +394,7 @@ transform. To compare all-level 5/3 in the live sender, set
 For a live diagnostic with an installed sender built from this version:
 
 ```sh
-tools/dev/tv.sh wavelet-profile TV_IP 60
+tools/dev/tv.sh wavelet-profile 60
 ```
 
 After changing pyro.c or pyro.js, rebuild with browser/build.sh and copy

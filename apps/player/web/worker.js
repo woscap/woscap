@@ -33,7 +33,7 @@ const TRACK_VIDEO = 0, TRACK_AUDIO = 1, TRACK_FEEDBACK = 2, TRACK_PROGRESS = 3;
 // WebAssembly (tiles.js) and carry a quality instead of a bitrate.
 const JPEG_CODECS = new Set(["mjpeg", "mjpeg-tiles-adaptive"]);
 const isJpeg = (codec) => JPEG_CODECS.has(codec);
-const isWavelet = (codec) => codec === "wavelet-60" || codec === "wavelet-1440p";
+const isWavelet = (codec) => Boolean(codec?.startsWith("wavelet-"));
 
 let canvas, context, renderer, ring, invitation, origin, mode;
 // Picture options from the page, and the picture's on-screen size in

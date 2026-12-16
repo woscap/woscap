@@ -41,12 +41,12 @@ var jpegMode = map[string]string{
 }
 
 func scaledCapture(codec string) bool {
-	return codec == x2641440p || codec == mjpeg1440p || codec == protocol.Wavelet1440p
+	return codec == x2641440p || codec == mjpeg1440p || codec == protocol.Wavelet1440p || codec == protocol.Wavelet1440p60
 }
 
 func streamFPS(codec string) int {
 	switch codec {
-	case "h264-software", x2641440p, mjpeg1440p:
+	case "h264-software", x2641440p, mjpeg1440p, protocol.Wavelet1440p:
 		return 30
 	default:
 		return 60
@@ -65,7 +65,7 @@ func senderFilename(codec string) string {
 		return "jpeg-1440p"
 	case protocol.Wavelet:
 		return "pyro-shared"
-	case protocol.Wavelet1440p:
+	case protocol.Wavelet1440p, protocol.Wavelet1440p60:
 		return "pyro-1440p"
 	case "htj2k":
 		return "htj2k-shared"
@@ -125,7 +125,7 @@ func senderArgs(req protocol.Request, ring string, port int) ([]string, error) {
 	threads, params := "4", "cabac=0:nf=1:merange=4:intra-refresh=1:keyint=60:vbv-bufsize="+strconv.Itoa(req.Bitrate*1000/30)
 	if req.Codec == x2641440p || req.Codec == "h264-software" {
 		params = "deblock=1:cabac=1:intra-refresh=1:keyint=30:vbv-bufsize=" + strconv.Itoa(req.Bitrate*1000/15)
-	} else if req.Codec == protocol.Wavelet || req.Codec == protocol.Wavelet1440p {
+	} else if req.Codec == protocol.Wavelet || req.Codec == protocol.Wavelet1440p || req.Codec == protocol.Wavelet1440p60 {
 		params = ""
 	} else if req.Codec == "h264-gpu-60" {
 		threads = "3" // leaves a core for capture, sending and the relay

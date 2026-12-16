@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -256,17 +257,28 @@ func TestEncryptedMediaRelay(t *testing.T) {
 }
 
 func TestWaveletSenderCadence(t *testing.T) {
-	for _, codec := range []string{protocol.Wavelet, protocol.Wavelet1440p} {
+	for _, test := range []struct {
+		codec, fps, sender string
+		scaled             bool
+	}{
+		{protocol.Wavelet, "60", "pyro-shared", false},
+		{protocol.Wavelet1440p, "30", "pyro-1440p", true},
+		{protocol.Wavelet1440p60, "60", "pyro-1440p", true},
+	} {
+		codec := test.codec
 		t.Run(codec, func(t *testing.T) {
+			if !protocol.BrowserCodecs[codec] {
+				t.Fatal("the browser cannot request this codec")
+			}
 			args, err := senderArgs(protocol.Request{Codec: codec, Quality: 50, Bitrate: 60}, "ring", 5600)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if args[2] != "60" || streamFPS(codec) != 60 {
-				t.Fatalf("expected 60 fps for sender and capture: %q", args)
+			if args[2] != test.fps || strconv.Itoa(streamFPS(codec)) != test.fps {
+				t.Fatalf("expected %s fps for sender and capture: %q", test.fps, args)
 			}
-			if scaledCapture(codec) != (codec == protocol.Wavelet1440p) {
-				t.Fatal("wrong capture size")
+			if scaledCapture(codec) != test.scaled || senderFilename(codec) != test.sender {
+				t.Fatal("wrong capture size or sender")
 			}
 		})
 	}

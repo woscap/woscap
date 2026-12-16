@@ -1,6 +1,6 @@
 {
   "id": "org.webosbrew.woscap",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "vendor": "woscap",
   "type": "web",
   "main": "index.html",

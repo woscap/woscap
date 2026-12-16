@@ -8,9 +8,11 @@ binaries. The browser player is still under test: see
 
 ## Install and pair
 
-1. Build the TV package and the client as described in
-   [Building woscap](build.md). There is no standalone installer yet.
-2. Install the IPK through Homebrew Channel. Open **woscap** on the TV.
+1. On the TV, open Homebrew Channel's settings and add the repository
+   `https://woscap.github.io/repo.json`. You can also download the IPK from the
+   [releases page](https://github.com/woscap/woscap/releases) or
+   [build it yourself](build.md).
+2. Install **woscap** from Homebrew Channel and open it on the TV.
 3. Choose the client. By default the TV sends browsers to the published
    player at [woscap.github.io](https://woscap.github.io/). To use the player
    from your own build, run it on the PC, then on the TV select the gear in the
@@ -18,7 +20,7 @@ binaries. The browser player is still under test: see
    **Use local development client (localhost:45830)**:
 
    ```sh
-   build/paired/woscap player
+   tools/dev/tv.sh player
    ```
 
 4. On the TV, choose **Pair a device**. The TV shows three words and the
@@ -45,6 +47,9 @@ Only one device can stream at a time.
 | **JPEG tiles 1080p60** (default) | Menus, desktops and most games. Lowest delay; quality falls automatically under heavy motion. |
 | **H.264 1080p60** | Fast camera movement. Encoded on the TV's GPU; set the bitrate in Mb/s. About 15 ms more delay. |
 | **MJPEG 1080p60** | Fixed quality. Uses far more bandwidth: about 17 Mb/s at quality 50 on a still menu. |
+| **Wavelet 1080p60** | Encoded on the TV's GPU. Still pictures sharpen over time. |
+| **Wavelet 1440p30** | Higher resolution at 30 fps. |
+| **Wavelet 1440p60** (experimental) | Higher resolution at up to 60 fps. It may not hold 60 fps on live video. |
 
 **Scaling**, **Deblock** and the sound toggle change how the picture plays on
 the PC. Changing any setting restarts a playing stream.

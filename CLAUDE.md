@@ -1,5 +1,7 @@
 # Instructions for Claude sessions
 
+@AGENTS.md
+
 Use `docs/development.md` for commands and `docs/handoff.md` for dated test evidence.
 `docs/encoder-development.md` covers the SIMD, shader and playback checks for encoder work.
 `docs/architecture.md` describes the parts of the system and how they connect. Several sessions share this workspace and most work
@@ -55,16 +57,21 @@ Use `tools/dev/tv.sh` for every update. Do not hand-run `scp`, `luna-send`, `kil
 `manage.sh boot` on the TV: past sessions lost much time that way. The table and details
 are in `docs/build.md` and `docs/development.md`.
 
-- Run `tools/dev/tv.sh check "$TV_IP"` before and after. It is read-only and exits 1
+- **One command:** after any change, and whenever you tell the user how to test one, use
+  `tools/dev/tv.sh build-install`. It builds the TV package, PC helper and browser site
+  from one source tree, installs the package and serves the matching player at
+  localhost:45830, replacing an older player. Do not give the user other build, install
+  or player commands for this, and do not add new ones. In a session, use `--no-player`
+  unless you need the player. Raise the version in `apps/tv/webos-app/appinfo.json`
+  first when releasing.
+- The TV's address comes from `TV_IP` in the git-ignored `.env` (see `.env.example`). Do
+  not ask for it or put it in commands.
+- Run `tools/dev/tv.sh check` before and after. It is read-only and exits 1
   when the installed version, the running controller, a TV binary or a PC build is out of
   date, and it names the build of the TV's `gpu-shared`.
-- Default: update every part together with `tools/dev/tv.sh build-install "$TV_IP"`. It
-  builds the TV package, the PC helper and the browser site from one source tree
-  (`tv.sh build-ipk`) and installs the package. Raise the version in
-  `apps/tv/webos-app/appinfo.json` first when releasing.
-- Binaries only, while iterating (Go, capture, 1440p encoders):
-  `tools/dev/tv.sh deploy "$TV_IP" --keep-gpu` or `--gpu build/NAME/gpu-shared`. It
-  refuses to run without choosing the GPU sender. Finish with `build-install`.
+- Only to measure or replace single binaries:
+  `tools/dev/tv.sh deploy --keep-gpu`, `--gpu build/NAME/gpu-shared` or `--wavelet DIR`.
+  Finish with `build-install`.
 - `build-ipk` compiles its own GPU sender from source. Before shipping a GPU change,
   verify exact decoding and timing on the B5. The accepted sender is listed under
   "Builds" in `docs/handoff.md`. Never package `build/gpu-mpeg2/gpu-shared` with
@@ -78,7 +85,7 @@ are in `docs/build.md` and `docs/development.md`.
 
 ## Working with the TV
 
-Run `tools/dev/tv.sh "$TV_IP" status` before you run any test on the TV. If a
+Run `tools/dev/tv.sh status` before you run any test on the TV. If a
 stream is active, stop it without asking: the user has approved that for development
 updates and tests (`tv.sh deploy`, `install` and `restart` stop it themselves). Say so
 afterwards. A sudden reboot may be the OLED pixel refresh, not a

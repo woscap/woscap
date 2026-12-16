@@ -1,26 +1,31 @@
 #!/usr/bin/env bash
-# Build, package, update and control woscap on the TV.
+# Build, install and control woscap on the TV.
 #
-# The three everyday commands (see docs/development.md):
-#   tv.sh build-ipk                    build the complete TV package in Podman
-#   tv.sh build-install TV_IP          build-ipk, then install it on the TV
-#   tv.sh client                       build the PC helper and the browser site
-#   tv.sh wavelet-dev TV_IP            build and deploy wavelet, then serve the local player
-#   tv.sh wavelet-profile TV_IP [30|60]  measure the installed wavelet sender on live HDMI
+# After any change, run this. It builds every part from the current source,
+# installs it on the TV, and serves the matching player at localhost:45830:
 #
-#   tv.sh build | capture              build paired tools and/or capture (WEBOS_SDK for capture)
-#   tv.sh bootstrap                    pull the Go image for client/build/test container
-#   tv.sh test [SUITE]                  host checks, no TV or SDK
+#   tv.sh build-install [--no-player]
+#
+# The TV's address comes from TV_IP in .env (copy .env.example). To use another
+# TV, set TV_IP in the environment or give an address after the command.
+#
+#   tv.sh check                        read-only: what is out of date, and where
+#   tv.sh status | logs | ...          ask the running TV (paired client commands)
+#   tv.sh player                       serve the player that is already built
+#   tv.sh restart                      restart the TV's controller
+#   tv.sh test [SUITE]                 host checks, no TV or SDK
 #          host (default), go, browser, native, race, roles, fuzz, package IPK, container
-#   tv.sh build-ipk [--ares]          build a complete TV package in Podman
-#   tv.sh package [--ares]            package existing outputs with H264_GPU_BINARY
-#   tv.sh check TV_IP                  read-only: what is out of date, and where
-#   tv.sh deploy TV_IP [--build] [--gpu FILE]   update binaries over SSH
-#   tv.sh install TV_IP [IPK] [--build --gpu FILE]  install an IPK and restart
-#   tv.sh restart TV_IP                restart the controller
-#   tv.sh rollback TV_IP BACKUP_ID     undo a deploy
-#   tv.sh TV_IP status | logs | ...    paired client commands (woscap)
-#   tv.sh pair TV_IP | discover        pair or find TVs
+#   tv.sh pair | discover              pair or find TVs
+#
+# Parts of build-install, for CI and releases:
+#   tv.sh build-ipk [--ares]           build the complete TV package in Podman
+#   tv.sh install [IPK]                install a package that is already built
+#
+# Advanced, for measuring or replacing single binaries (docs/development.md):
+#   tv.sh wavelet-profile [30|60]      measure the installed wavelet sender on live HDMI
+#   tv.sh deploy --keep-gpu | --gpu FILE | --wavelet DIR    replace some binaries
+#   tv.sh rollback BACKUP_ID           undo a deploy
+#   tv.sh build | capture | client | bootstrap | package    incremental builds
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
@@ -50,7 +55,67 @@ build_go_apps() {
     '
 }
 
-case "${1:-}" in
+is_address() { [[ "${1:-}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
+
+# The environment wins over .env. Reads only this one setting; .env is not executed.
+tv_address() {
+    local tv=${TV_IP:-}
+    if [[ -z "$tv" && -f "$root/.env" ]]; then
+        tv=$(sed -n "s/^TV_IP=[\"']\{0,1\}\([^\"'[:space:]#]*\).*/\1/p" "$root/.env" | tail -n 1)
+    fi
+    if ! is_address "$tv"; then
+        echo "Set the TV's IPv4 address once: cp .env.example .env, then edit TV_IP." >&2
+        return 1
+    fi
+    printf '%s\n' "$tv"
+}
+
+# Give commands that need a TV the configured address unless one was typed.
+case "${1:-help}" in
+    build-install|check|deploy|install|restart|rollback|wavelet-profile|pair|browser|pointer-stream)
+        if ! is_address "${2:-}" && [[ "${2:-}" != --help ]]; then
+            tv=$(tv_address)
+            set -- "$1" "$tv" "${@:2}"
+        fi
+        ;;
+    help|--help|-h|bootstrap|build|build-ipk|capture|client|package|test|player|known|discover|interfaces|serve|worker|local) ;;
+    *)
+        if ! is_address "$1"; then
+            tv=$(tv_address)
+            set -- "$tv" "$@"
+        fi
+        ;;
+esac
+
+# PIDs of players started from this checkout, including replaced binaries.
+running_players() {
+    local proc exe args
+    for proc in /proc/[0-9]*; do
+        exe=$(readlink "$proc/exe" 2>/dev/null) || continue
+        [[ "${exe% (deleted)}" == "$out/woscap" ]] || continue
+        mapfile -d '' -t args 2>/dev/null < "$proc/cmdline" || continue
+        [[ "${args[1]:-}" == player ]] && printf '%s\n' "${proc##*/}"
+    done
+    return 0
+}
+
+# Replace an older player from this checkout, so the page always matches the build.
+serve_player() {
+    [[ -x "$out/woscap" ]] || { echo "Build first with $0 build-install." >&2; exit 1; }
+    local players attempt
+    players=$(running_players)
+    if [[ -n "$players" ]]; then
+        echo "Stopping the previous player." >&2
+        kill $players 2>/dev/null || :
+        for attempt in {1..20}; do
+            [[ -n "$(running_players)" ]] || break
+            sleep 0.25
+        done
+    fi
+    exec "$out/woscap" player "$@"
+}
+
+case "${1:-help}" in
     deploy|install|restart|rollback)
         exec "$here/tv-deploy.sh" "$@"
         ;;
@@ -61,34 +126,6 @@ case "${1:-}" in
         build_go_apps
         "$here/tv-capture.sh"
         ;;
-    wavelet-dev)
-        [[ $# == 2 && "$2" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || {
-            echo "Usage: $0 wavelet-dev TV_IP" >&2
-            exit 2
-        }
-        cd "$root"
-        # Check before touching the TV. The player owns this port until Ctrl+C.
-        python3 - <<'PY'
-import errno
-import socket
-
-with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        listener.bind(("127.0.0.1", 45830))
-    except OSError as error:
-        if error.errno == errno.EADDRINUSE:
-            raise SystemExit("Port 45830 is in use. Stop the existing player, then rerun wavelet-dev.")
-        raise
-PY
-        wavelet="$root/tools/diagnostics/pyrowave-hybrid"
-        bash "$wavelet/browser/build.sh" "$root/apps/player/web/pyro.wasm"
-        build_go_apps
-        bash "$wavelet/build.sh" --live
-        "$here/tv-check.sh" "$2" || :
-        "$here/tv-deploy.sh" deploy "$2" --wavelet "$root/build/pw-hybrid"
-        exec "$out/woscap" player
-        ;;
     capture)
         exec "$here/tv-capture.sh"
         ;;
@@ -98,9 +135,17 @@ PY
         printf '%s\n%s\n' "$out/woscap" "$root/build/site"
         ;;
     build-install)
-        [[ $# == 2 ]] || { echo "Usage: $0 build-install TV_IP" >&2; exit 2; }
+        tv=$2
+        [[ $# == 2 || ( $# == 3 && "$3" == --no-player ) ]] || { echo "Usage: $0 build-install [--no-player]" >&2; exit 2; }
+        # Fail before the build, not after it.
+        ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" true ||
+            { echo "Cannot reach root@$tv over SSH. Check that the TV is on and TV_IP is right." >&2; exit 1; }
         ipk=$("$root/tools/tv-build/build.sh")
-        exec "$here/tv-deploy.sh" install "$2" "$ipk"
+        "$here/tv-deploy.sh" install "$tv" "$ipk"
+        [[ $# == 3 ]] || serve_player
+        ;;
+    player)
+        serve_player "${@:2}"
         ;;
     check)
         exec "$here/tv-check.sh" "${@:2}"

@@ -177,7 +177,7 @@ sequenceDiagram
 - **Pacing.** The worker paces video at 82 Mbps (`WOSCAP_PACE_MBPS`). That
   leaves room on the 100 Mbps link for audio and QUIC overhead.
 - **Logs.** The controller keeps the latest stream's sender log. Read it with
-  `tools/dev/tv.sh TV_IP logs`.
+  `tools/dev/tv.sh logs`.
 
 See the [wire protocol](protocol.md) for codec IDs, the
 [production dependency map](production-dependencies.md) for encoder and capture

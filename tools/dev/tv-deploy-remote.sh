@@ -192,7 +192,29 @@ case "$mode" in
             { echo "No package uploaded." >&2; exit 1; } ;;
 esac
 
+# A stream cut off by a reboot or crash leaves its lock behind. Remove it only
+# when its recorded owner is gone, by the same rule as clearStaleCaptureLock in
+# apps/tv/stream/media.go. A lock without an owner may be in the middle of being taken.
+clear_stale_lock() {
+    [ -f "$lock/owner" ] || return 0
+    owner=$(cat "$lock/owner") || return 0
+    case "$owner" in *' '*) ;; *) return 0 ;; esac
+    owner_pid=${owner%% *}
+    owner_start=${owner#* }
+    case "$owner_pid" in ''|*[!0-9]*) return 0 ;; esac
+    case "$owner_start" in ''|*[!0-9]*) return 0 ;; esac
+    if [ -d "/proc/$owner_pid" ]; then
+        now_start=$(sed 's/^.*) //' "/proc/$owner_pid/stat" | awk '{print $20}') || return 0
+        [ -n "$now_start" ] && [ "$now_start" != "$owner_start" ] || return 0
+    fi
+    [ "$(cat "$lock/owner" 2>/dev/null)" = "$owner" ] || return 0
+    echo "Clearing a capture lock left by a process that is gone (PID $owner_pid)."
+    rm -f "$lock/owner" "$lock/stage"
+    rmdir "$lock" || :
+}
+
 mkdir -p "${lock%/*}"
+clear_stale_lock
 if [ -d "$recovery" ] || ! mkdir "$lock" 2>/dev/null; then
     echo "Capture is busy. Stop the active stream before updating." >&2
     exit 1

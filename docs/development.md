@@ -13,32 +13,35 @@ page covers the same steps in more detail, plus the faster development loops.
 **Update every part together.** The PC helper must speak the same protocol as
 the TV's controller and worker, and the TV's capture program and GPU sender
 must come from the same revision. `tv.sh build-ipk` builds all of them from
-one source tree, and `tv.sh build-install TV_IP` installs them together. Use
-the partial commands below only while iterating, and finish with
-`build-install`.
+one source tree, and `tv.sh build-install` also installs them and serves the
+matching player. Use that one command after any change. The partial commands
+below are for CI, releases and measuring single binaries.
 
 ## Everyday commands
 
-Run each command as `tools/dev/tv.sh COMMAND`.
+Run each command as `tools/dev/tv.sh COMMAND`. Commands that need the TV read
+its address from `TV_IP` in `.env`, which Git ignores. Copy
+[`.env.example`](../.env.example) to create it. A `TV_IP` environment variable
+or an address typed after the command overrides it.
 
 | Command | Inputs and prerequisites | Output | TV effect |
 | --- | --- | --- | --- |
 | `help` | Bash | Command overview | None |
+| **`build-install [--no-player]`** | Build dependencies and SSH as root | Everything built and installed, then the player at localhost:45830 | Stops playback and restarts controller |
+| `player` | An earlier build | Serves the built player and replaces an older one | None |
 | `build-ipk [--ares]` | x86-64 Linux, Podman, Python, Git, ar, `flock` | IPK, checksum and build evidence under `build/tv/paired/`, plus PC helper and site | None |
 | `bootstrap` | Podman and registry access | Local Go image for `client`, `build` and `test container` | None |
 | `client` | Go image, Podman and Python | `build/paired/woscap`, `build/site/` | None |
-| `wavelet-dev TV_IP` | Podman, WASI toolchain, wavelet shader tools and SSH as root | Experimental wavelet senders, paired runtime and player at localhost:45830 | Stops playback and restarts controller |
 | `build` / `capture` | Go image for `build`, webOS SDK and Vulkan headers for native capture | Incremental outputs under `build/paired/` | None |
 | `test [SUITE]` | Host toolchain or Go image as listed in [testing](testing.md) | Suite logs and failure status | None |
-| `check TV_IP` | SSH as root | Installed version, binary comparisons and local builds | Read-only |
-| `TV_IP status` / `TV_IP logs` | Paired helper | Running state or latest sender log | Read-only |
-| `build-install TV_IP` | Build dependencies and SSH as root | Verified IPK and install output | Stops playback and restarts controller |
-| `install TV_IP [IPK]` | SSH as root and existing IPK | Installer log under `build/paired/tv-logs/` | Stops playback and restarts controller |
-| `deploy TV_IP --keep-gpu\|--gpu FILE` | SSH as root, SDK and local encoder dependencies unless using `--no-build` | Backup ID and binary update | Stops playback and restarts controller |
-| `rollback TV_IP BACKUP_ID` | SSH as root, a deploy backup | Restored binaries and new backup | Stops playback and restarts controller |
-| `restart TV_IP` | SSH as root | Controller restart | Stops playback |
+| `check` | SSH as root | Installed version, binary comparisons and local builds | Read-only |
+| `status` / `logs` | Paired helper | Running state or latest sender log | Read-only |
+| `install [IPK]` | SSH as root and existing IPK | Installer log under `build/paired/tv-logs/` | Stops playback and restarts controller |
+| `deploy --keep-gpu\|--gpu FILE` | SSH as root, SDK and local encoder dependencies unless using `--no-build` | Backup ID and binary update | Stops playback and restarts controller |
+| `rollback BACKUP_ID` | SSH as root, a deploy backup | Restored binaries and new backup | Stops playback and restarts controller |
+| `restart` | SSH as root | Controller restart | Stops playback |
 
-Use `tv.sh check "$TV_IP"` before and after updates. Install a full package
+Use `tv.sh check` before and after updates. Install a full package
 for launcher and service metadata changes. See the [protocol](protocol.md)
 for authentication and packet formats.
 
@@ -57,8 +60,8 @@ Use the [production dependency map](production-dependencies.md) for build inputs
 
 ## Install a full IPK
 
-`tv.sh build-install TV_IP` is `build-ipk` followed by
-`tv.sh install TV_IP IPK`. Without a path, `install` uses the IPK that
+`tv.sh build-install` runs `build-ipk`, `install` and then `player`.
+Without a path, `install` uses the IPK that
 `build-ipk` made for the version in `appinfo.json`. Use a full install for app metadata or Luna
 service registration changes, for the 1080p JPEG, x264, HTJ2K and PCM
 senders, and for distribution. Raise the version in
@@ -77,7 +80,7 @@ After install, verify the running controller and its installed binary with
 Users who install through Homebrew Channel get the same result without a
 script: the updated controller restarts itself when idle, and opening the app
 restarts an older one. See [Controller lifecycle](architecture.md#controller-lifecycle).
-To test that path, `tools/dev/tv.sh install "$TV_IP" IPK --no-restart`
+To test that path, `tools/dev/tv.sh install IPK --no-restart`
 installs without restarting the controller; then open the app on the TV.
 
 On failure, `install` prints the installer's replies and the `appinstalld`
@@ -94,26 +97,14 @@ on other firmware versions still need verification.
 
 ## Wavelet development
 
-The standard TV package includes both Wavelet senders. Use this shortcut to iterate on Wavelet on an installed development TV.
+The TV package includes both Wavelet senders, so `build-install` covers them.
+After changing the browser decoder (`pyro.c` or `pyro.js`), first rebuild the
+committed copy as described in the
+[wavelet reproduction notes](../tools/diagnostics/pyrowave-hybrid/README.md#reproduction).
+Run the [shader compiler check](encoder-development.md#run-the-mali-offline-compiler-for-gpu-encoders)
+after changing a shader; the package build skips it.
 
-Build the browser decoder, paired client, TV controller and worker, and both
-wavelet senders, then deploy and start the local player in one command.
-
-```sh
-tools/dev/tv.sh wavelet-dev "$TV_IP"
-```
-
-Use a development TV with woscap installed. The command uses the SDK from the
-TV build image by default. Set `WEBOS_SDK` to use a local ARM32 SDK. It looks
-for the Mali Offline Compiler on PATH and under `build/tools/arm-ps`.
-Set `MALIOC` if yours is elsewhere. The
-[wavelet reproduction notes](../tools/diagnostics/pyrowave-hybrid/README.md#reproduction)
-list the shader inputs. The [browser build notes](#browser-player-assets)
-cover WASI setup. Open [the local player](http://localhost:45830) when the
-command prints its URL. Press Ctrl+C in the player terminal before starting
-another development build.
-
-## Faster loop: deploy binaries only
+## Advanced: deploy binaries only
 
 A full package build recompiles everything. When you only changed Go code
 (`apps/tv/stream`), capture (`apps/tv/capture`) or the 1440p encoders, `deploy`
@@ -123,8 +114,8 @@ version, so finish with `build-install`.
 
 | GPU sender | Command |
 | --- | --- |
-| Keep the TV's | `tools/dev/tv.sh deploy "$TV_IP" --keep-gpu` |
-| Upload a new one | `tools/dev/tv.sh deploy "$TV_IP" --gpu build/NAME/gpu-shared` |
+| Keep the TV's | `tools/dev/tv.sh deploy --keep-gpu` |
+| Upload a new one | `tools/dev/tv.sh deploy --gpu build/NAME/gpu-shared` |
 
 `deploy` refuses to run without one of these, because silently keeping an old
 sender has shipped regressions before. It builds first by default; `--no-build`
@@ -163,7 +154,7 @@ SDK directory (default: `build/sdk/` in a sibling `woscap` checkout) and
 `build/4k30-test/build/` and both 1440p encoders without rebuilding. It
 requires `H264_GPU_BINARY`, because selecting an old sender by mistake undid
 GPU fixes in 0.2.11 and 0.2.12. Install the result with
-`tv.sh install "$TV_IP" build/paired/NAME.ipk`; `install` refuses it if any
+`tv.sh install build/paired/NAME.ipk`; `install` refuses it if any
 output is newer than the package. `build-ipk` always compiles every part,
 including its own GPU sender, from source.
 
@@ -195,7 +186,7 @@ executable path against the installer-generated role.
 
 ## What `check` reports
 
-`tools/dev/tv.sh check "$TV_IP"` is read-only and exits 1 when something is
+`tools/dev/tv.sh check` is read-only and exits 1 when something is
 out of date. It reports:
 
 - the installed package version against `apps/tv/webos-app/appinfo.json`;

@@ -35,12 +35,23 @@ Without SSH access, install the printed IPK through Homebrew Channel.
 
 ## Build and install on the TV
 
-With SSH access as root, one command rebuilds everything and installs it,
-including the first time. Set `TV_IP` to the TV's IPv4 address:
+With SSH access as root, set the TV's address once:
 
 ```sh
-tools/dev/tv.sh build-install "$TV_IP"
+cp .env.example .env    # then edit TV_IP
 ```
+
+After that, use this one command for the first install and after every change:
+
+```sh
+tools/dev/tv.sh build-install
+```
+
+It builds everything, installs it on the TV, and serves the matching player at
+<http://localhost:45830> until you press Ctrl+C. It replaces a player that is
+still running from an earlier build. Add `--no-player` to stop after the
+install. To use that player, choose **Use local development client** on the
+TV once, under **Advanced settings**.
 
 This stops any active stream. The TV then runs only the new version: the
 controller restarts into it, and the worker, capture and encoders start fresh
@@ -48,7 +59,7 @@ from the installed files on every stream. An update through Homebrew Channel
 does the same once no stream is playing.
 
 To see whether the TV and PC are up to date, run
-`tools/dev/tv.sh check "$TV_IP"`.
+`tools/dev/tv.sh check`.
 
 Follow the [user guide](guide.md) for pairing and playback, and the
 [development guide](development.md) for local browser hosting, faster

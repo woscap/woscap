@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -91,7 +92,7 @@ func FuzzSenderArgs(f *testing.F) {
 			for _, option := range strings.Split(args[len(args)-1], ":") {
 				key, _, _ := strings.Cut(option, "=")
 				switch key {
-				case "half", "refresh", "qp", "direct":
+				case "half", "refresh", "qp", "latency", "direct":
 				default:
 					t.Fatalf("GPU option %q passed the allow-list", option)
 				}
@@ -130,6 +131,43 @@ func FuzzDiscoveryDisplayName(f *testing.F) {
 		for _, r := range name {
 			if r < 0x20 || r == 0x7f {
 				t.Fatalf("control character in display name %q", name)
+			}
+		}
+	})
+}
+
+func FuzzBrowserRecords(f *testing.F) {
+	f.Add([]byte("{\"op\":\"hello\"}\n{\"op\":\"start\"}\n"))
+	f.Add([]byte("{\"op\":"))
+	f.Add(bytes.Repeat([]byte{' '}, browserLineLimit+1))
+	f.Fuzz(func(t *testing.T, stream []byte) {
+		link := browserLink{lines: browserRecords(bytes.NewReader(stream))}
+		for records := 0; ; records++ {
+			if _, err := link.read(); err != nil {
+				return
+			}
+			if records >= len(stream) {
+				t.Fatal("browser record reader stopped consuming input")
+			}
+		}
+	})
+}
+
+func FuzzBrowserMediaTicket(f *testing.F) {
+	ticket := bytes.Repeat([]byte{1}, 32)
+	message, err := json.Marshal(browserMessage{Op: "media", Ticket: ticket})
+	if err != nil || !validMediaHello(message, ticket) {
+		f.Fatal("valid media request rejected")
+	}
+	f.Add(message)
+	f.Add(message[:len(message)-1])
+	f.Add([]byte(`{"op":"media"}`))
+	f.Fuzz(func(t *testing.T, line []byte) {
+		if validMediaHello(line, ticket) {
+			other := bytes.Clone(ticket)
+			other[0] ^= 1
+			if validMediaHello(line, other) || validMediaHello(line, ticket[:31]) {
+				t.Fatal("media request accepted for another ticket")
 			}
 		}
 	})

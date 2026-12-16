@@ -23,17 +23,17 @@ esac
 workers=${JPEG_WORKERS:-3}
 [[ "$workers" =~ ^[234]$ ]] || { echo "JPEG_WORKERS must be 2, 3, or 4." >&2; exit 2; }
 mkdir -p "$out"
-podman run --rm --pull=never --network=none --security-opt label=disable -v "$here/..:/diag:ro" \
+podman run --rm --pull=never --network=none --security-opt label=disable -v "$here/..:/diag:ro" -v "$root/apps/tv/audio:/audio:ro" \
   -e JPEG_WORKERS="$workers" -e JPEG_BUILD="$jpeg_build" -e JPEG_SENDER="$sender" \
   -v "$jpeg:/jpeg:ro" -v "$out:/out" localhost/lg-woscap-codec-benchmark:latest sh -ec '
     aarch64-linux-gnu-gcc -O3 -Wall -Wextra -Werror -mtune=cortex-a73 -static -pthread \
       "$@" \
-      -DWOSCAP_JPEG_SHARED -DWOSCAP_JPEG_WORKERS="$JPEG_WORKERS" -I/diag/jpeg-shared -I/diag/jpeg-tiles -I/diag/direct-mjpeg -I/diag/x264-shared \
+      -DWOSCAP_JPEG_SHARED -DWOSCAP_JPEG_WORKERS="$JPEG_WORKERS" -I/audio -I/diag/jpeg-shared -I/diag/jpeg-tiles -I/diag/direct-mjpeg -I/diag/x264-shared \
       -I/jpeg/libjpeg-turbo-2.1.4 -I"/jpeg/$JPEG_BUILD" \
       /diag/jpeg-shared/main.c /diag/direct-mjpeg/direct-mjpeg.c /diag/jpeg-tiles/tile-sender.c \
       "/jpeg/$JPEG_BUILD/libturbojpeg.a" -o "/out/$JPEG_SENDER"
     if [ "$JPEG_SENDER" = jpeg-shared ]; then
-      aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -static -pthread -I/diag/jpeg-shared \
-        /diag/jpeg-shared/pcm-sender.c -o /out/pcm-sender
+      aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -static -pthread \
+        /audio/pcm-sender.c -o /out/pcm-sender
     fi
   ' sh "${dimensions[@]}"

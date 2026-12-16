@@ -163,9 +163,7 @@ public:
 
     void start(int fps)
     {
-        // Retain the caller token used by the working backend for the vendor
-        // API. The process and its lifetime belong to woscap.
-        check(api.init(driver, "hyperion-webos_service", client), "acquire the capture device");
+        check(api.init(driver, "woscap_service", client), "acquire the capture device");
         initialized = true;
         constexpr VT_DUMP_T display_output = 2;
         _LibVtCaptureProperties settings{display_output, {0, 0}, {source_width, source_height}, 3, fps};

@@ -46,6 +46,12 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("invalid worker arguments")
 		}
 		return runWorker(ctx, args[1], args[2])
+	case "check":
+		if buildRole == "control" || len(args) != 3 {
+			return errors.New("usage: woscap-worker check ASSET_DIR NAME")
+		}
+		runCheck(ctx, args[1], args[2], acquireCapture, os.Stdout)
+		return nil
 	case "local":
 		if buildRole == "worker" {
 			return errors.New("stream worker has no local control interface")

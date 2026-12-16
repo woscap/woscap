@@ -1,0 +1,23 @@
+#version 450
+#extension GL_KHR_shader_subgroup_arithmetic : require
+layout(local_size_x=16) in;
+layout(std430,binding=0) buffer Shared { int data[]; };
+layout(push_constant) uniform Band {
+    uint base, pitch, width, height, inv, bias, stats;
+} p;
+
+void main() {
+    uint row = gl_WorkGroupID.y;
+    uint first = gl_WorkGroupID.x*128 + gl_SubgroupInvocationID;
+    uint sum = 0;
+    for (uint x = first; x < min(p.width, first+128); x += 16) {
+        uint at = p.base + row*p.pitch + x;
+        int c = data[at];
+        uint m = min(32767u, (uint(abs(c))*p.inv+p.bias)>>16);
+        data[at] = sign(c)*int(m);
+        sum += uint(m != 0) + (uint(findMSB(m)+1)<<16);
+    }
+    uint total = subgroupAdd(sum);
+    if (gl_SubgroupInvocationID == 0)
+        data[p.stats+row*gl_NumWorkGroups.x+gl_WorkGroupID.x] = int(total);
+}

@@ -10,6 +10,7 @@ class PcmPlayer extends AudioWorkletProcessor {
     super();
     this.ring = new Ring(options.processorOptions);
     this.priming = true;
+    this.delay = 0;
   }
 
   process(_inputs, outputs) {
@@ -19,14 +20,19 @@ class PcmPlayer extends AudioWorkletProcessor {
     const write = Atomics.load(control, 0);
     let read = Atomics.load(control, 1);
     let available = (write - read + CAPACITY) % CAPACITY;
+    const delay = Atomics.load(control, 4);
+    if (delay !== this.delay) {
+      this.delay = delay;
+      this.priming = true;
+    }
 
     if (this.priming) {
-      if (available < PRIME) return true; // outputs are already silent
+      if (available < PRIME + delay) return true; // outputs are already silent
       this.priming = false;
     }
-    if (available > LIMIT) {
-      read = (write - TARGET + CAPACITY) % CAPACITY;
-      available = TARGET;
+    if (available > LIMIT + delay) {
+      available = TARGET + delay;
+      read = (write - available + CAPACITY) % CAPACITY;
       Atomics.add(control, 3, 1);
     }
     const frames = Math.min(left.length, available);

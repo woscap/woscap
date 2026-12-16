@@ -40,6 +40,7 @@ func TestBrowserMediaSession(t *testing.T) {
 
 	dial := func(origin string, ticket []byte) (*webtransport.Session, *bufio.Scanner, error) {
 		transport := &webtransport.Transport{TLSClientConfig: &tls.Config{NextProtos: []string{http3.NextProtoH3}, InsecureSkipVerify: true}}
+		t.Cleanup(func() { _ = transport.Close() })
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_, session, err := transport.Dial(ctx, "https://127.0.0.1:45823/media", http.Header{"Origin": {origin}})
@@ -76,6 +77,10 @@ func TestBrowserMediaSession(t *testing.T) {
 	var event browserEvent
 	if json.Unmarshal(lines.Bytes(), &event) != nil || event.Error == "" {
 		t.Fatalf("reason line %q", lines.Text())
+	}
+	if replay, _, err := dial(testOrigin, ticket); err == nil {
+		_ = replay.CloseWithError(0, "")
+		t.Fatal("a consumed ticket opened another session")
 	}
 	session.CloseWithError(0, "") // as the page does once it has the reason
 	if err := <-done; err == nil || !strings.Contains(event.Error, err.Error()) {

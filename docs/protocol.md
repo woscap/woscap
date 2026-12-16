@@ -1,5 +1,8 @@
 # Paired protocol version 1
 
+This describes the code as it is. [Compatibility](compatibility.md) has the plan for
+numbering the protocol and for TVs and players of different versions.
+
 - Discovery uses DNS-SD `_woscap._tcp.local.`. The instance advertises
   version and public identity as hints. Peers authenticate the public identity
   through pairing or a previously pinned key.
@@ -11,7 +14,8 @@
   `logs`, `report` and `report-status`. `button` accepts only the [allowed remote buttons](../apps/paired/remote_buttons.go).
 - `report` starts a [TV report](tv-capabilities.md#tv-report-community-data-collection) and
   returns at once. Its `report` field holds the options: `probe`, optionally with
-  `hw-encoder`. The TV refuses while a stream runs. `report-status` returns `state`
+  `checks` (try each encoder) and `hw-encoder`. The TV refuses while a stream runs, and
+  refuses `start` while a report runs. `report-status` returns `state`
   (`idle`, `running`, `done` or `failed`), the current `step`, and at the end the
   report `text`, at most 64 KiB. `woscap TV_IP --report DIR [--report-hw-encoder]`
   saves it as `tv-report-MODEL-DATE.txt`.
@@ -59,6 +63,42 @@ All six slices share a sequence. Accept them in any order, ignore duplicates
 and enforce the aggregate picture limit. Concatenate the complete Annex B
 NAL units in index order for one decoder input. Discard an incomplete
 picture when a newer one arrives and report loss as for whole pictures.
+
+## Browser latency
+
+A browser can request `"captureTiming":true` when starting playback. The
+TV can then append a trailer to the final chunk of a whole picture or of
+slice zero. The picture header still describes the encoded payload. The
+trailer is optional and only fits when the resulting video packet is at most
+1100 bytes, the relay's fallback fragment payload size. Older senders omit it.
+
+The trailer is 20 bytes, all big-endian: the capture time as eight bytes of
+monotonic microseconds, then three 32-bit offsets from it in microseconds.
+They are when the encoder started the picture, when it finished (for sliced
+pictures, when slice zero was ready), and when the first datagram left the
+TV after pacing. `0xffffffff` means the sender does not know. The 8-byte
+form, capture time only, is still accepted.
+
+The browser sends a clock probe on media track 4 as a five-byte datagram
+with a four-byte big-endian ID after the track byte. The TV echoes the
+probe with its current monotonic time appended as eight bytes. The
+browser uses the midpoint of its lowest recent round trip to estimate
+the clock offset and reports half that round trip as clock uncertainty.
+Stats for nerds splits the last three seconds of sampled draws into seven
+stages: on the TV, queue (capture to encoder start), encode and send (to the
+first datagram); then network (first datagram sent to first datagram
+received), delivery and reassembly, decode, and canvas draw submission. The
+TV's offsets are exact, so only the network stage carries the clock
+uncertainty. A sender with only the 8-byte trailer shows one "Before arrival"
+stage instead of the first four. The delivery span includes pacing and
+queueing between the first and last datagrams. Display composition and
+scanout happen after the measurement ends.
+
+The JPEG, MJPEG, GPU H.264, software x264 and wavelet senders append the
+stamp. The title bar shows the average delay beside the bitrate and frame
+rate, and Stats for nerds draws the same chart for every codec. A sender that
+sends no stamp (an older installed build) gets the chart from the first
+datagram on, titled "First datagram to canvas", without the TV stages.
 
 ## Remote input
 

@@ -11,6 +11,8 @@ destination = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else root / "bui
 if destination.exists():
     shutil.rmtree(destination)
 shutil.copytree(source, destination)
+shutil.copytree(root / "licenses/browser", destination / "licenses")
+shutil.copy2(root / "LICENSE", destination / "LICENSE.txt")
 shutil.copy2(root / "site/coi.js", destination / "coi.js")
 shutil.copy2(root / "site/coi-sw.js", destination / "coi-sw.js")
 shutil.copy2(root / "site/icon.png", destination / "icon.png")

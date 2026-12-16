@@ -1,0 +1,51 @@
+name: Host checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * 2"
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/paired/go.mod
+          cache-dependency-path: apps/paired/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sudo apt-get update && sudo apt-get install -y clang libjpeg-dev
+      - run: tools/dev/tv.sh test
+      - run: tools/dev/tv.sh test race
+      - run: tools/dev/tv.sh test roles
+  fuzz:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/paired/go.mod
+          cache-dependency-path: apps/paired/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y clang libjpeg-dev
+      - run: tools/dev/tv.sh test fuzz
+        env:
+          WOSCAP_FUZZ_SECONDS: 120
+          WOSCAP_GO_FUZZ_TIME: 30s
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-failures
+          path: |
+            build/fuzz/failures/
+            apps/paired/testdata/fuzz/
+          retention-days: 30

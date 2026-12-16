@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"log"
 	"math/big"
 	"net"
@@ -445,6 +446,12 @@ func (l *browserLink) send(event browserEvent) error {
 	return l.encoder.Encode(event)
 }
 
+func browserRecords(input io.Reader) *bufio.Scanner {
+	lines := bufio.NewScanner(input)
+	lines.Buffer(make([]byte, 1024), browserLineLimit)
+	return lines
+}
+
 func (l *browserLink) read() (browserMessage, error) {
 	var message browserMessage
 	if !l.lines.Scan() {
@@ -492,8 +499,7 @@ func (c *controller) serveBrowser(parent context.Context, session *webtransport.
 	if err != nil {
 		return
 	}
-	lines := bufio.NewScanner(stream)
-	lines.Buffer(make([]byte, 1024), browserLineLimit)
+	lines := browserRecords(stream)
 	link := &browserLink{session: session, lines: lines, stream: stream, encoder: json.NewEncoder(stream)}
 
 	// Unauthenticated browsers get the native control limits: a short
@@ -533,6 +539,10 @@ func (c *controller) serveBrowser(parent context.Context, session *webtransport.
 	})
 	defer closeOnCancel()
 	c.mu.Lock()
+	if record, paired := c.browsers[id]; !paired || record.Origin != origin {
+		c.mu.Unlock()
+		return
+	}
 	sessions := c.browserSessions[id]
 	if sessions == nil {
 		sessions = map[*context.CancelFunc]struct{}{}
@@ -553,6 +563,7 @@ func (c *controller) serveBrowser(parent context.Context, session *webtransport.
 		log.Printf("Browser certificates: %v", err)
 	}
 	if link.send(browserEvent{State: "ready", TV: b64u(c.id.public()), TVName: c.tvName(), TVVersion: version,
+		Features:     []string{"report"},
 		Certificates: c.transport.records(time.Now())}) != nil {
 		return
 	}
@@ -695,17 +706,13 @@ func (c *controller) authBrowser(link *browserLink, hello browserMessage, origin
 // browserControls handles a signed-in browser's operations until it leaves.
 func (c *controller) browserControls(ctx context.Context, link *browserLink, id, origin string) {
 	who := browserOwner(id)
+	ctx, cancelControls := context.WithCancel(ctx)
 	send := func(event browserEvent) { _ = link.send(event) }
 	defer func() {
-		// Leaving the page ends its stream, as closing the desktop does.
+		cancelControls()
 		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		c.mu.Lock()
-		owned := c.worker != nil && c.workerOwner == who
-		c.mu.Unlock()
-		if owned {
-			_ = c.stopWorker(stopCtx, who, nil)
-		}
+		_ = c.stopWorker(stopCtx, who, nil)
 	}()
 
 	pointer := newPointerQueue()
@@ -808,9 +815,53 @@ func (c *controller) browserControls(ctx context.Context, link *browserLink, id,
 				send(browserEvent{State: "panel", On: &on})
 				return nil
 			})
+		case "report":
+			go func() {
+				streamMu.Lock()
+				err := c.startBrowserReport(ctx, who)
+				streamMu.Unlock()
+				if err != nil {
+					send(browserEvent{State: "report", Report: &reportState{State: "failed", Error: err.Error()}})
+					return
+				}
+				followReport(ctx, send)
+			}()
 		case "unpair":
 			_ = c.forgetBrowser(id)
 			return
+		}
+	}
+}
+
+// startBrowserReport starts the diagnostic. It stops this browser's own
+// stream first, but never another device's. If one is already running, the
+// page follows that one.
+func (c *controller) startBrowserReport(ctx context.Context, who string) error {
+	stopCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	_ = c.stopWorker(stopCtx, who, nil) // startReport explains a stream that is still running
+	_, err := c.startReport(request{Report: "probe checks"})
+	return err
+}
+
+// followReport sends the page the diagnostic's progress and its result.
+func followReport(ctx context.Context, send func(browserEvent)) {
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	var sent reportState
+	for {
+		state := currentReport()
+		if state != sent {
+			send(browserEvent{State: "report", Report: &state})
+			sent = state
+		}
+		if state.State != "running" {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }
@@ -825,10 +876,7 @@ type browserMedia struct {
 func (c *controller) startBrowserStream(ctx context.Context, who, origin string, message browserMessage) (int, []byte, error) {
 	req := request{Op: "start-capture", Codec: message.Codec, Source: "auto", Bitrate: message.Bitrate,
 		Quality: message.Quality, Audio: message.Audio, Session: make([]byte, 16),
-		GPUSlices: message.Codec == "h264-gpu-60"}
-	if err := validateCaptureSource(req); err != nil {
-		return 0, nil, err
-	}
+		GPUSlices: message.Codec == "h264-gpu-60", CaptureTiming: message.CaptureTiming}
 	ticket := make([]byte, 32)
 	if _, err := rand.Read(ticket); err != nil {
 		return 0, nil, err
@@ -836,10 +884,7 @@ func (c *controller) startBrowserStream(ctx context.Context, who, origin string,
 	if _, err := rand.Read(req.Session); err != nil {
 		return 0, nil, err
 	}
-	if err := c.stopRunningStream(ctx, who); err != nil {
-		return 0, nil, err
-	}
-	reply, err := c.startWorker(ctx, who, req, &browserMedia{Ticket: ticket, Origin: origin, Host: c.bindHost})
+	reply, err := c.replaceStream(ctx, who, req, &browserMedia{Ticket: ticket, Origin: origin, Host: c.bindHost})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -890,6 +935,8 @@ func (c *controller) browserPointer(ctx context.Context, p *pointerQueue, send f
 
 // forgetBrowser removes a browser, closes its sessions and stops its stream.
 func (c *controller) forgetBrowser(id string) error {
+	c.streamMu.Lock()
+	defer c.streamMu.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old, found := c.browsers[id]

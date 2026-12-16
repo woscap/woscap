@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	reportLimit   = 64 << 10 // fits a control response with room for JSON escaping
-	reportTimeout = 2 * time.Minute
+	reportLimit   = 64 << 10        // fits a control response with room for JSON escaping
+	reportTimeout = 5 * time.Minute // every check may use its full time limit
 	reportKeep    = 3
 )
 
@@ -49,6 +49,8 @@ func reportArgs(options string) ([]string, error) {
 	for _, option := range strings.Fields(options) {
 		switch option {
 		case "probe":
+		case "checks":
+			args = append(args, "--checks")
 		case "hw-encoder":
 			args = append(args, "--hw-encoder")
 		default:
@@ -63,11 +65,15 @@ func (c *controller) startReport(req request) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Holding streamMu keeps a stream from starting in between. From here on
+	// replaceStream refuses while the report runs.
+	c.streamMu.Lock()
+	defer c.streamMu.Unlock()
 	c.mu.Lock()
 	streaming := c.worker != nil
 	c.mu.Unlock()
 	if streaming {
-		return nil, errors.New("Stop the stream before making a TV report.")
+		return nil, errors.New("The TV is streaming. Stop the stream, then run the diagnostic again.")
 	}
 	probe := filepath.Join(c.assets, "woscap-probe")
 	if _, err := os.Stat(probe); err != nil {
@@ -88,7 +94,17 @@ func (c *controller) startReport(req request) (json.RawMessage, error) {
 	return json.Marshal(reportState{State: "running"})
 }
 
+func reportRunning() bool {
+	reportRun.Lock()
+	defer reportRun.Unlock()
+	return reportRun.running
+}
+
 func (c *controller) reportStatus() (json.RawMessage, error) {
+	return json.Marshal(currentReport())
+}
+
+func currentReport() reportState {
 	reportRun.Lock()
 	defer reportRun.Unlock()
 	state := reportRun.last
@@ -98,7 +114,7 @@ func (c *controller) reportStatus() (json.RawMessage, error) {
 	if reportRun.running {
 		state.Step, _ = lastReportSection(readReport(reportRun.partial, reportLimit))
 	}
-	return json.Marshal(state)
+	return state
 }
 
 func (c *controller) runReport(probe string, args []string, dir string) {
@@ -277,7 +293,7 @@ func requestReport(ctx context.Context, id identity, tv savedTV, req request) er
 		}
 		return readResponse(conn)
 	}
-	options := "probe"
+	options := "probe checks"
 	if strings.Contains(req.Report, "hw-encoder") {
 		options += " hw-encoder"
 	}

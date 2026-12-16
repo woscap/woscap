@@ -1,0 +1,14 @@
+The TV package includes software linked with FFmpeg 7.1.5 and x264
+0.164.3108. The build configures FFmpeg with --enable-gpl and
+--enable-libx264. See LICENSE.GPL-2.0 and the source references below.
+
+The GPU sender includes CAVLC tables adapted from FFmpeg's h264_cavlc.c,
+copyright (c) 2003 Michael Niedermayer, under LGPL-2.1-or-later.
+
+Some native senders statically link the GNU C Library. See
+LICENSE.LGPL-2.1.
+
+FFmpeg source: https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz
+x264 Debian source history: https://snapshot.debian.org/package/x264/
+glibc Debian source history: https://snapshot.debian.org/package/glibc/
+Build inputs and flags: https://github.com/woscap/woscap/tree/main/tools/tv-build

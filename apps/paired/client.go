@@ -670,6 +670,9 @@ func (r *reassembly) accept(seq uint32, index, count int, payload []byte) []byte
 	}
 	item := r.pending[seq]
 	if item == nil {
+		if len(r.pending) >= 65 {
+			return nil
+		}
 		item = &partialPacket{count: count}
 		r.pending[seq] = item
 	}

@@ -13,17 +13,8 @@
     <!-- The stream: format, rate, picture and sound. A change restarts a playing stream. -->
     <form id="settings" class="linked" aria-label="Stream">
       <button id="play" type="button" class="flat" title="Start the stream"><i class="bi i-play"></i><span>Start</span></button>
-      <!-- Each option's title describes the format. main.js copies it to the
-           select's title, because Chrome shows no tooltips inside the list. -->
-      <select id="codec" aria-label="Format" aria-describedby="codec-hint" title="Format">
-        <option value="mjpeg-tiles-adaptive" title="JPEG tiles, encoded by the TV's CPU. Only the parts of the picture that changed are sent, and still parts are sharpened, so menus and desktops cost little and look sharp. Quality falls automatically when motion would exceed the network, up to the maximum you set. The lowest delay of the three. Fast camera pans look softer than with H.264.">JPEG tiles 1080p60</option>
-        <option value="h264-gpu-60" title="H.264, encoded by the TV's GPU. Best for fast camera movement, such as pans in games, and the browser can decode it in hardware. Set the bitrate. The TV takes about 15 ms longer to send each picture than with JPEG tiles.">H.264 1080p60</option>
-        <option value="mjpeg" title="Motion JPEG, encoded by the TV's CPU at a fixed quality. Every picture is sent whole, so it uses far more bandwidth than the other two: about 17 Mb/s at quality 50 on a still menu, more with motion. A lost picture only skips a frame.">MJPEG 1080p60</option>
-      </select>
-      <span id="codec-hint" hidden></span>
-      <label id="bitrate-field" class="field" title="Bitrate the TV's H.264 encoder aims for, 1–80 Mb/s">
-        <input id="bitrate" type="number" min="1" max="80" step="1" value="40" aria-label="Bitrate in megabits per second"><span>Mb/s</span>
-      </label>
+      <button id="encoder-button" type="button" aria-haspopup="dialog">JPEG tiles 1080p60</button>
+      <button id="bitrate-field" type="button" aria-haspopup="dialog" hidden>40 Mb/s</button>
       <label id="quality-field" class="field" title="JPEG quality, 1–100. Higher is sharper and uses more bandwidth." hidden>
         <span>Quality</span><input id="quality" type="number" min="1" max="100" step="1" value="80" aria-label="JPEG quality">
       </label>
@@ -32,6 +23,11 @@
         <option value="bicubic">Bicubic</option>
         <option value="bicubic-ar">Bicubic (anti-ringing)</option>
         <option value="fsr">FSR 1</option>
+      </select>
+      <select id="antialias" aria-label="Anti-aliasing" title="Anti-aliasing: smooths jagged edges on this computer's GPU">
+        <option value="off">No anti-aliasing</option>
+        <option value="before">FXAA before scaling</option>
+        <option value="after">FXAA after scaling</option>
       </select>
       <label id="deblock-field" class="field check" title="Deblocking: smooths the 8-pixel block edges that compression leaves">
         <input id="deblock" type="checkbox" checked><span>Deblock</span>
@@ -63,6 +59,7 @@
       <button id="stats-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><i class="bi i-stats"></i><span>Stats for nerds</span></button>
       <button id="panel-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><i class="bi i-panel"></i><span>TV panel off</span></button>
       <button id="log-save" type="button" role="menuitem"><i class="bi i-download"></i><span>Save event log</span></button>
+      <button id="diagnostic-open" type="button" role="menuitem" disabled><i class="bi i-diagnostic"></i><span>Diagnostic tool…</span></button>
       <hr class="sep project">
       <a id="source-link" class="project" role="menuitem" target="_blank" rel="noopener"><i class="bi i-github"></i><span>Source code</span></a>
       <a id="bug-link" class="project" role="menuitem" target="_blank" rel="noopener"><i class="bi i-bug"></i><span>Report a bug…</span></a>
@@ -73,6 +70,90 @@
     </div>
   </div>
 </header>
+<dialog id="encoder-dialog" aria-labelledby="encoder-title">
+  <div class="dialog-heading">
+    <h2 id="encoder-title">Choose an encoder</h2>
+    <form method="dialog"><button autofocus>Close</button></form>
+  </div>
+  <p>Relative estimates for these modes. Higher is better, including lower delay and lower bandwidth use.</p>
+  <div class="encoder-scroll" tabindex="0" role="region" aria-label="Encoder comparison">
+    <table class="encoder-table">
+      <thead><tr><th scope="col">Encoder</th><th scope="col">Support</th><th scope="col">Quality</th><th scope="col">Latency</th><th scope="col">Loss handling</th><th scope="col">Data compression</th></tr></thead>
+      <tbody>
+        <tr>
+          <th scope="row"><button type="button" data-codec="mjpeg-tiles-adaptive">JPEG tiles 1080p60</button><small>Sharp menus and desktops. Fast pans soften.</small></th>
+          <td class="encoder-support">Requires WebGL2</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="5" aria-hidden="true"></meter>5/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+        </tr>
+        <tr>
+          <th scope="row"><button type="button" data-codec="h264-gpu-60">H.264 1080p60</button><small>Best for fast motion.</small></th>
+          <td class="encoder-support">Requires TV GPU encoder</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="2" aria-hidden="true"></meter>2/5</td>
+          <td><meter min="0" max="5" value="5" aria-hidden="true"></meter>5/5</td>
+        </tr>
+        <tr>
+          <th scope="row"><button type="button" data-codec="mjpeg">MJPEG 1080p60</button><small>Each frame is independent.</small></th>
+          <td class="encoder-support">CPU encoder</td>
+          <td><meter min="0" max="5" value="3" aria-hidden="true"></meter>3/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="5" aria-hidden="true"></meter>5/5</td>
+          <td><meter min="0" max="5" value="1" aria-hidden="true"></meter>1/5</td>
+        </tr>
+        <tr>
+          <th scope="row"><button type="button" data-codec="wavelet-60">Wavelet 1080p60</button><small>Still images sharpen over time.</small></th>
+          <td class="encoder-support">Requires WebGL2 · bundled with woscap</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="3" aria-hidden="true"></meter>3/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+        </tr>
+        <tr>
+          <th scope="row"><button type="button" data-codec="wavelet-1440p">Wavelet 1440p30</button><small>Higher resolution at a native 30 fps.</small></th>
+          <td class="encoder-support">Requires WebGL2 · bundled with woscap</td>
+          <td><meter min="0" max="5" value="5" aria-hidden="true"></meter>5/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+          <td><meter min="0" max="5" value="3" aria-hidden="true"></meter>3/5</td>
+          <td><meter min="0" max="5" value="4" aria-hidden="true"></meter>4/5</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</dialog>
+<dialog id="bitrate-dialog" aria-labelledby="bitrate-title">
+  <div class="dialog-heading">
+    <h2 id="bitrate-title">Target bitrate</h2>
+    <form method="dialog"><button>Close</button></form>
+  </div>
+  <label for="bitrate">Bitrate (Mb/s)</label>
+  <input id="bitrate" type="number" min="1" max="80" step="1" value="40" autofocus>
+  <input id="bitrate-slider" type="range" min="1" max="80" step="1" value="40" aria-label="Target bitrate in megabits per second" aria-describedby="bitrate-help">
+  <div class="bitrate-scale"><span>1 Mb/s</span><span>80 Mb/s</span></div>
+  <p id="bitrate-help">Higher bitrates can preserve more detail. Quality gains usually taper as bitrate rises, while bandwidth use keeps increasing.</p>
+</dialog>
+<dialog id="diagnostic-dialog" aria-labelledby="diagnostic-title">
+  <div class="dialog-heading">
+    <h2 id="diagnostic-title">Diagnostic tool</h2>
+    <form method="dialog"><button>Close</button></form>
+  </div>
+  <p>Tries each video encoder on your TV and reports which ones work. It takes about a minute and stops your stream. First switch the TV to an HDMI input that shows a picture, so HDMI capture can be checked.</p>
+  <p id="diagnostic-status" role="status"></p>
+  <dl id="diagnostic-results" hidden></dl>
+  <details id="diagnostic-report" hidden>
+    <summary>Full report</summary>
+    <pre id="diagnostic-text" tabindex="0"></pre>
+  </details>
+  <p id="diagnostic-share" hidden>Nothing has been sent. Creating a bug report saves the file and opens GitHub, where you attach it. Read the report first: the issue is public.</p>
+  <div class="actions">
+    <button id="diagnostic-run" type="button" class="action" autofocus>Run diagnostic</button>
+    <button id="diagnostic-save" type="button" class="action" hidden>Save report</button>
+    <a id="diagnostic-issue" class="action" target="_blank" rel="noopener" hidden>Create bug report</a>
+  </div>
+</dialog>
 <main id="stage">
   <canvas id="screen" tabindex="0" aria-label="TV picture. The mouse controls the TV pointer when the TV's own screens are shown. Arrow keys, Enter and Backspace work as the remote. Right-click for more."></canvas>
   <p id="status" role="status"></p>
@@ -81,6 +162,15 @@
       <strong>Stats for nerds</strong>
       <button id="stats-close" type="button" class="flat" title="Close" aria-label="Close stats"><i class="bi i-close"></i></button>
     </div>
+    <figure id="latency-chart" hidden>
+      <figcaption>
+        <strong id="latency-title">Capture to canvas</strong>
+        <span id="latency-total"></span>
+      </figcaption>
+      <div class="latency-stack" aria-hidden="true"></div>
+      <dl class="latency-stages"></dl>
+      <p id="latency-clock" title="The browser estimates the clock offset from the quickest recent round trip to the TV."></p>
+    </figure>
     <dl id="stats-text"></dl>
     <details id="log">
       <summary>Events</summary>

@@ -2,14 +2,14 @@
 // The worker writes decoded PCM; the AudioWorklet reads it. Neither side
 // locks or waits, and the main thread is not involved.
 //
-// control: [write frame, read frame, underruns, overflow drops]
+// control: [write frame, read frame, underruns, overflow drops, extra delay in frames]
 
 export const RATE = 48000;
 export const CAPACITY = RATE / 2; // 500 ms of stereo frames
 
 export function createRing() {
   return {
-    control: new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT),
+    control: new SharedArrayBuffer(5 * Int32Array.BYTES_PER_ELEMENT),
     samples: new SharedArrayBuffer(CAPACITY * 2 * Float32Array.BYTES_PER_ELEMENT),
   };
 }
@@ -24,6 +24,10 @@ export class Ring {
     const write = Atomics.load(this.control, 0);
     const read = Atomics.load(this.control, 1);
     return (write - read + CAPACITY) % CAPACITY;
+  }
+
+  setDelay(ms) {
+    Atomics.store(this.control, 4, Math.round(ms * RATE / 1000));
   }
 
   // Appends S16LE stereo frames. Drops the whole packet when full.

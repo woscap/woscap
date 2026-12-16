@@ -1,0 +1,25 @@
+# tv-burst = whole-picture refresh every 60 frames, tv = rolling refresh, 5/3 mode 2
+tv-burst game
+180 frames wave=53 bytes=124758.1 peak=162892 over=127 skip=58.51% predict=3.35% gpu=12.796 cpu=4.595 latency=24.206 fps=76.22
+tv-burst stills
+180 frames wave=53 bytes=167885.9 peak=523020 over=70 skip=48.91% predict=41.21% gpu=21.423 cpu=6.821 latency=40.230 fps=46.16
+tv-burst held
+180 frames wave=53 bytes=184778.1 peak=736134 over=99 skip=47.98% predict=44.70% gpu=21.488 cpu=7.545 latency=40.475 fps=46.01
+tv game
+180 frames wave=53 bytes=124907.5 peak=163130 over=129 skip=58.24% predict=3.36% gpu=12.770 cpu=4.573 latency=24.082 fps=76.94
+tv stills
+180 frames wave=53 bytes=164994.5 peak=290488 over=87 skip=49.58% predict=40.34% gpu=21.432 cpu=6.617 latency=40.213 fps=46.17
+tv held
+180 frames wave=53 bytes=180409.2 peak=354632 over=99 skip=47.49% predict=45.37% gpu=21.462 cpu=7.353 latency=40.345 fps=46.16
+## serial, no queueing
+180 frames wave=53 bytes=124784.2 peak=161484 over=119 skip=58.17% predict=3.43% gpu=11.265 cpu=4.596 latency=18.940 fps=48.28
+90 frames wave=53 bytes=163185.0 peak=290488 over=36 skip=50.06% predict=39.49% gpu=21.352 cpu=6.880 latency=32.714 fps=27.83
+70 frames wave=53 bytes=117353.8 peak=123088 over=0 skip=0.00% predict=0.00% gpu=12.745 cpu=5.390 latency=24.195 fps=76.08
+70 frames wave=53 bytes=93891.2 peak=110784 over=0 skip=64.15% predict=3.01% gpu=12.735 cpu=5.834 latency=24.380 fps=75.48
+# per-frame sizes from the streams above, send time at 82 Mbps
+tv-burst-game.pwh    frame0 110784 | frames 60+: mean 125418 p95 160100 max 162892 at 86 f60 151236 f120 131188 step 7.8-11.3 send max 15.9 ms
+tv-burst-held.pwh    frame0 290488 | frames 60+: mean 187923 p95 338594 max 736134 at 120 f60 556792 f120 736134 step 3.0-8.0 send max 71.8 ms
+tv-burst-stills.pwh  frame0 290488 | frames 60+: mean 171172 p95 182740 max 523020 at 60 f60 523020 f120 523020 step 6.2-8.6 send max 51.0 ms
+tv-game.pwh          frame0 110784 | frames 60+: mean 125587 p95 160302 max 163130 at 110 f60 5576 f120 116192 step 7.8-11.2 send max 15.9 ms
+tv-stills.pwh        frame0 290488 | frames 60+: mean 166676 p95 169422 max 169902 at 144 f60 167240 f120 167240 step 6.5-6.6 send max 16.6 ms
+tv-held.pwh          frame0 290488 | frames 60+: mean 185423 p95 328818 max 354632 at 153 f60 281854 f120 204058 step 2.5-6.1 send max 34.6 ms

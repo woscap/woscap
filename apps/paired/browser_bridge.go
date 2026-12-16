@@ -513,14 +513,14 @@ func (b *browserBridge) pointerStream(ctx context.Context, p *pointerQueue, send
 
 // stream starts capture on the TV and relays media until ctx ends.
 // Datagrams pass through unchanged, so the browser parses exactly what a TV
-// endpoint would send. Only loss feedback travels back.
+// endpoint would send, including loss feedback and clock probes.
 func (b *browserBridge) stream(ctx context.Context, session *webtransport.Session, message browserMessage, send func(browserEvent)) error {
 	source := os.Getenv("WOSCAP_CAPTURE_SOURCE")
 	if source == "" {
 		source = "auto"
 	}
 	req := request{Op: "start-capture", Codec: message.Codec, Source: source, Bitrate: message.Bitrate,
-		Quality: message.Quality, Audio: message.Audio, Session: make([]byte, 16)}
+		Quality: message.Quality, Audio: message.Audio, Session: make([]byte, 16), CaptureTiming: message.CaptureTiming}
 	if source == "hdmi" {
 		req.Op = "start"
 	}
@@ -582,6 +582,9 @@ func (b *browserBridge) stream(ctx context.Context, session *webtransport.Sessio
 				reported.Add(1)
 				_ = media.SendDatagram(packet)
 			}
+			if req.CaptureTiming && len(packet) == 5 && packet[0] == captureClockTrack {
+				_ = media.SendDatagram(packet)
+			}
 		}
 	}()
 
@@ -627,6 +630,10 @@ func (b *browserBridge) stream(ctx context.Context, session *webtransport.Sessio
 			return err
 		}
 		received := time.Now()
+		if req.CaptureTiming && len(packet) == 13 && packet[0] == captureClockTrack {
+			_ = session.SendDatagram(packet)
+			continue
+		}
 		if len(packet) == 2 && packet[0] == hdmiProgressTrack && packet[1] <= 4 {
 			if packet[1] == 0 {
 				send(browserEvent{State: "starting"})

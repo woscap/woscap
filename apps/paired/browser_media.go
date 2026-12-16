@@ -24,6 +24,12 @@ import (
 	"github.com/quic-go/webtransport-go"
 )
 
+func validMediaHello(line, ticket []byte) bool {
+	var hello browserMessage
+	return json.Unmarshal(line, &hello) == nil && hello.Op == "media" &&
+		len(ticket) == 32 && subtle.ConstantTimeCompare(hello.Ticket, ticket) == 1
+}
+
 func runBrowserWorker(ctx context.Context, dir, assets string, config workerConfig) (result error) {
 	media := config.Browser
 	if len(media.Ticket) != 32 || !validOrigin(media.Origin) {
@@ -83,9 +89,7 @@ func runBrowserWorker(ctx context.Context, dir, assets string, config workerConf
 		_ = stream.SetReadDeadline(time.Now().Add(preAuthWait))
 		lines := bufio.NewScanner(stream)
 		lines.Buffer(make([]byte, 256), 4096)
-		var hello browserMessage
-		if !lines.Scan() || json.Unmarshal(lines.Bytes(), &hello) != nil || hello.Op != "media" ||
-			subtle.ConstantTimeCompare(hello.Ticket, media.Ticket) != 1 || !taken.CompareAndSwap(false, true) {
+		if !lines.Scan() || !validMediaHello(lines.Bytes(), media.Ticket) || !taken.CompareAndSwap(false, true) {
 			session.CloseWithError(1, "This stream belongs to another page.")
 			return
 		}

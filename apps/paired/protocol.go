@@ -48,6 +48,8 @@ type request struct {
 	Session    []byte `json:"session,omitempty"`
 	Message    []byte `json:"message,omitempty"`
 
+	CaptureTiming bool `json:"captureTiming,omitempty"`
+
 	// Absolute pointer target in the TV's 1920x1080 UI coordinates.
 	Absolute bool `json:"absolute,omitempty"`
 	X        int  `json:"x,omitempty"`

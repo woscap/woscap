@@ -1,0 +1,59 @@
+#version 450
+#extension GL_KHR_shader_subgroup_shuffle : require
+// One subgroup produces 12 pairs. The four extra lanes supply both halos
+// through four lifting steps. All lanes participate even at odd boundaries.
+layout(local_size_x=16) in;
+layout(std430,binding=0) buffer Shared { int data[]; };
+layout(std430,binding=1) buffer Scratch { int temp[]; };
+layout(push_constant) uniform Pass {
+    int base, pitch, width, height;
+} p;
+
+int wrap16(int x) { return bitfieldExtract(x,0,16); }
+int lift(int k, int a, int b) { return (k*(a+b)+8192)>>14; }
+int mirror(int x, int n) {
+    // n >= 6. Only the two halo pairs can affect a retained output.
+    return clamp(min(abs(x), 2*n-2-abs(x)), 0, n-1);
+}
+
+void main() {
+    uint lane = gl_SubgroupInvocationID;
+    int pair = int(gl_WorkGroupID.x)*12 + int(lane)-2;
+    int n = p.width;
+    int start = p.base + int(gl_WorkGroupID.y)*p.pitch;
+    int low = (n+1)/2;
+    int x = mirror(2*pair, n), y = mirror(2*pair+1, n);
+#ifdef INVERSE
+    x /= 2;
+    y = low + y/2;
+#endif
+#ifdef INVERSE
+    int s = data[start+x], d = data[start+y];
+#else
+    int s = temp[start+x], d = temp[start+y];
+#endif
+    uint left = (lane+15u)&15u, right = (lane+1u)&15u;
+#ifdef INVERSE
+    s = wrap16(s-lift(7266,d,subgroupShuffle(d,left)));
+    d = wrap16(d-lift(14466,s,subgroupShuffle(s,right)));
+    s = wrap16(s-lift(-868,d,subgroupShuffle(d,left)));
+    d = wrap16(d-lift(-25987,s,subgroupShuffle(s,right)));
+    x = 2*pair;
+    y = x+1;
+#else
+    d = wrap16(d+lift(-25987,s,subgroupShuffle(s,right)));
+    s = wrap16(s+lift(-868,d,subgroupShuffle(d,left)));
+    d = wrap16(d+lift(14466,s,subgroupShuffle(s,right)));
+    s = wrap16(s+lift(7266,d,subgroupShuffle(d,left)));
+    x = pair;
+    y = low+pair;
+#endif
+    if (lane < 2u || lane >= 14u || pair >= low) return;
+#ifdef INVERSE
+    temp[start+x] = s;
+    if (y < n) temp[start+y] = d;
+#else
+    data[start+x] = s;
+    if (y < n) data[start+y] = d;
+#endif
+}

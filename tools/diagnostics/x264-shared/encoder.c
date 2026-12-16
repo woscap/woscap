@@ -19,6 +19,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 
+#include "capture-timing.h"
 #include "pacer.h"
 #include "realtime.h"
 #include "timing-log.h"
@@ -147,8 +148,12 @@ struct framed {
     pthread_cond_t ready;
     bool threaded, stopping;
     AVPacket *pending, *outgoing;
-    uint64_t pending_capture_us, age_sum, age_samples, wait_us;
+    struct capture_stages pending_stages;
+    uint64_t age_sum, age_samples, wait_us;
     unsigned sent, send_failures;
+    bool capture_timing; // append the stage times for the browser's latency chart
+    uint64_t noted[8][2]; // recent pictures: capture time, encoder start
+    unsigned noted_next;
 };
 
 static void *framed_worker(void *opaque);
@@ -194,16 +199,23 @@ static int framed_open(struct framed *f, const char *url)
     return 0;
 }
 
-static int framed_send(struct framed *f, const uint8_t *data, size_t size)
+static int framed_send(struct framed *f, const uint8_t *data, size_t size, const struct capture_stages *stages)
 {
     enum { chunk = 1200 };
+    uint64_t first_sent = 0;
     ++f->sequence;
     for (size_t offset = 0; offset < size; offset += chunk) {
         const size_t length = size - offset < chunk ? size - offset : chunk;
         uint32_t header[] = {htonl(f->sequence), htonl((uint32_t)size), htonl((uint32_t)offset)};
-        struct iovec vectors[] = {{header, sizeof(header)}, {(void *)(data + offset), length}};
-        const struct msghdr message = {.msg_iov = vectors, .msg_iovlen = 2};
-        pacer_wait(&f->pacer, sizeof(header) + length);
+        uint32_t stamp[CAPTURE_STAMP_WORDS];
+        const size_t extra = f->capture_timing ? capture_timing_size(stages, size - offset) : 0;
+        struct iovec vectors[] = {{header, sizeof(header)}, {(void *)(data + offset), length}, {stamp, extra}};
+        const struct msghdr message = {.msg_iov = vectors, .msg_iovlen = extra ? 3 : 2};
+        pacer_wait(&f->pacer, sizeof(header) + length + extra);
+        if (!offset)
+            first_sent = ring_now_us();
+        if (extra)
+            capture_timing_fill(stamp, stages, first_sent);
         for (int attempt = 0;; ++attempt) {
             if (sendmsg(f->udp, &message, 0) >= 0)
                 break;
@@ -218,9 +230,10 @@ static int framed_send(struct framed *f, const uint8_t *data, size_t size)
     return 0;
 }
 
-static void framed_send_packet(struct framed *f, AVPacket *packet, uint64_t captured)
+static void framed_send_packet(struct framed *f, AVPacket *packet, const struct capture_stages *stages)
 {
-    if (framed_send(f, packet->data, (size_t)packet->size) < 0)
+    const uint64_t captured = stages->captured;
+    if (framed_send(f, packet->data, (size_t)packet->size, stages) < 0)
         ++f->send_failures;
     else
         ++f->sent;
@@ -243,11 +256,11 @@ static void *framed_worker(void *opaque)
             pthread_cond_wait(&f->ready, &f->mutex);
         if (!f->pending->buf)
             break;
-        const uint64_t captured = f->pending_capture_us;
+        const struct capture_stages stages = f->pending_stages;
         av_packet_move_ref(f->outgoing, f->pending);
         pthread_cond_signal(&f->ready);
         pthread_mutex_unlock(&f->mutex);
-        framed_send_packet(f, f->outgoing, captured);
+        framed_send_packet(f, f->outgoing, &stages);
         pthread_mutex_lock(&f->mutex);
     }
     pthread_mutex_unlock(&f->mutex);
@@ -270,15 +283,38 @@ static void framed_wait_room(struct framed *f)
     pthread_mutex_unlock(&f->mutex);
 }
 
+// The encoder reports pictures later than it takes them, so remember when it
+// took each one. Matching is by capture time, which the PTS round trip keeps
+// to within a few microseconds.
+static void framed_note_start(struct framed *f, uint64_t captured, uint64_t started)
+{
+    if (!f)
+        return;
+    f->noted[f->noted_next][0] = captured;
+    f->noted[f->noted_next][1] = started;
+    f->noted_next = (f->noted_next + 1) % 8;
+}
+
+static uint64_t framed_started(const struct framed *f, uint64_t captured)
+{
+    for (int i = 0; i < 8; ++i) {
+        const uint64_t at = f->noted[i][0];
+        if (at && (at > captured ? at - captured : captured - at) < 2000)
+            return f->noted[i][1];
+    }
+    return 0; // unknown: the browser counts it all as encoding
+}
+
 static void framed_queue(struct framed *f, AVPacket *packet, uint64_t captured)
 {
+    const struct capture_stages stages = {captured, framed_started(f, captured), ring_now_us()};
     if (!f->threaded) {
-        framed_send_packet(f, packet, captured);
+        framed_send_packet(f, packet, &stages);
         return;
     }
     framed_wait_room(f);
     pthread_mutex_lock(&f->mutex);
-    f->pending_capture_us = captured;
+    f->pending_stages = stages;
     av_packet_move_ref(f->pending, packet);
     pthread_cond_signal(&f->ready);
     pthread_mutex_unlock(&f->mutex);
@@ -456,7 +492,7 @@ int main(int argc, char **argv)
     uint64_t hinted_blocks = 0;
 #endif
     int rc = AVERROR(ENOMEM);
-    struct framed framed_output = {.udp = -1};
+    struct framed framed_output = {.udp = -1, .capture_timing = capture_timing_enabled()};
     struct timing_log timing = {0};
     struct rt_capture rt_capture = {.count = 0};
     // x264 creates its workers while opening and they inherit this priority.
@@ -574,6 +610,7 @@ ring_setup:;
                 rt_raise_capture(&rt_capture);
         }
         const uint64_t start = ring_now_us();
+        framed_note_start(framed, captured, start);
         stats.handoff_sum += start - captured;
         const int64_t pts = av_rescale_q(captured - stats.first, (AVRational){1, 1000000}, input_clock);
 #ifdef BENCH_KVAZAAR

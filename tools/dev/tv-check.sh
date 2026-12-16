@@ -53,6 +53,15 @@ printf 'TV %s\n' "$tv"
 printf '  package: installed %s, appinfo.json %s\n' "${installed:-none}" "$version"
 [[ "$installed" == "$version" ]] || warn "appinfo.json is $version; install it with tv.sh install $tv"
 
+for ipk in "$root/build/tv/paired/org.webosbrew.woscap_${version}_"*.ipk; do
+    [[ -f "$ipk" ]] || continue
+    printf '  local package: %s (SHA-256 %s)\n' "${ipk#"$root"/}" "$(sha256sum < "$ipk" | cut -d' ' -f1)"
+    if [[ -f "$ipk.build.json" ]]; then
+        printf '  build evidence: %s\n' "${ipk#"$root"/}.build.json"
+    fi
+done
+
+
 if [[ -z "$controller" && "$paired" == no ]]; then
     printf '  controller: not started yet; open woscap on the TV and choose Pair a device\n'
 elif [[ -z "$controller" ]]; then
@@ -80,12 +89,14 @@ declare -A local_file=(
     [bin/jpeg-shared]=build/4k30-test/build/jpeg-shared
     [bin/htj2k-shared]=build/4k30-test/build/htj2k-shared
     [bin/pcm-sender]=build/4k30-test/build/pcm-sender
+    [bin/pyro-shared]=build/pw-hybrid/pyro-shared
+    [bin/pyro-1440p]=build/pw-hybrid/pyro-1440p
     [bin/tv-probe]=build/paired/tv-probe-arm32
     [bin/woscap-probe]=apps/tv/probe/woscap-probe.sh
 )
 for target in bin/woscap-control bin/woscap-worker service/woscapd \
     service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p bin/x264-shared bin/jpeg-shared \
-    bin/htj2k-shared bin/pcm-sender bin/tv-probe bin/woscap-probe; do
+    bin/htj2k-shared bin/pcm-sender bin/pyro-shared bin/pyro-1440p bin/tv-probe bin/woscap-probe; do
     source=${local_file[$target]}
     candidates=("$source")
     [[ "$source" == build/* ]] && candidates=("build/tv/${source#build/}" "$source")

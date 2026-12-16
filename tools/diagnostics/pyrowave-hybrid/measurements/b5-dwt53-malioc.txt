@@ -1,0 +1,32 @@
+Mali Offline Compiler v2026.5.0 (Build 922df8)
+Copyright (c) 2007-2026 Arm Limited. All rights reserved.
+
+Configuration
+=============
+
+Hardware: Mali-G57 r0p1
+Architecture: Valhall
+Driver: r51p0-00rel0
+Shader type: Vulkan Compute
+
+Main shader
+===========
+
+Work registers: 32 (100% used at 100% occupancy)
+Uniform registers: 48 (37% used)
+Shared storage size: 3280 bytes
+Stack use: false
+16-bit arithmetic: 32%
+
+                                A      LS       T    Bound
+Total instruction cycles:   14.38   47.00    0.00       LS
+Shortest path cycles:        4.53   19.00    0.00       LS
+Longest path cycles:          N/A     N/A     N/A      N/A
+
+A = Arithmetic, LS = Load/Store, T = Texture
+
+Shader properties
+=================
+
+Has uniform computation: true
+

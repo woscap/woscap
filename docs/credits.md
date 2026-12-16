@@ -16,9 +16,19 @@ headers in `apps/paired/web/fsr/`, under the [MIT license](../apps/paired/web/fs
 (Copyright 2021 Advanced Micro Devices). The bridge serves them to the
 browser, so they ship inside `woscap`.
 
-These references identify the sources used by the original prototype.
-Before distribution, inventory the linked encoder libraries, Go modules and shaders for each package.
-See the [release review](release-review.md).
+## Release notice inventory
+
+The static site and embedded player include [noble](../apps/paired/web/vendor/LICENSE-noble.txt)
+and [icon](../apps/paired/web/icons/LICENSE.txt) notices alongside the FSR notice.
+The TV package currently copies the two capture notices above.
+
+The candidate still needs a redistribution inventory for the Go modules
+(including patched quic-go and WebTransport), FFmpeg configured with GPL and
+libx264, libjpeg-turbo in the JPEG and HTJ2K senders and browser WASM,
+OpenHTJ2K, and any linked SDK runtime objects. Record versions and include
+required notices and corresponding source where applicable. Inventory shader
+and model inputs using the [production dependency map](production-dependencies.md)
+and track approval in the [release checklist](release-review.md).
 
 ## Research sources
 

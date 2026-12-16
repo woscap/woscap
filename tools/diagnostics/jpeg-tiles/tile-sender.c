@@ -18,6 +18,7 @@
 #include "tile-decoder.h"
 #include "tile-experiment.h"
 #include "pacer.h"
+#include "../x264-shared/capture-timing.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -65,7 +66,8 @@ struct tile_sender {
     pthread_cond_t queue_ready, queue_free;
     uint8_t *queue[queue_slots];
     size_t queue_size[queue_slots], queue_capacity;
-    uint64_t queue_captured[queue_slots];
+    uint64_t queue_captured[queue_slots], queue_capture_us[queue_slots], queue_started_us[queue_slots], queue_coded_us[queue_slots];
+    bool capture_timing;
     int queue_head, queue_count;
     bool send_stopping, sender_started;
     pthread_t sender;
@@ -139,14 +141,21 @@ static void *worker_main(void *argument)
     return NULL;
 }
 
-static bool send_all(tile_sender *s, uint32_t sequence, const uint8_t *data, size_t size)
+static bool send_all(tile_sender *s, uint32_t sequence, const uint8_t *data, size_t size, const struct capture_stages *stages)
 {
+    uint64_t first_sent = 0;
     for (size_t offset = 0; offset < size; offset += payload_bytes) {
         uint32_t header[] = { htonl(sequence), htonl((uint32_t)size), htonl((uint32_t)offset) };
         size_t length = size - offset < payload_bytes ? size - offset : payload_bytes;
-        struct iovec vectors[] = { { header, sizeof(header) }, { (void *)(data + offset), length } };
-        const struct msghdr packet = { .msg_iov = vectors, .msg_iovlen = 2 };
-        pacer_wait(&s->pacer, sizeof(header) + length);
+        uint32_t stamp[CAPTURE_STAMP_WORDS];
+        const size_t extra = capture_timing_size(stages, size - offset);
+        struct iovec vectors[] = { { header, sizeof(header) }, { (void *)(data + offset), length }, { stamp, extra } };
+        const struct msghdr packet = { .msg_iov = vectors, .msg_iovlen = extra ? 3 : 2 };
+        pacer_wait(&s->pacer, sizeof(header) + length + extra);
+        if (!offset)
+            first_sent = now_us();
+        if (extra)
+            capture_timing_fill(stamp, stages, first_sent);
         atomic_store_explicit(&s->send_remaining, size - offset - length, memory_order_relaxed);
         for (int attempt = 0;; ++attempt) {
             if (sendmsg(s->udp, &packet, 0) >= 0)
@@ -177,7 +186,8 @@ static void *sender_main(void *argument)
         pthread_mutex_unlock(&s->queue_lock);
         const uint64_t start = now_us();
         atomic_store_explicit(&s->send_remaining, s->queue_size[slot], memory_order_relaxed);
-        const bool ok = send_all(s, ++sequence, s->queue[slot], s->queue_size[slot]);
+        const struct capture_stages stages = { s->queue_capture_us[slot], s->queue_started_us[slot], s->queue_coded_us[slot] };
+        const bool ok = send_all(s, ++sequence, s->queue[slot], s->queue_size[slot], &stages);
         atomic_store_explicit(&s->send_remaining, 0, memory_order_relaxed);
         const uint64_t finished = now_us();
         pthread_mutex_lock(&s->queue_lock);
@@ -268,6 +278,7 @@ tile_sender *tile_sender_start(const char *address, int port, int width, int hei
     if (!s)
         return NULL;
     s->udp = -1;
+    s->capture_timing = capture_timing_enabled();
     s->width = width;
     s->height = height;
     pthread_mutex_init(&s->lock, NULL);
@@ -458,7 +469,7 @@ static bool link_busy(tile_sender *s)
     return remaining_us > s->lead_us;
 }
 
-void tile_sender_submit(tile_sender *s, const uint8_t *y, const uint8_t *uv, int y_stride, int uv_stride)
+void tile_sender_submit(tile_sender *s, const uint8_t *y, const uint8_t *uv, int y_stride, int uv_stride, uint64_t capture_us)
 {
     if (!getenv("WOSCAP_TILE_QUEUE") && link_busy(s)) {
         ++s->busy_skips;
@@ -552,6 +563,9 @@ void tile_sender_submit(tile_sender *s, const uint8_t *y, const uint8_t *uv, int
         if (ok) {
             s->queue_size[slot] = bytes;
             s->queue_captured[slot] = start;
+            s->queue_capture_us[slot] = s->capture_timing ? capture_us : 0;
+            s->queue_started_us[slot] = start;
+            s->queue_coded_us[slot] = encoded;
             pthread_mutex_lock(&s->queue_lock);
             ++s->queue_count;
             pthread_cond_signal(&s->queue_ready);

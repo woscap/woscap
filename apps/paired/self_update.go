@@ -56,15 +56,18 @@ func (c *controller) restartWhenReplaced(ctx context.Context) {
 		if !isELF(path) {
 			continue
 		}
+		c.streamMu.Lock()
 		c.mu.Lock()
-		if c.worker != nil {
+		if c.worker != nil || reportRunning() {
 			c.mu.Unlock()
+			c.streamMu.Unlock()
 			continue
 		}
 		// Holding the lock keeps a stream from starting before the exec.
 		log.Printf("The controller was updated. Restarting into %s.", path)
 		err = syscall.Exec(path, os.Args, os.Environ())
 		c.mu.Unlock()
+		c.streamMu.Unlock()
 		log.Print("Could not restart into the updated controller: ", err)
 		running, pending = current, nil // Keep serving; do not retry this file.
 	}

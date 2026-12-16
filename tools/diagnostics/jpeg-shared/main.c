@@ -136,10 +136,11 @@ int main(int argc, char **argv)
         else
 #endif
         if (tiles)
-            tile_sender_submit(tiles, best->data, best->data + RING_WIDTH * RING_HEIGHT, RING_WIDTH, RING_WIDTH);
+            tile_sender_submit(tiles, best->data, best->data + RING_WIDTH * RING_HEIGHT,
+                               RING_WIDTH, RING_WIDTH, best->capture_us);
         else
-            direct_mjpeg_submit(sender, RING_WIDTH, RING_HEIGHT, best->data,
-                                best->data + RING_WIDTH * RING_HEIGHT, RING_WIDTH, RING_WIDTH);
+            direct_mjpeg_submit_captured(sender, RING_WIDTH, RING_HEIGHT, best->data,
+                                         best->data + RING_WIDTH * RING_HEIGHT, RING_WIDTH, RING_WIDTH, best->capture_us);
         ring_store(&best->state, RING_FREE);
     }
     if (audio)

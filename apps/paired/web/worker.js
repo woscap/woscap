@@ -10,37 +10,43 @@
 //   - "bridge": through `woscap browser` on this PC, for
 //     development. One session carries controls and the relayed media.
 
+import { Fragments } from "./fragments.js";
+import { CaptureClock, TRACK_CLOCK, readMicros } from "./capture-clock.js";
 import { Ring, RATE } from "./ring.js";
 import { GlRenderer } from "./renderer.js";
 import { TileDecoder, APPLY_FAILED, APPLY_SAME } from "./tiles.js";
+import { PyroDecoder } from "./pyro.js";
+import { WaveletPictures, WAVELET_SLICES } from "./wavelet-pictures.js";
 import {
   openLink, pair, signIn, loadTV, forgetTV, savedPins, certificateHashes, LinkError,
 } from "./tvlink.js";
 
-const FRAGMENT_BYTES = 1100; // QUIC fragment payload (apps/paired/media.go)
-const MAX_PACKET = 4096;
 const CHUNK = 1200;          // picture chunk payload after the 12-byte header
 const HEADER = 12;
 const MAX_PICTURE = 1920 * 1080 * 3 / 2;
 const MAX_SLICE = 1 << 20;
-const SLICES = 6;
+const SLICES = 6; // GPU H.264 slices
 const PACE_BITS_PER_MS = 82e3; // the TV worker paces video at 82 Mb/s
+const LATENCY_WINDOW_MS = 3000;
 const TRACK_VIDEO = 0, TRACK_AUDIO = 1, TRACK_FEEDBACK = 2, TRACK_PROGRESS = 3;
 // Formats sent as JPEG pictures or JPEG tile updates. They decode in
 // WebAssembly (tiles.js) and carry a quality instead of a bitrate.
 const JPEG_CODECS = new Set(["mjpeg", "mjpeg-tiles-adaptive"]);
 const isJpeg = (codec) => JPEG_CODECS.has(codec);
+const isWavelet = (codec) => codec === "wavelet-60" || codec === "wavelet-1440p";
 
 let canvas, context, renderer, ring, invitation, origin, mode;
 // Picture options from the page, and the picture's on-screen size in
 // device pixels, which the scaling filters draw at.
-let view = { deblock: true, scaling: "linear", outputWidth: 0, outputHeight: 0 };
+let view = { deblock: true, scaling: "linear", antialias: "off", outputWidth: 0, outputHeight: 0 };
 let connecting = null, datagrams = null;
 let settings = null, restarts = 0;
 // Closed from a start until the new stream's media is connecting, which
 // happens only after the previous stream has stopped. Datagrams still
 // queued from the old stream must not reach the new decoder.
 let mediaOpen = false;
+const captureClock = new CaptureClock();
+let timedMedia = false, mediaGeneration = 0;
 
 // Bridge mode: the one session to woscap and its control writer.
 let bridge = null, bridgeControl = null;
@@ -68,6 +74,9 @@ onmessage = ({ data }) => {
       TileDecoder.create()
         .then((decoder) => { tiles = decoder; })
         .catch((error) => log(`JPEG decoder unavailable: ${error.message}`));
+      PyroDecoder.create()
+        .then((decoder) => { wavelet = decoder; })
+        .catch((error) => log(`Wavelet decoder unavailable: ${error.message}`));
       log(renderer ? `Drawing with WebGL2 (${renderer.describe()})` : "Drawing with a 2D canvas: WebGL2 is unavailable");
       ring = new Ring(data.audio);
       origin = data.origin;
@@ -133,7 +142,7 @@ async function start() {
   closeMedia();
   try {
     await connect();
-    await sendControl({ op: "start", ...settings });
+    await sendControl({ op: "start", ...settings, captureTiming: true });
   } catch (error) {
     post({ type: "error", message: error.message });
   }
@@ -233,13 +242,14 @@ function attach(opened) {
     .then((info) => linkClosed(opened, info.reason))
     .catch((error) => linkClosed(opened, error.message));
   log(`Signed in to ${tv.tvName ?? "the TV"}`);
-  post({ type: "connected", tvName: tv.tvName, tvVersion: tv.tvVersion });
+  post({ type: "connected", tvName: tv.tvName, tvVersion: tv.tvVersion, features: tv.features });
 }
 
 function linkClosed(closed, reason) {
   if (closed !== link) return;
   link = null;
   log(`Connection to the TV closed${reason ? `: ${reason}` : ""}`);
+  post({ type: "link-closed" });
   closeMedia();
   resetMedia();
   if (settings) post({ type: "error", message: reason || "The connection to the TV closed.", disconnected: true });
@@ -296,8 +306,7 @@ async function openMedia(port, ticket) {
   try {
     await session.ready;
     if (session !== media) return;
-    // Room for a large picture's burst of datagrams.
-    try { session.datagrams.incomingHighWaterMark = 8192; } catch {}
+    makeRoom(session.datagrams);
     datagrams = session.datagrams.writable.getWriter();
     const stream = await session.createBidirectionalStream();
     await stream.writable.getWriter().write(encoder.encode(JSON.stringify({ op: "media", ticket }) + "\n"));
@@ -310,7 +319,9 @@ async function openMedia(port, ticket) {
   progress = -1;
   playing = false;
   onEvent({ state: "connecting" });
-  readDatagrams(session.datagrams.readable, onTVDatagram);
+  readDatagrams(session.datagrams.readable, (datagram, arrived) => {
+    if (session === media) onTVDatagram(datagram, arrived);
+  });
 }
 
 function closeMedia() {
@@ -395,8 +406,7 @@ function connectBridge() {
       .then((info) => bridgeClosed(session, info.reason))
       .catch((error) => bridgeClosed(session, error.message));
     await session.ready;
-    // Room for a large picture's burst of datagrams.
-    try { session.datagrams.incomingHighWaterMark = 8192; } catch {}
+    makeRoom(session.datagrams);
     const stream = await session.createBidirectionalStream();
     bridgeControl = stream.writable.getWriter();
     datagrams = session.datagrams.writable.getWriter();
@@ -458,7 +468,7 @@ function onEvent(event) {
   }
   if (event.error) log(`Error: ${event.error}`);
   else if (event.notice) log(`Notice: ${event.notice}`);
-  else if (event.state && !["pointer", "panel"].includes(event.state)) {
+  else if (event.state && !["pointer", "panel", "report"].includes(event.state)) {
     log(`Stream ${event.state}${event.input ? ` (HDMI ${event.input})` : ""}`);
   }
   if (event.error) {
@@ -472,6 +482,16 @@ function onEvent(event) {
     mediaOpen = true;
   }
   post({ type: "event", event });
+}
+
+// Room for a large picture's burst of datagrams while this thread decodes.
+// Firefox only has the standard's newer name. Its default is five.
+function makeRoom(datagrams) {
+  for (const name of ["incomingMaxBufferedDatagrams", "incomingHighWaterMark"]) {
+    if (name in datagrams) {
+      try { datagrams[name] = 8192; return; } catch {}
+    }
+  }
 }
 
 async function readDatagrams(readable, deliver) {
@@ -489,53 +509,26 @@ async function readDatagrams(readable, deliver) {
 
 // ---- Layer 1: QUIC fragments (track, sequence, index, count) ---------------
 
-class Fragments {
-  constructor() { this.pending = new Map(); this.newest = 0; this.started = false; }
-
-  accept(sequence, index, count, payload) {
-    // The TV sends a whole packet in one datagram when the path allows it,
-    // and splits into 1100-byte fragments only when it does not.
-    if (count < 1 || count > 4 || index >= count || payload.length === 0 || payload.length > MAX_PACKET) return null;
-    if (count === 1) return payload;
-    if (payload.length > FRAGMENT_BYTES) return null;
-    if (!this.started || ((sequence - this.newest) | 0) > 0) {
-      this.started = true;
-      this.newest = sequence;
-      for (const old of this.pending.keys()) {
-        if (((this.newest - old) | 0) > 64) this.pending.delete(old);
-      }
-    }
-    if (((this.newest - sequence) | 0) > 64) return null;
-    let item = this.pending.get(sequence);
-    if (!item) {
-      item = { count, chunks: new Array(count), received: 0 };
-      this.pending.set(sequence, item);
-    }
-    if (item.count !== count || item.chunks[index] || (index < count - 1 && payload.length !== FRAGMENT_BYTES)) return null;
-    item.chunks[index] = payload;
-    if (++item.received !== count) return null;
-    this.pending.delete(sequence);
-    const joined = new Uint8Array(item.chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-    let at = 0;
-    for (const chunk of item.chunks) { joined.set(chunk, at); at += chunk.length; }
-    return joined;
-  }
-}
-
 let fragments = [new Fragments(), new Fragments()];
 
 function onDatagram(datagram, arrived) {
   const track = datagram[0];
-  if (!mediaOpen || datagram.length < 8 || track > TRACK_AUDIO) return;
+  if (!mediaOpen) return;
+  if (track === TRACK_CLOCK) {
+    captureClock.accept(datagram, arrived);
+    return;
+  }
+  if (datagram.length < 8 || track > TRACK_AUDIO) return;
   if (health.lastData && arrived - health.lastData > 100) {
     log(`No data from ${peerName()} for ${Math.round(arrived - health.lastData)} ms`);
   }
   health.lastData = arrived;
   stats.bytes += datagram.length;
   const view = new DataView(datagram.buffer, datagram.byteOffset, datagram.byteLength);
-  const packet = fragments[track].accept(view.getUint32(1), datagram[5], datagram[6], datagram.subarray(7));
+  const assembly = fragments[track];
+  const packet = assembly.accept(view.getUint32(1), datagram[5], datagram[6], datagram.subarray(7), arrived);
   if (!packet) return;
-  if (track === TRACK_VIDEO) onVideoPacket(packet, arrived);
+  if (track === TRACK_VIDEO) onVideoPacket(packet, assembly.firstAt);
   else if (ring && settings?.audio && packet.length % 4 === 0) ring.writePcm(packet);
 }
 
@@ -577,8 +570,26 @@ class Slices {
 const pictureBuffer = new Uint8Array(MAX_PICTURE);
 const slices = new Slices();
 let picture = { started: false };
+const waveletPictures = new WaveletPictures(CHUNK, MAX_PICTURE, (frame, number, result) => {
+  const { completeAt, capture } = recordPicture(frame, frame.total, frame.completeAt);
+  drawWavelet(result, number, frame.firstAt, completeAt, capture);
+}, (number, incomplete, missing) => {
+  stats.incomplete += incomplete;
+  stats.missing += missing;
+  reportLoss(number);
+  logLimited("loss", `Lost wavelet picture data before picture ${number}`);
+});
 
-function onVideoPacket(packet, arrived) {
+// Milliseconds after capture at which the TV's encoder started, finished, and
+// sent the first datagram; null where the sender did not know.
+function readStages(view, at) {
+  return [0, 4, 8].map((step) => {
+    const us = view.getUint32(at + step);
+    return us === 0xffffffff ? null : us / 1000;
+  });
+}
+
+function onVideoPacket(packet, firstAt) {
   if (packet.length <= HEADER) return;
   const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
   const number = view.getUint32(0), field = view.getUint32(4), offset = view.getUint32(8);
@@ -587,8 +598,22 @@ function onVideoPacket(packet, arrived) {
   const index = (field >>> 28) & 7;
   const size = sliced ? field & 0x0fffffff : field;
   const limit = sliced ? MAX_SLICE : MAX_PICTURE;
-  if ((sliced && index >= SLICES) || !size || size > limit || offset >= size || offset % CHUNK ||
-      length !== Math.min(CHUNK, size - offset)) return;
+  const waveletVideo = isWavelet(settings?.codec);
+  if ((sliced && index >= (waveletVideo ? WAVELET_SLICES : SLICES)) || !size || size > limit || offset >= size || offset % CHUNK) return;
+  const payloadLength = Math.min(CHUNK, size - offset);
+  // The TV's trailer: capture time (8 bytes), optionally followed by three
+  // stage offsets (12 bytes). See docs/protocol.md.
+  const hasStamp = (!sliced || index === 0) && offset + payloadLength === size &&
+    packet.length <= 1100 && (length === payloadLength + 8 || length === payloadLength + 20);
+  if (!hasStamp && length !== payloadLength) return;
+
+  const payload = packet.subarray(HEADER, HEADER + payloadLength);
+  const captureUs = hasStamp ? readMicros(view, HEADER + payloadLength) : undefined;
+  const stages = hasStamp && length === payloadLength + 20 ? readStages(view, HEADER + payloadLength + 8) : undefined;
+  if (waveletVideo) {
+    waveletPictures.accept(wavelet, number, sliced ? index : null, size, offset, payload, firstAt, captureUs, stages);
+    return;
+  }
 
   const delta = (number - picture.number) | 0;
   if (!picture.started || delta > 0 || delta < -64) {
@@ -600,7 +625,7 @@ function onVideoPacket(packet, arrived) {
         logLimited("loss", `Lost picture data before picture ${number}: ${delta > 1 ? `${delta - 1} missing` : "incomplete"}`);
       }
     }
-    picture = { started: true, number, sliced, size, firstAt: arrived };
+    picture = { started: true, number, sliced, size, firstAt };
     if (sliced) {
       slices.reset();
       picture.remaining = 1;
@@ -610,27 +635,48 @@ function onVideoPacket(packet, arrived) {
     }
   }
   if (number !== picture.number || sliced !== picture.sliced || !picture.remaining) return;
+  picture.firstAt = Math.min(picture.firstAt, firstAt);
 
+  if (hasStamp) {
+    picture.captureUs = captureUs;
+    picture.stages = stages;
+  }
   let total;
   if (sliced) {
-    total = slices.accept(index, size, offset, packet.subarray(HEADER));
+    total = slices.accept(index, size, offset, payload);
     if (!total) return;
     slices.copyTo(pictureBuffer);
     picture.remaining = 0;
   } else {
     if (size !== picture.size || picture.received[offset / CHUNK]) return;
     picture.received[offset / CHUNK] = 1;
-    pictureBuffer.set(packet.subarray(HEADER), offset);
+    pictureBuffer.set(payload, offset);
     if (--picture.remaining) return;
     total = size;
   }
+  const { completeAt, capture } = recordPicture(picture, total);
+  const data = pictureBuffer.subarray(0, total); // decoders copy it
+  if (isJpeg(settings?.codec)) decodeJpeg(data, number, picture.firstAt, completeAt, capture);
+  else decodeH264(data, picture.firstAt, completeAt, capture);
+}
+
+function recordPicture(picture, total, completeAt = performance.now()) {
   stats.pictures++;
   health.pictures++;
-  timing.receive.push(arrived - picture.firstAt);
+  timing.receive.push(completeAt - picture.firstAt);
   timing.wire.push((total * 8) / PACE_BITS_PER_MS);
-  const data = pictureBuffer.subarray(0, total); // decoders copy it
-  if (isJpeg(settings?.codec)) decodeJpeg(data, number, picture.firstAt, arrived);
-  else decodeH264(data, picture.firstAt, arrived);
+  let capture;
+  if (picture.captureUs && Number.isSafeInteger(picture.captureUs)) {
+    timedMedia = true;
+    const clock = captureClock.estimate(completeAt);
+    if (clock) {
+      const at = picture.captureUs / 1000 + clock.offset;
+      if (at <= picture.firstAt + clock.error) {
+        capture = { at: Math.min(at, picture.firstAt), error: clock.error, tv: picture.stages };
+      }
+    }
+  }
+  return { completeAt, capture };
 }
 
 // A later H.264 picture builds on the lost one. The GPU encoder answers by
@@ -649,7 +695,8 @@ let decoder = null, awaitingKey = true, firstOutput = true;
 // Chrome's VA-API decoder rejected this stream on an AMD GPU (2026-12-11),
 // so after any failure the page decodes in software from then on.
 let preferSoftware = false;
-const arrivals = new Map(); // chunk timestamp -> first datagram time
+const arrivals = new Map(); // chunk timestamp -> reassembly and TV capture times
+let lastChunkTimestamp = -1;
 
 // Returns the SPS (without start code) and whether the picture is an IDR.
 function inspect(data) {
@@ -665,7 +712,7 @@ function inspect(data) {
   return { sps, idr };
 }
 
-function decodeH264(data, firstAt, completeAt) {
+function decodeH264(data, firstAt, completeAt, capture) {
   const { sps, idr } = inspect(data);
   if (!decoder) {
     if (!sps) return;
@@ -685,8 +732,9 @@ function decodeH264(data, firstAt, completeAt) {
   // Recovery never sends another, so a decoder must not be reset mid-stream.
   if (awaitingKey && !idr) return;
   awaitingKey = false;
-  const timestamp = Math.round(completeAt * 1000);
-  arrivals.set(timestamp, firstAt);
+  // Two pictures may finish within the same browser clock tick.
+  const timestamp = lastChunkTimestamp = Math.max(lastChunkTimestamp + 1, Math.round(completeAt * 1000));
+  arrivals.set(timestamp, { firstAt, completeAt, capture });
   if (arrivals.size > 32) arrivals.delete(arrivals.keys().next().value);
   decoder.decode(new EncodedVideoChunk({ type: idr ? "key" : "delta", timestamp, data }));
 }
@@ -724,11 +772,11 @@ function decoderFailed(error) {
 let tiles = null, partialUpdates = 0;
 let jpegsInFlight = 0, newestDrawn = -1;
 
-function decodeJpeg(data, number, firstAt, completeAt) {
+function decodeJpeg(data, number, firstAt, completeAt, capture) {
   if (!renderer || !tiles) {
     // Without WebGL2 (or before the decoder loads) only plain MJPEG plays,
     // through the browser's own decoder and colour conversion.
-    if (settings?.codec === "mjpeg") decodeJpegImage(data, number, firstAt, completeAt);
+    if (settings?.codec === "mjpeg") decodeJpegImage(data, number, firstAt, completeAt, capture);
     else stats.skipped++;
     return;
   }
@@ -761,20 +809,54 @@ function decodeJpeg(data, number, firstAt, completeAt) {
   }
   const image = tiles.picture();
   renderer.stageI420(image, view.deblock);
-  draw(null, image.width, image.height, firstAt, completeAt, decodedAt);
+  draw(null, image.width, image.height, firstAt, completeAt, decodedAt, tiles.ready ? capture : undefined);
 }
 
-function decodeJpegImage(data, number, firstAt, completeAt) {
+// ---- Wavelet pictures ----------------------------------------
+
+// pyro.wasm rebuilds I420 once a complete picture can be applied in sequence.
+let wavelet = null;
+
+function drawWavelet(result, number, firstAt, completeAt, capture) {
+  if (!renderer || !wavelet) {
+    stats.skipped++;
+    logLimited("wavelet", renderer ? "The wavelet decoder is not ready" : "Wavelet video needs WebGL2");
+    return;
+  }
+  health.outputs++;
+  if (result === APPLY_FAILED) {
+    stats.decodeErrors++;
+    logLimited("wavelet", `Damaged wavelet picture ${number}`);
+    reportLoss(number);
+    return;
+  }
+  if (!wavelet.ready) return;
+  const decodedAt = performance.now();
+  if (result === APPLY_SAME && !firstFrame) {
+    shown(firstAt, completeAt, decodedAt, decodedAt);
+    return;
+  }
+  const image = wavelet.picture();
+  renderer.stageI420(image, false);
+  draw(null, image.width, image.height, firstAt, completeAt, decodedAt, capture);
+}
+
+function decodeJpegImage(data, number, firstAt, completeAt, capture) {
   if (jpegsInFlight >= 2) { stats.skipped++; return; }
+  const generation = mediaGeneration;
   jpegsInFlight++;
   createImageBitmap(new Blob([data], { type: "image/jpeg" }))
     .then((bitmap) => {
-      health.outputs++;
-      if (newestDrawn < 0 || ((number - newestDrawn) | 0) > 0) {
-        newestDrawn = number;
-        draw(bitmap, bitmap.width, bitmap.height, firstAt, completeAt);
+      try {
+        if (generation !== mediaGeneration) return;
+        health.outputs++;
+        if (newestDrawn < 0 || ((number - newestDrawn) | 0) > 0) {
+          newestDrawn = number;
+          draw(bitmap, bitmap.width, bitmap.height, firstAt, completeAt, performance.now(), capture);
+        }
+      } finally {
+        bitmap.close();
       }
-      bitmap.close();
     })
     .catch((error) => { stats.decodeErrors++; logLimited("jpeg", `Could not decode a JPEG picture: ${error.message}`); })
     .finally(() => jpegsInFlight--);
@@ -794,12 +876,13 @@ function drawFrame(frame) {
     // A null format is a GPU-backed frame, typically from a hardware decoder.
     log(`First decoded frame: ${frame.format ?? "GPU frame"}, ${frame.codedWidth}x${frame.codedHeight}`);
   }
-  const completeAt = frame.timestamp / 1000;
-  const firstAt = arrivals.get(frame.timestamp) ?? completeAt;
+  const arrival = arrivals.get(frame.timestamp);
+  const completeAt = arrival?.completeAt ?? frame.timestamp / 1000;
+  const firstAt = arrival?.firstAt ?? completeAt;
   arrivals.delete(frame.timestamp);
-  const item = { frame, firstAt, completeAt, decodedAt: performance.now() };
+  const item = { frame, firstAt, completeAt, decodedAt: performance.now(), capture: arrival?.capture };
   if (!renderer?.canStage(frame)) {
-    draw(frame, frame.displayWidth, frame.displayHeight, firstAt, completeAt, item.decodedAt);
+    draw(frame, frame.displayWidth, frame.displayHeight, firstAt, completeAt, item.decodedAt, item.capture);
     frame.close();
   } else if (staging) {
     if (waiting) { waiting.frame.close(); stats.skipped++; }
@@ -812,9 +895,12 @@ function drawFrame(frame) {
 async function stagePlanes(item) {
   staging = true;
   const { frame } = item;
+  const currentDecoder = decoder;
   try {
     await renderer.stage(frame);
-    if (decoder) draw(null, frame.visibleRect.width, frame.visibleRect.height, item.firstAt, item.completeAt, item.decodedAt);
+    if (decoder && currentDecoder === decoder) {
+      draw(null, frame.visibleRect.width, frame.visibleRect.height, item.firstAt, item.completeAt, item.decodedAt, item.capture);
+    }
   } catch (error) {
     stats.decodeErrors++;
     logLimited("stage", `Could not copy a decoded frame: ${error.message}`);
@@ -829,9 +915,10 @@ async function stagePlanes(item) {
   }
 }
 
-function draw(image, width, height, firstAt, completeAt, decodedAt = performance.now()) {
+function draw(image, width, height, firstAt, completeAt, decodedAt, capture) {
+  let submitted = true;
   if (renderer) {
-    renderer.draw(image, width, height, {
+    submitted = renderer.draw(image, width, height, {
       ...view,
       // GPU H.264 has no in-loop filter, so its picture is filtered here.
       // JPEG planes were filtered before conversion (stageI420).
@@ -844,7 +931,11 @@ function draw(image, width, height, firstAt, completeAt, decodedAt = performance
     }
     context.drawImage(image, 0, 0);
   }
-  shown(firstAt, completeAt, decodedAt, performance.now());
+  const drawnAt = performance.now();
+  if (submitted) {
+    latencySamples.push({ capture, firstAt, completeAt, decodedAt, drawnAt });
+  }
+  shown(firstAt, completeAt, decodedAt, drawnAt);
 }
 
 // Bookkeeping for a picture on screen, drawn now or unchanged.
@@ -866,13 +957,20 @@ function shown(firstAt, completeAt, decodedAt, drawnAt) {
 }
 
 function resetMedia() {
+  mediaGeneration++;
+  timedMedia = false;
+  captureClock.reset();
+  latencySamples.length = 0;
   if (decoder && decoder.state !== "closed") decoder.close();
   decoder = null;
   arrivals.clear();
+  lastChunkTimestamp = -1;
   if (waiting) { waiting.frame.close(); waiting = null; }
   fragments = [new Fragments(), new Fragments()];
   picture = { started: false };
   tiles?.reset();
+  waveletPictures.reset();
+  wavelet?.reset();
   partialUpdates = 0;
   newestDrawn = -1;
   firstFrame = true;
@@ -888,9 +986,12 @@ function resetMedia() {
 
 let stats = { bytes: 0, pictures: 0, frames: 0, incomplete: 0, missing: 0, skipped: 0, decodeErrors: 0 };
 let timing = newTiming();
+let latencySamples = [];
 let relay = null, lastRelay = 0;
 
-function newTiming() { return { receive: [], wire: [], decode: [], draw: [], total: [] }; }
+function newTiming() {
+  return { receive: [], wire: [], decode: [], draw: [], total: [] };
+}
 
 function summary(values) {
   if (!values.length) return { mean: 0, p95: 0 };
@@ -899,8 +1000,53 @@ function summary(values) {
   return { mean, p95: sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] };
 }
 
+// Seven stages in order: TV queue, TV encode, TV send, network, then assembly,
+// decode and canvas draw here. A sender's capture time gives capture to canvas;
+// its stage offsets also split the TV's share. mode says what was available:
+//   "tv"       TV queue, encode and send are known
+//   "capture"  only capture time: one "before arrival" stage (network slot)
+//   "receive"  no capture time: the chart starts at the first datagram
+function tvStages(capture, firstAt) {
+  const tv = capture?.tv;
+  if (!tv || tv[1] === null || tv[2] === null) return null;
+  const queue = tv[0] ?? 0;
+  const encode = Math.max(0, tv[1] - queue);
+  const send = Math.max(0, tv[2] - tv[1]);
+  return [queue, encode, send, Math.max(0, firstAt - capture.at - queue - encode - send)];
+}
+
+function latencyStats(now) {
+  latencySamples = latencySamples.filter(({ drawnAt }) => now - drawnAt <= LATENCY_WINDOW_MS);
+  const withTv = latencySamples.filter(({ capture, firstAt }) => tvStages(capture, firstAt));
+  const stamped = latencySamples.filter(({ capture }) => capture);
+  const mode = withTv.length ? "tv" : stamped.length ? "capture" : "receive";
+  const samples = mode === "tv" ? withTv : mode === "capture" ? stamped : latencySamples;
+  const count = samples.length;
+  if (!count) return null;
+  const stages = new Array(7).fill(0);
+  let clockError = 0;
+  for (const { capture, firstAt, completeAt, decodedAt, drawnAt } of samples) {
+    const tv = mode === "tv" ? tvStages(capture, firstAt) : null;
+    if (tv) tv.forEach((ms, i) => { stages[i] += ms; });
+    else if (mode === "capture") stages[3] += firstAt - capture.at;
+    stages[4] += completeAt - firstAt;
+    stages[5] += decodedAt - completeAt;
+    stages[6] += drawnAt - decodedAt;
+    if (mode !== "receive") clockError = Math.max(clockError, capture.error);
+  }
+  return {
+    mode,
+    captured: mode !== "receive",
+    total: summary(samples.map(({ capture, firstAt, drawnAt }) => drawnAt - (mode === "receive" ? firstAt : capture.at))),
+    stages: stages.map((ms) => ms / count),
+    clockError,
+    count,
+  };
+}
+
 setInterval(() => {
   const t = performance.now();
+  if (mediaOpen && timedMedia && datagrams) datagrams.write(captureClock.probe(t)).catch(() => {});
   if (settings && health.lastDrawn && !health.stallLogged && t - health.lastDrawn > 1000) {
     health.stallLogged = true;
     log(`No picture drawn for ${Math.round(t - health.lastDrawn)} ms: ${health.pictures} pictures arrived, ` +
@@ -916,7 +1062,7 @@ setInterval(() => {
     health.queueHigh = false;
     log("Decoder caught up");
   }
-  if (settings && !isJpeg(settings.codec) && stats.pictures > 30) {
+  if (settings && !isJpeg(settings.codec) && !isWavelet(settings.codec) && stats.pictures > 30) {
     if (!decoder || awaitingKey) {
       // Both copies of the opening IDR lost: only a restart recovers.
       if (restarts < 2) {
@@ -944,8 +1090,9 @@ setInterval(() => {
     decode: summary(timing.decode),
     draw: summary(timing.draw),
     total: summary(timing.total),
+    latency: latencyStats(t),
     queue: decoder ? decoder.decodeQueueSize : 0,
-    decoder: isJpeg(settings?.codec) ? (renderer && tiles ? "WebAssembly" : "image") : preferSoftware ? "software" : "default",
+    decoder: isWavelet(settings?.codec) ? "WebAssembly" : isJpeg(settings?.codec) ? (renderer && tiles ? "WebAssembly" : "image") : preferSoftware ? "software" : "default",
     incomplete: stats.incomplete,
     missing: stats.missing,
     skipped: stats.skipped,

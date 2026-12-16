@@ -5,6 +5,7 @@ root=$(cd -- "$here/../.." && pwd -P)
 sources="$root/apps/tv"
 out="$root/build/paired"
 stage="$root/build/4k30-test/build"
+wavelet="$root/build/pw-hybrid"
 control="$out/woscap-control-arm64"
 worker="$out/woscap-worker-arm64"
 capture="$out/woscapd-arm32"
@@ -24,7 +25,7 @@ fi
 app_id=org.webosbrew.woscap
 service_id=$app_id.service
 for file in "$control" "$worker" "$capture" "$capture_1440p" "$x264_1440p" "$jpeg_1440p" "$probe_helper" \
-    "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$gpu"; do
+    "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$wavelet"/pyro-{shared,1440p} "$gpu"; do
     [[ -f "$file" ]] || { printf 'Missing package input %s\n' "$file" >&2; exit 1; }
 done
 version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$sources/webos-app/appinfo.json")
@@ -45,9 +46,16 @@ install -m 755 "$worker" "$app/bin/woscap-worker"
 install -m 755 "$capture" "$service/woscapd"
 install -m 644 "$capture_1440p" "$service/capture-1440p.so"
 install -m 644 "$sources/capture/"LICENSE.* "$app/licenses/"
+install -m 644 "$root/LICENSE" "$app/licenses/LICENSE.woscap"
+install -m 644 "$root/licenses/browser/"* "$root/licenses/tv/"* "$app/licenses/"
+install -m 644 "$root/apps/paired/web/fsr/LICENSE.txt" "$app/licenses/LICENSE.fsr"
+install -m 644 "$root/apps/paired/web/icons/LICENSE.txt" "$app/licenses/LICENSE.icons"
+install -m 644 "$root/apps/paired/web/vendor/LICENSE-noble.txt" "$app/licenses/LICENSE.noble"
 install -m 755 "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$app/bin/"
 install -m 755 "$x264_1440p" "$app/bin/x264-1440p"
 install -m 755 "$jpeg_1440p" "$app/bin/jpeg-1440p"
+install -m 755 "$wavelet"/pyro-{shared,1440p} "$app/bin/"
+install -m 644 "$root/third_party/pyrowave/LICENSE" "$app/licenses/LICENSE.pyrowave"
 install -m 755 "$gpu" "$app/bin/gpu-shared"
 install -m 755 "$probe_helper" "$app/bin/tv-probe"
 install -m 755 "$sources/probe/woscap-probe.sh" "$app/bin/woscap-probe"

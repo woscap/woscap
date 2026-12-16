@@ -3,15 +3,17 @@
 // from the worker to the AudioWorklet through shared memory.
 
 import { createRing, RATE } from "./ring.js";
+import { reportFileName, reportIssueURL, reportSummary, stepText } from "./diagnostic.js";
 
 const $ = (id) => document.getElementById(id);
 const ui = {
-  form: $("settings"), codec: $("codec"), bitrate: $("bitrate"), quality: $("quality"),
+  form: $("settings"), encoder: $("encoder-button"), bitrate: $("bitrate"), quality: $("quality"),
   bitrateField: $("bitrate-field"), qualityField: $("quality-field"), audio: $("audio"),
   play: $("play"), input: $("input"), screen: $("screen"), stage: $("stage"),
   status: $("status"), menu: $("menu"), stats: $("stats"), statsToggle: $("stats-toggle"),
   statsClose: $("stats-close"), statsText: $("stats-text"), logList: $("log-list"), logSave: $("log-save"),
-  fullscreen: $("fullscreen"), scaling: $("scaling"), deblock: $("deblock"),
+  latencyChart: $("latency-chart"), latencyTitle: $("latency-title"), latencyTotal: $("latency-total"), latencyClock: $("latency-clock"),
+  fullscreen: $("fullscreen"), scaling: $("scaling"), antialias: $("antialias"), deblock: $("deblock"),
   deblockField: $("deblock-field"),
   setup: $("setup"), setupTitle: $("setup-title"), setupText: $("setup-text"), setupSteps: $("setup-steps"),
   setupMessage: $("setup-message"), wordsForm: $("words-form"), words: $("words"),
@@ -23,6 +25,9 @@ const ui = {
 // The project's public repository, for Source code and Report a bug.
 // Empty hides both entries.
 const REPOSITORY = "https://github.com/woscap/woscap";
+
+const encoderOptions = [...document.querySelectorAll("[data-codec]")];
+let encoder = encoderOptions[0];
 
 const TV_WIDTH = 1920, TV_HEIGHT = 1080;
 const CURSOR_HIDE_MS = 5000;
@@ -145,8 +150,10 @@ document.addEventListener("visibilitychange", () => { if (wantWake) keepScreenOn
 
 // Under the TV's name: what is playing, or that nothing is.
 function updateSubtitle() {
-  const format = ui.codec.selectedOptions[0]?.textContent ?? "";
-  const rate = lastStats ? ` · ${lastStats.mbps.toFixed(1)} Mb/s · ${lastStats.fps} fps` : "";
+  const format = encoder.textContent;
+  const latency = lastStats?.latency;
+  const delay = latency ? ` · ${latency.captured ? "≈ " : ""}${latencyMs(latency.total.mean)}` : "";
+  const rate = lastStats ? ` · ${lastStats.mbps.toFixed(1)} Mb/s · ${lastStats.fps} fps${delay}` : "";
   ui.sub.textContent = !connected ? "Not connected" : active ? `${format}${rate}` : "Not streaming";
 }
 
@@ -154,7 +161,7 @@ function updateSubtitle() {
 
 function settings() {
   return {
-    codec: ui.codec.value,
+    codec: encoder.dataset.codec,
     bitrate: clamp(ui.bitrate.valueAsNumber, 1, 80, 40),
     quality: clamp(ui.quality.valueAsNumber, 1, 100, 80),
     audio: ui.audio.checked,
@@ -166,25 +173,25 @@ const clamp = (n, low, high, fallback) => (Number.isFinite(n) ? Math.min(high, M
 function restoreSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem("settings") ?? "{}");
-    if (saved.codec) ui.codec.value = saved.codec;
+    encoder = encoderOptions.find((option) => option.dataset.codec === saved.codec) ?? encoder;
     if (saved.bitrate) ui.bitrate.value = saved.bitrate;
     if (saved.quality) ui.quality.value = saved.quality;
     if (typeof saved.audio === "boolean") ui.audio.checked = saved.audio;
   } catch {}
   showCodecFields();
+  syncBitrate();
 }
 
 function showCodecFields() {
-  const jpeg = ui.codec.value.startsWith("mjpeg");
-  // The chosen format's description, as the selector's tooltip and for
-  // screen readers (index.html).
-  const hint = ui.codec.selectedOptions[0]?.title ?? "";
-  ui.codec.title = hint ? `Format: ${hint}` : "Format";
-  $("codec-hint").textContent = hint;
+  const jpeg = encoder.dataset.codec.startsWith("mjpeg");
+  ui.encoder.textContent = encoder.textContent;
+  for (const option of encoderOptions) {
+    option.setAttribute("aria-pressed", String(option === encoder));
+  }
   ui.bitrateField.hidden = jpeg;
   ui.qualityField.hidden = !jpeg;
   // Adaptive tiles lower the quality under load; the field is the ceiling.
-  const adaptive = ui.codec.value === "mjpeg-tiles-adaptive";
+  const adaptive = encoder.dataset.codec === "mjpeg-tiles-adaptive";
   ui.qualityField.querySelector("span").textContent = adaptive ? "Max quality" : "Quality";
   ui.qualityField.title = adaptive
     ? "Highest JPEG quality, 1–100. The TV lowers it while motion would exceed the network."
@@ -197,12 +204,13 @@ function restorePicture() {
   try {
     const saved = JSON.parse(localStorage.getItem("picture") ?? "{}");
     if ([...ui.scaling.options].some((o) => o.value === saved.scaling)) ui.scaling.value = saved.scaling;
+    if ([...ui.antialias.options].some((o) => o.value === saved.antialias)) ui.antialias.value = saved.antialias;
     if (typeof saved.deblock === "boolean") ui.deblock.checked = saved.deblock;
   } catch {}
 }
 
 function sendPicture() {
-  const picture = { scaling: ui.scaling.value, deblock: ui.deblock.checked };
+  const picture = { scaling: ui.scaling.value, antialias: ui.antialias.value, deblock: ui.deblock.checked };
   localStorage.setItem("picture", JSON.stringify(picture));
   worker?.postMessage({ type: "picture", picture });
 }
@@ -236,9 +244,27 @@ async function startAudio() {
   await audio.resume();
 }
 
+function syncBitrate() {
+  const { bitrate } = settings();
+  ui.bitrate.value = bitrate;
+  $("bitrate-slider").value = bitrate;
+  ui.bitrateField.textContent = `${bitrate} Mb/s`;
+}
+
+function saveSettings(current) {
+  try {
+    localStorage.setItem("settings", JSON.stringify(current));
+  } catch {}
+}
+
+function applyStreamSettings() {
+  if (active) start();
+  else saveSettings(settings());
+}
+
 function start() {
   const current = settings();
-  localStorage.setItem("settings", JSON.stringify(current));
+  saveSettings(current);
   setActive(true);
   showStatus(messages.connecting);
   // The AudioContext must start from the click, before any await.
@@ -260,14 +286,16 @@ function onWorkerMessage({ data }) {
   switch (data.type) {
     case "picture-support":
       // Without WebGL2 the worker draws with a 2D canvas and no filters.
-      ui.scaling.disabled = ui.deblock.disabled = !data.webgl;
+      ui.scaling.disabled = ui.antialias.disabled = ui.deblock.disabled = !data.webgl;
       if (!data.webgl) {
-        ui.scaling.title = ui.deblock.title = "This browser has no WebGL2.";
-        // Tile updates are composed as YUV planes, which need WebGL2.
-        const tilesOption = ui.codec.querySelector('option[value="mjpeg-tiles-adaptive"]');
-        tilesOption.disabled = true;
-        tilesOption.title = "Needs WebGL2, which this browser lacks.";
-        if (ui.codec.value === tilesOption.value) ui.codec.value = "h264-gpu-60";
+        ui.scaling.title = ui.antialias.title = ui.deblock.title = "This browser has no WebGL2.";
+        for (const option of encoderOptions) {
+          const codec = option.dataset.codec;
+          if (codec !== "mjpeg-tiles-adaptive" && !codec.startsWith("wavelet-")) continue;
+          option.disabled = true;
+          option.closest("tr").querySelector(".encoder-support").textContent = "Unavailable · WebGL2 missing";
+        }
+        if (encoder.disabled) encoder = encoderOptions.find((option) => option.dataset.codec === "h264-gpu-60");
         showCodecFields();
         updateSubtitle();
       }
@@ -278,6 +306,7 @@ function onWorkerMessage({ data }) {
       ui.play.disabled = false;
       connected = true;
       tvVersion = data.tvVersion ?? "";
+      setDiagnosticSupport(data.features?.includes("report") ?? false);
       showVersions();
       if (data.tvName) {
         ui.tvName.textContent = data.tvName;
@@ -285,6 +314,9 @@ function onWorkerMessage({ data }) {
         ui.forgetTV.disabled = false;
       }
       updateSubtitle();
+      break;
+    case "link-closed":
+      diagnosticFailed("The connection to the TV closed. Reload the page, then run the diagnostic again.");
       break;
     case "need-tv":
       connected = false;
@@ -328,6 +360,9 @@ function onEvent(event) {
       break;
     case "waiting":
       showStatus(`Waiting for a signal on HDMI ${event.input}`);
+      break;
+    case "report":
+      onDiagnostic(event.report);
       break;
     case "pointer":
       setPointerMode(event.pointer);
@@ -375,14 +410,78 @@ function addLog(at, text) {
 
 const pageLog = (text) => addLog(Date.now(), text);
 
-function saveLog() {
-  const blob = new Blob([logEntries.join("\n") + "\n"], { type: "text/plain" });
+function saveText(name, text) {
   const link = document.createElement("a");
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  link.href = URL.createObjectURL(blob);
-  link.download = `woscap-log-${stamp}.txt`;
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function saveLog() {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  saveText(`woscap-log-${stamp}.txt`, logEntries.join("\n") + "\n");
+}
+
+// ---- Diagnostic tool (diagnostic.js reads the report) ---------------------------
+
+const diagnostic = {
+  open: $("diagnostic-open"), dialog: $("diagnostic-dialog"), status: $("diagnostic-status"),
+  results: $("diagnostic-results"), report: $("diagnostic-report"), text: $("diagnostic-text"),
+  share: $("diagnostic-share"), run: $("diagnostic-run"), save: $("diagnostic-save"), issue: $("diagnostic-issue"),
+};
+let diagnosing = false;
+
+function setDiagnosticSupport(supported) {
+  diagnostic.open.disabled = !supported;
+  diagnostic.open.title = supported ? "" : "Update woscap on the TV to use the diagnostic tool.";
+}
+
+function showDiagnostic(status, text = "") {
+  diagnostic.status.textContent = status;
+  diagnostic.run.disabled = diagnosing;
+  diagnostic.run.textContent = text ? "Run again" : "Run diagnostic";
+  diagnostic.results.replaceChildren(...reportSummary(text).flatMap(({ label, state, detail }) => {
+    const name = document.createElement("dt"), result = document.createElement("dd");
+    name.textContent = label;
+    result.textContent = state[0].toUpperCase() + state.slice(1);
+    if (detail) result.append(Object.assign(document.createElement("small"), { textContent: detail }));
+    return [name, result];
+  }));
+  diagnostic.text.textContent = text;
+  for (const part of ["results", "report", "save"]) diagnostic[part].hidden = !text;
+  diagnostic.share.hidden = diagnostic.issue.hidden = !text || !REPOSITORY;
+  if (!text) return;
+  const name = reportFileName(text);
+  const versions = `Player ${playerVersion || "unknown"}, TV app ${tvVersion || "unknown"}`;
+  diagnostic.save.onclick = () => saveText(name, text);
+  // The link opens the issue; its click also saves the file to attach.
+  diagnostic.issue.onclick = diagnostic.save.onclick;
+  if (REPOSITORY) diagnostic.issue.href = reportIssueURL(REPOSITORY, text, name, versions);
+}
+
+function runDiagnostic() {
+  if (active) stop();
+  diagnosing = true;
+  showDiagnostic("Starting…");
+  control({ op: "report" });
+}
+
+function diagnosticFailed(message) {
+  if (!diagnosing) return;
+  diagnosing = false;
+  showDiagnostic(message);
+}
+
+function onDiagnostic(report) {
+  if (report.state === "running") {
+    diagnosing = true;
+    showDiagnostic(stepText(report.step));
+    return;
+  }
+  diagnosing = false;
+  showDiagnostic(report.state === "done" ? "Finished. “Works” means the encoder kept up. It doesn't check how the picture looks."
+    : `The diagnostic failed. ${report.error ?? ""}`, report.text);
 }
 
 // Rows of the Stats for nerds panel: [label, value].
@@ -393,13 +492,9 @@ function statsRows(s) {
   if (s.skipped) lost.push(`${s.skipped} skipped`);
   if (s.decodeErrors) lost.push(`${s.decodeErrors} decode errors`);
   return [
-    ["Video", `${ui.codec.selectedOptions[0]?.textContent} · ${s.fps} fps · ${s.mbps.toFixed(1)} Mb/s`],
     ["Decoder", `${s.decoder} · queue ${s.queue}`],
     ["", "mean / p95"],
-    ["Receive", `${ms(s.receive)} (pacer ${ms(s.wire)})`],
-    ["Decode", ms(s.decode)],
-    ["Draw", ms(s.draw)],
-    ["Total", `${ms(s.total)} first datagram to drawn`],
+    ["Receive", `${ms(s.receive)} (pacer budget ${ms(s.wire)})`],
     ["Pictures", lost.join(" · ")],
     ["Audio", ui.audio.checked
       ? `${Math.round(s.audioMs)} ms buffered · ${s.underruns} underruns · ${s.audioDrops} trims`
@@ -408,8 +503,66 @@ function statsRows(s) {
   ];
 }
 
+// The first three stages happen on the TV, the rest here. Senders that report
+// no stages get one "Before arrival" block in the network slot instead.
+const latencyStages = [
+  ["TV queue", "Capture until the encoder picked the picture up: handoff, and waiting for a free encoder."],
+  ["TV encode", "The encoder working on the picture. For sliced pictures, until the first slice is ready."],
+  ["TV send", "Encoded until the first datagram leaves the TV, including the sender's pacing."],
+  ["Network", "First datagram sent to first datagram received here: the link, the PC helper's relay, and the clock estimate's uncertainty."],
+  ["Deliver & assemble", "First datagram to the complete picture, including pacing, link queueing and reassembly."],
+  ["Decode", "Complete picture to decoded output, including decoder queueing."],
+  ["Canvas draw", "Decoded output to canvas submission, including picture staging and rendering commands."],
+];
+const BEFORE_ARRIVAL = ["Before arrival", "Capture to the first datagram on the PC, including capture processing, encoding and initial delivery. This sender does not report its own stages."];
+// Where the chart starts for each kind of timing the sender provides.
+const latencyFirstStage = { tv: 0, capture: 3, receive: 4 };
+const latencyTitles = { tv: "Capture to canvas", capture: "Capture to canvas", receive: "First datagram to canvas" };
+const stageLabel = (latency, index) => (index === 3 && latency.mode === "capture" ? BEFORE_ARRIVAL : latencyStages[index]);
+const latencyMs = (ms) => `${ms.toFixed(1)} ms`;
+const latencyHeadline = ({ total }) => `${latencyMs(total.mean)} avg · ${latencyMs(total.p95)} p95`;
+const clockUncertainty = ({ clockError }) => `Clock uncertainty ±${Math.ceil(clockError)} ms`;
+
+// Keep the chart elements in place while the values refresh.
+const latencyChartStages = latencyStages.map(([label, description], index) => {
+  const block = document.createElement("span");
+  const item = document.createElement("div");
+  const name = document.createElement("dt");
+  const value = document.createElement("dd");
+  block.dataset.stage = item.dataset.stage = index;
+  item.title = description;
+  name.textContent = label;
+  item.append(name, value);
+  ui.latencyChart.querySelector(".latency-stack").append(block);
+  ui.latencyChart.querySelector(".latency-stages").append(item);
+  return { block, item, name, value };
+});
+
 function renderStats() {
+  const latency = lastStats?.latency;
+  updateSubtitle();
   if (ui.stats.hidden) return;
+  ui.latencyChart.hidden = !latency;
+  if (latency) {
+    const sampled = `${latency.count} sampled in 3 s`;
+    ui.latencyTitle.textContent = latencyTitles[latency.mode];
+    ui.latencyTotal.textContent = latencyHeadline(latency);
+    ui.latencyClock.textContent = {
+      tv: `On the TV ${latencyMs(latency.stages[0] + latency.stages[1] + latency.stages[2])} avg · ${clockUncertainty(latency)} · ${sampled}`,
+      capture: `Assembled in ${latencyMs(latency.stages[3] + latency.stages[4])} avg · ${clockUncertainty(latency)} · ${sampled} · ` +
+        "This TV build does not report its stages; update the TV app to see them.",
+      receive: `This sender sends no capture time, so TV capture and encoding are not counted · ${sampled}`,
+    }[latency.mode];
+    latencyChartStages.forEach(({ block, item, name, value }, index) => {
+      const ms = latency.stages[index];
+      block.hidden = item.hidden = index < latencyFirstStage[latency.mode];
+      const [label, description] = stageLabel(latency, index);
+      name.textContent = label;
+      item.title = description;
+      block.style.flexGrow = latency.total.mean ? ms / latency.total.mean : 0;
+      value.textContent = latencyMs(ms);
+    });
+  }
   ui.statsText.replaceChildren(...statsRows(lastStats).flatMap(([label, value]) => {
     const term = document.createElement("dt");
     const detail = document.createElement("dd");
@@ -568,6 +721,11 @@ function menuEntries() {
     for (const option of ui.scaling.options) {
       entries.push({ label: option.textContent, checked: ui.scaling.value === option.value,
         run: choose(() => { ui.scaling.value = option.value; }) });
+    }
+    entries.push("separator", { heading: "Anti-aliasing" });
+    for (const option of ui.antialias.options) {
+      entries.push({ label: option.textContent, checked: ui.antialias.value === option.value,
+        run: choose(() => { ui.antialias.value = option.value; }) });
     }
     if (!ui.deblockField.hidden) {
       entries.push({ label: "Deblocking", checked: ui.deblock.checked,
@@ -733,31 +891,30 @@ async function loadVersion() {
   showVersions();
 }
 
-// A new issue with what the page knows filled in. The person sees it on
-// GitHub before sending it; the log lines can hold addresses on their LAN.
+// Include only selected diagnostics in the external issue URL.
 function bugReportURL() {
   const s = settings();
-  const report = (events) => [
+  const report = [
     "**What happened**", "", "", "**What you expected**", "", "",
     "**Context** (filled in by the player)",
     `- Browser: ${navigator.userAgent}`,
-    `- TV: ${connected ? ui.tvName.textContent : "not connected"}`,
     `- Versions: player ${playerVersion || "unknown"}, TV ${tvVersion || "unknown"}`,
-    `- Stream: ${active ? "playing" : "stopped"}, ${ui.codec.selectedOptions[0]?.textContent}, ` +
+    `- Stream: ${active ? "playing" : "stopped"}, ${encoder.textContent}, ` +
       (s.codec === "mjpeg" ? `quality ${s.quality}` : `${s.bitrate} Mb/s`) +
       `, scaling ${ui.scaling.value}${ui.deblock.checked ? ", deblocking" : ""}, sound ${s.audio ? "on" : "off"}`,
     `- Window: ${innerWidth}x${innerHeight} at ${devicePixelRatio}x`,
     "", "<details><summary>Stats</summary>", "", "```",
+    ...(lastStats?.latency ? [
+      `${latencyTitles[lastStats.latency.mode]}  ${latencyHeadline(lastStats.latency)}`,
+      ...latencyStages.flatMap((_, i) => i < latencyFirstStage[lastStats.latency.mode] ? [] :
+        [`${stageLabel(lastStats.latency, i)[0]}  ${latencyMs(lastStats.latency.stages[i])}`]),
+      ...(lastStats.latency.captured ? [clockUncertainty(lastStats.latency)] : []),
+    ] : []),
     ...statsRows(lastStats).map(([label, value]) => `${label.padEnd(9)}${value}`),
     "```", "</details>", "",
-    `<details><summary>Last ${events.length} events</summary>`, "", "```", ...events, "```", "</details>",
   ].join("\n");
   const url = new URL(`${REPOSITORY.replace(/\/$/, "")}/issues/new`);
-  // Fewer events until the address fits what browsers and GitHub accept.
-  for (const count of [40, 20, 10, 0]) {
-    url.searchParams.set("body", report(count ? logEntries.slice(-count) : []));
-    if (url.href.length <= 7500) break;
-  }
+  url.searchParams.set("body", report);
   return url.href;
 }
 
@@ -865,19 +1022,43 @@ function init() {
   sendPicture();
   watchPictureSize();
   ui.scaling.addEventListener("change", sendPicture);
+  ui.antialias.addEventListener("change", sendPicture);
   ui.deblock.addEventListener("change", sendPicture);
 
-  // Start/Stop is a plain button, not the form's submit: Enter in the
-  // bitrate or quality box would otherwise press it and stop the stream.
-  // Enter there commits the value, and its change event restarts.
+  // Keep Enter in the quality field from submitting the form.
   ui.form.addEventListener("submit", (event) => event.preventDefault());
   ui.play.addEventListener("click", () => { if (active) stop(); else start(); });
-  ui.codec.addEventListener("change", () => { showCodecFields(); updateSubtitle(); });
+  const encoderDialog = $("encoder-dialog");
+  ui.encoder.addEventListener("click", () => encoderDialog.showModal());
+  for (const option of encoderOptions) {
+    option.addEventListener("click", () => {
+      encoderDialog.close();
+      if (encoder === option) return;
+      encoder = option;
+      showCodecFields();
+      updateSubtitle();
+      applyStreamSettings();
+    });
+  }
+
+  const bitrateSlider = $("bitrate-slider");
+  ui.bitrateField.addEventListener("click", () => $("bitrate-dialog").showModal());
+  bitrateSlider.addEventListener("input", () => { ui.bitrate.value = bitrateSlider.value; });
+  ui.bitrate.addEventListener("input", () => { bitrateSlider.value = settings().bitrate; });
+  ui.bitrate.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") event.target.blur();
+  });
+  for (const input of [ui.bitrate, bitrateSlider]) {
+    input.addEventListener("change", () => {
+      syncBitrate();
+      applyStreamSettings();
+    });
+  }
   // Changing a setting while playing restarts the stream with it.
   ui.form.addEventListener("change", (event) => {
-    // Scaling and deblocking are drawn here; the TV needs no restart.
-    if (event.target === ui.scaling || event.target === ui.deblock) return;
-    if (active) start();
+    // These are drawn here; the TV needs no restart.
+    if (event.target === ui.scaling || event.target === ui.antialias || event.target === ui.deblock) return;
+    applyStreamSettings();
   });
 
   ui.input.addEventListener("change", () => switchInput(Number(ui.input.value)));
@@ -918,6 +1099,8 @@ function init() {
   document.addEventListener("fullscreenchange", () => pageLog(document.fullscreenElement ? "Entered full screen" : "Left full screen"));
   window.addEventListener("pagehide", () => pageLog("Page closing"));
   ui.logSave.addEventListener("click", () => { ui.more.hidePopover(); saveLog(); });
+  diagnostic.open.addEventListener("click", () => { ui.more.hidePopover(); diagnostic.dialog.showModal(); });
+  diagnostic.run.addEventListener("click", runDiagnostic);
 
   ui.statsToggle.addEventListener("click", () => { ui.more.hidePopover(); showStats(ui.stats.hidden); });
   ui.statsClose.addEventListener("click", () => showStats(false));

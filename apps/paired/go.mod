@@ -9,6 +9,7 @@ require (
 	github.com/miekg/dns v1.1.27
 	github.com/quic-go/quic-go v0.66.0
 	github.com/quic-go/webtransport-go v0.14.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -19,7 +20,6 @@ require (
 	github.com/quic-go/qpack v0.6.0 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.65.0
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
 

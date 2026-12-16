@@ -1,0 +1,79 @@
+B5 live HDMI wavelet profiles, 2026-12-14 (local time)
+Installed pyro-1440p SHA-256: 394a8a8def4c74a7793c0fcddd5288926bdc112ec090daebbd73bb3a50271c82
+
+30 fps capture request
+
+Stopping the active stream for the live profile.
+Wavelet sender ready on Mali-G57: 2560x1440 fps=30 mbps=40
+Real-time priority for 3 capture threads
+Wavelet: fps=18.4 skipped=0 mbps=23.1 largest=173KB step=9.3 | p50/p95/max ms: prepare=14.3/26.0/26.7 gpu=20.3/20.6/21.3 pack=7.0/7.3/12.7 capture_to_coded=44.2/56.4/61.7 send=17.3/20.0/21.2 capture_to_sent=55.5/64.7/72.0 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.1/10.3 L1U=2.6/2.7/2.7 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.8 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.0 skipped=0 mbps=42.1 largest=206KB step=15.1 | p50/p95/max ms: prepare=14.1/15.4/17.6 gpu=20.3/20.5/20.6 pack=7.2/7.7/8.1 capture_to_coded=43.7/46.0/46.9 send=19.5/21.9/22.8 capture_to_sent=56.6/60.0/60.2 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.0/10.1 L1U=2.6/2.6/2.7 L1V=2.6/2.6/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.0 skipped=0 mbps=39.9 largest=173KB step=14.4 | p50/p95/max ms: prepare=14.1/16.1/16.9 gpu=20.3/20.3/20.4 pack=6.9/7.2/7.4 capture_to_coded=43.3/45.0/46.3 send=18.7/19.7/20.1 capture_to_sent=56.0/57.5/58.8 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/9.9/10.0 L1U=2.6/2.7/2.7 L1V=2.6/2.6/2.6 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.4 skipped=0 mbps=36.0 largest=166KB step=5.9 | p50/p95/max ms: prepare=14.3/16.8/17.3 gpu=20.4/20.7/20.9 pack=6.5/7.2/7.9 capture_to_coded=43.5/46.2/46.7 send=15.5/17.9/19.5 capture_to_sent=54.5/56.6/57.1 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.1/10.2 L1U=2.6/2.6/2.7 L1V=2.6/2.6/2.6 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.3 skipped=0 mbps=6.1 largest=106KB step=3.9 | p50/p95/max ms: prepare=13.5/15.8/15.9 gpu=20.3/20.5/20.5 pack=3.5/5.8/6.3 capture_to_coded=39.6/41.9/45.9 send=2.9/5.6/10.1 capture_to_sent=39.7/43.4/51.8 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.1/10.2 L1U=2.6/2.6/2.6 L1V=2.6/2.6/2.6 L2Y=2.5/2.6/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.8/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.2 skipped=0 mbps=5.4 largest=23KB step=3.9 | p50/p95/max ms: prepare=13.4/15.8/16.1 gpu=20.3/20.5/20.7 pack=3.1/3.6/3.7 capture_to_coded=39.1/41.2/42.0 send=2.6/3.0/4.1 capture_to_sent=39.1/41.3/42.1 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.0/10.1 L1U=2.6/2.6/2.7 L1V=2.6/2.6/2.6 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=29.2 skipped=1 mbps=4.9 largest=26KB step=3.9 | p50/p95/max ms: prepare=14.1/15.6/16.0 gpu=20.4/20.5/20.7 pack=3.4/4.7/5.9 capture_to_coded=40.7/42.8/42.9 send=2.7/4.6/5.3 capture_to_sent=41.0/43.0/43.4 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.9/10.1/10.1 L1U=2.6/2.6/2.6 L1V=2.6/2.6/2.7 L2Y=2.6/2.6/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.8/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.2 skipped=0 mbps=5.3 largest=23KB step=3.9 | p50/p95/max ms: prepare=13.9/16.3/16.8 gpu=20.3/20.4/20.6 pack=3.4/3.6/6.0 capture_to_coded=39.4/42.1/44.2 send=2.8/3.0/5.3 capture_to_sent=39.4/42.6/44.2 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.0/10.1 L1U=2.6/2.6/2.7 L1V=2.6/2.6/2.6 L2Y=2.5/2.6/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=29.8 skipped=0 mbps=5.2 largest=23KB step=3.9 | p50/p95/max ms: prepare=12.9/15.8/16.4 gpu=20.3/20.4/20.5 pack=3.1/3.6/5.7 capture_to_coded=39.2/42.0/44.0 send=2.6/3.1/5.8 capture_to_sent=39.3/42.3/44.5 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.0/10.0 L1U=2.6/2.6/2.7 L1V=2.6/2.6/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.0 skipped=0 mbps=5.2 largest=23KB step=3.9 | p50/p95/max ms: prepare=13.4/15.7/16.1 gpu=20.3/20.3/20.5 pack=3.3/3.5/3.5 capture_to_coded=38.9/41.3/42.2 send=2.7/3.0/4.5 capture_to_sent=39.0/41.4/42.2 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.0/10.1 L1U=2.6/2.7/2.7 L1V=2.6/2.6/2.6 L2Y=2.5/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Capture: synced fps=30.10 late=0 longest_gap=37.4ms copy=9.8/33.0ms changed_during_copy=1
+Wavelet: fps=30.2 skipped=0 mbps=5.4 largest=23KB step=3.9 | p50/p95/max ms: prepare=13.1/15.8/16.4 gpu=20.2/20.4/20.4 pack=3.1/3.3/3.5 capture_to_coded=38.3/41.4/42.2 send=2.6/2.7/2.9 capture_to_sent=38.4/41.5/42.3 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/9.9/9.9 L1U=2.6/2.6/2.6 L1V=2.6/2.6/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.0 skipped=0 mbps=5.2 largest=23KB step=3.9 | p50/p95/max ms: prepare=12.9/13.2/13.5 gpu=20.2/20.3/20.4 pack=3.1/3.2/3.3 capture_to_coded=38.3/38.9/39.3 send=2.5/2.7/2.7 capture_to_sent=38.3/39.0/39.3 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/9.9/9.9 L1U=2.6/2.6/2.7 L1V=2.6/2.6/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.2 skipped=0 mbps=5.3 largest=23KB step=3.9 | p50/p95/max ms: prepare=13.6/15.6/15.8 gpu=20.3/20.5/20.6 pack=3.1/3.9/5.3 capture_to_coded=39.4/41.9/43.4 send=2.5/4.8/5.5 capture_to_sent=40.7/42.6/43.5 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.1/10.1 L1U=2.6/2.6/2.6 L1V=2.6/2.6/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.8 L3Y=0.7/0.8/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.2 skipped=0 mbps=5.4 largest=23KB step=3.9 | p50/p95/max ms: prepare=13.9/15.9/16.2 gpu=20.3/20.5/20.9 pack=3.5/5.3/6.3 capture_to_coded=39.5/43.5/45.3 send=2.9/5.1/6.2 capture_to_sent=39.6/43.6/45.3 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.0/10.2 L1U=2.6/2.6/2.7 L1V=2.6/2.6/2.6 L2Y=2.5/2.6/2.6 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=30.1 skipped=0 mbps=5.2 largest=23KB step=3.9 | p50/p95/max ms: prepare=13.4/15.6/16.0 gpu=20.3/20.5/20.5 pack=3.2/3.4/3.5 capture_to_coded=38.9/41.3/41.9 send=2.6/2.9/5.3 capture_to_sent=39.2/41.4/42.0 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=9.8/10.0/10.0 L1U=2.6/2.7/2.7 L1V=2.6/2.6/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet sender finished: pictures=452 ring_dropped=0 failures=0
+Received UDP packets=22479 pictures_seen=452
+
+60 fps capture request
+
+Wavelet sender ready on Mali-G57: 2560x1440 fps=60 mbps=40
+Real-time priority for 3 capture threads
+Wavelet: fps=27.0 skipped=7 mbps=4.8 largest=94KB step=6.5 | p50/p95/max ms: prepare=23.7/29.7/30.2 gpu=20.9/21.3/21.8 pack=3.1/4.4/13.2 capture_to_coded=60.5/66.5/67.8 send=2.7/4.5/13.9 capture_to_sent=60.5/66.5/67.9 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.8/11.1 L1U=2.6/2.8/3.0 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.6 skipped=13 mbps=6.9 largest=46KB step=5.5 | p50/p95/max ms: prepare=24.1/30.2/32.7 gpu=21.0/21.5/21.7 pack=3.2/4.0/5.6 capture_to_coded=60.6/67.1/71.5 send=2.5/4.4/6.7 capture_to_sent=60.7/67.3/71.6 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.4/10.8/11.0 L1U=2.7/2.8/2.8 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.8 L2V=0.7/0.7/0.8 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.5 skipped=12 mbps=6.8 largest=20KB step=5.5 | p50/p95/max ms: prepare=23.1/30.4/31.1 gpu=21.0/21.4/21.5 pack=3.2/4.5/5.3 capture_to_coded=60.6/67.6/68.6 send=2.6/4.2/5.0 capture_to_sent=60.6/68.0/69.0 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.4/10.7/10.8 L1U=2.7/2.8/3.1 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.6 skipped=13 mbps=6.6 largest=19KB step=5.5 | p50/p95/max ms: prepare=23.5/30.8/31.6 gpu=21.0/21.4/21.5 pack=3.0/4.1/5.5 capture_to_coded=60.2/67.2/68.0 send=2.5/4.4/5.6 capture_to_sent=60.2/67.3/70.7 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.8/10.9 L1U=2.7/2.8/2.9 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.8 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.8 skipped=12 mbps=6.8 largest=20KB step=5.5 | p50/p95/max ms: prepare=22.0/29.2/30.9 gpu=20.9/21.5/21.7 pack=3.1/4.5/5.6 capture_to_coded=59.1/65.0/67.4 send=2.5/4.4/5.1 capture_to_sent=59.2/65.0/68.0 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.8/11.0 L1U=2.7/2.8/2.9 L1V=2.6/2.7/2.7 L2Y=2.6/2.8/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.6 skipped=13 mbps=6.6 largest=20KB step=5.5 | p50/p95/max ms: prepare=25.6/31.7/35.8 gpu=21.0/21.4/21.9 pack=3.2/4.3/5.6 capture_to_coded=61.1/68.3/72.0 send=2.5/4.2/5.1 capture_to_sent=61.2/68.3/72.0 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.8/11.1 L1U=2.7/2.8/2.8 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.6 skipped=12 mbps=6.7 largest=20KB step=5.5 | p50/p95/max ms: prepare=23.5/30.2/33.2 gpu=20.9/21.4/21.7 pack=3.1/4.4/5.8 capture_to_coded=59.7/67.2/69.8 send=2.5/4.4/5.5 capture_to_sent=60.3/67.6/69.8 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.7/10.9 L1U=2.7/2.8/3.0 L1V=2.6/2.7/2.7 L2Y=2.6/2.8/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.4 skipped=14 mbps=6.8 largest=20KB step=5.5 | p50/p95/max ms: prepare=23.6/30.5/31.4 gpu=21.0/21.4/21.6 pack=3.1/4.7/6.3 capture_to_coded=60.3/66.0/70.9 send=2.5/4.8/5.6 capture_to_sent=60.3/66.1/71.0 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.8/11.0 L1U=2.7/2.8/2.8 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.8 skipped=11 mbps=6.7 largest=20KB step=5.5 | p50/p95/max ms: prepare=21.5/29.6/32.7 gpu=21.0/21.4/21.5 pack=3.1/4.7/6.4 capture_to_coded=59.6/65.8/71.3 send=2.5/4.6/5.8 capture_to_sent=59.6/65.8/71.4 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.4/10.7/10.8 L1U=2.7/2.8/2.9 L1V=2.6/2.7/2.7 L2Y=2.6/2.8/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.5 skipped=13 mbps=6.8 largest=19KB step=5.5 | p50/p95/max ms: prepare=23.9/31.0/32.4 gpu=21.0/21.5/21.5 pack=3.2/4.3/5.6 capture_to_coded=59.8/67.6/70.3 send=2.6/4.2/5.1 capture_to_sent=60.0/68.3/70.6 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.8/10.9 L1U=2.7/2.8/2.9 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.8 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Capture: synced fps=59.92 late=0 longest_gap=33.2ms copy=10.1/31.8ms changed_during_copy=1
+Wavelet: fps=47.7 skipped=13 mbps=6.6 largest=19KB step=5.5 | p50/p95/max ms: prepare=23.6/30.1/32.6 gpu=21.0/21.4/21.6 pack=3.0/4.4/6.1 capture_to_coded=60.4/66.5/71.6 send=2.4/4.3/5.6 capture_to_sent=60.4/66.5/71.6 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.4/10.7/10.9 L1U=2.7/2.8/3.0 L1V=2.6/2.6/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.4 skipped=10 mbps=6.6 largest=20KB step=5.5 | p50/p95/max ms: prepare=20.8/30.3/33.5 gpu=21.0/21.5/21.8 pack=3.0/3.9/5.2 capture_to_coded=59.5/66.8/71.1 send=2.4/3.2/5.4 capture_to_sent=59.8/67.4/71.1 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.9/11.1 L1U=2.7/2.8/2.9 L1V=2.6/2.7/2.8 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.8 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.0 skipped=12 mbps=6.7 largest=20KB step=5.5 | p50/p95/max ms: prepare=23.0/29.8/30.9 gpu=20.9/21.4/21.5 pack=3.3/5.4/6.1 capture_to_coded=59.6/66.6/68.5 send=2.6/4.9/5.4 capture_to_sent=59.7/66.9/68.6 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.4/10.7/10.7 L1U=2.7/2.7/3.0 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.7 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.0 skipped=10 mbps=6.5 largest=19KB step=5.5 | p50/p95/max ms: prepare=19.1/29.1/30.6 gpu=20.9/21.4/21.7 pack=2.9/4.1/6.3 capture_to_coded=57.2/64.3/68.3 send=2.3/4.0/5.7 capture_to_sent=58.1/64.3/70.7 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.8/11.0 L1U=2.7/2.8/2.8 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.7 L2U=0.7/0.7/0.7 L2V=0.7/0.7/0.8 L3Y=0.7/0.7/0.8 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet: fps=47.3 skipped=13 mbps=6.8 largest=20KB step=5.5 | p50/p95/max ms: prepare=23.7/31.7/33.2 gpu=20.9/21.4/21.8 pack=3.1/4.1/5.4 capture_to_coded=60.9/67.7/71.2 send=2.4/4.4/5.5 capture_to_sent=60.9/67.8/71.4 | failures=0
+Wavelet GPU intervals (p50/p95/max ms): L1Y=10.3/10.9/11.1 L1U=2.7/2.8/2.8 L1V=2.6/2.7/2.7 L2Y=2.6/2.7/2.8 L2U=0.7/0.7/0.8 L2V=0.7/0.7/0.8 L3Y=0.7/0.7/0.7 L3U=0.2/0.2/0.2 L3V=0.2/0.2/0.2 L4Y=0.2/0.2/0.2 L4U=0.1/0.1/0.1 L4V=0.1/0.1/0.1
+Wavelet sender finished: pictures=712 ring_dropped=0 failures=0
+Received UDP packets=13060 pictures_seen=712

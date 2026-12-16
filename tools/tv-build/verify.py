@@ -54,7 +54,8 @@ with archive("data") as data:
         require(header[:4] == b"\x7fELF" and header[4] == elf_class and header[5] == 1
                 and int.from_bytes(header[18:20], "little") == machine, f"{path} ARM{bits}")
 
-    for name in ("gpu-shared", "tv-probe"):
+    read(app + "licenses/LICENSE.pyrowave")
+    for name in ("gpu-shared", "tv-probe", "pyro-shared", "pyro-1440p"):
         elf(app + "bin/" + name, 32)
     for name in ("woscapd", "capture-1440p.so"):
         elf(service + name, 32)

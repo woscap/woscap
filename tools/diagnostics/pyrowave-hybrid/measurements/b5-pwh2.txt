@@ -1,0 +1,51 @@
+12 frames wave=97 bytes=108709.5 peak=109574 over=0 skip=0.00% predict=0.00% gpu=13.646 cpu=4.771 latency=25.609 fps=68.46
+12 frames wave=97 bytes=63692.3 peak=110304 over=0 skip=76.45% predict=3.89% gpu=13.641 cpu=4.087 latency=25.355 fps=68.85
+1080p 97 mode=0
+180 frames wave=97 bytes=109226.3 peak=110276 over=0 skip=0.00% predict=0.00% gpu=13.586 cpu=2.780 latency=25.536 fps=72.85
+1080p 97 mode=1
+180 frames wave=97 bytes=77412.1 peak=111310 over=0 skip=81.87% predict=0.00% gpu=13.622 cpu=3.110 latency=25.559 fps=72.75
+1080p 97 mode=2
+180 frames wave=97 bytes=60373.1 peak=112878 over=0 skip=81.87% predict=4.20% gpu=13.695 cpu=3.075 latency=25.716 fps=72.21
+1080p 97 tv feedback
+180 frames wave=97 bytes=124399.2 peak=125998 over=117 skip=0.00% predict=0.00% gpu=13.659 cpu=3.081 latency=25.766 fps=72.38
+fb9e338e7b30af8016cb8a0747e31c0cd411fa72566d9162df75c6c230562a55  test.pwh
+1080p 97 scalar feedback
+180 frames wave=97 bytes=124399.2 peak=125998 over=117 skip=0.00% predict=0.00% gpu=13.679 cpu=3.088 latency=25.771 fps=72.17
+fb9e338e7b30af8016cb8a0747e31c0cd411fa72566d9162df75c6c230562a55  test.pwh
+1440p 97 feedback
+90 frames wave=97 bytes=167204.4 peak=172534 over=69 skip=0.00% predict=0.00% gpu=22.913 cpu=3.977 latency=43.266 fps=43.24
+12 frames wave=53 bytes=118331.8 peak=119338 over=0 skip=0.00% predict=0.00% gpu=12.385 cpu=5.233 latency=24.361 fps=69.38
+12 frames wave=53 bytes=76517.8 peak=119872 over=0 skip=75.61% predict=3.75% gpu=12.758 cpu=4.734 latency=23.987 fps=71.11
+1080p 53 mode=0
+180 frames wave=53 bytes=118914.3 peak=120132 over=0 skip=0.00% predict=0.00% gpu=12.791 cpu=2.741 latency=23.902 fps=77.24
+1080p 53 mode=1
+180 frames wave=53 bytes=88462.3 peak=121232 over=0 skip=80.98% predict=0.00% gpu=12.790 cpu=3.201 latency=23.961 fps=77.03
+1080p 53 mode=2
+180 frames wave=53 bytes=73464.8 peak=122800 over=0 skip=80.98% predict=4.04% gpu=12.752 cpu=2.957 latency=23.822 fps=77.58
+1080p 53 tv feedback
+180 frames wave=53 bytes=124743.7 peak=125974 over=120 skip=0.00% predict=0.00% gpu=12.737 cpu=2.935 latency=23.886 fps=77.50
+9f0060812920f6ed0fd4470e6640aa59e405f88039f9b4f2a117c655cf3d8c5a  test.pwh
+1080p 53 scalar feedback
+180 frames wave=53 bytes=124743.7 peak=125974 over=120 skip=0.00% predict=0.00% gpu=12.717 cpu=2.914 latency=23.851 fps=77.54
+9f0060812920f6ed0fd4470e6640aa59e405f88039f9b4f2a117c655cf3d8c5a  test.pwh
+1440p 53 feedback
+90 frames wave=53 bytes=168481.0 peak=188800 over=70 skip=0.00% predict=0.00% gpu=21.442 cpu=4.096 latency=40.341 fps=45.96
+bench exit 0
+tv-old game1 1080p 125000
+180 frames wave=53 bytes=124803.4 peak=163812 over=128 skip=58.62% predict=3.39% gpu=12.724 cpu=4.647 latency=24.039 fps=77.07
+tv-old game1 1080p step 6
+180 frames wave=53 bytes=193144.7 peak=222406 over=0 skip=47.98% predict=3.59% gpu=12.730 cpu=5.927 latency=24.102 fps=76.83
+tv-old stills 1440p 166666
+90 frames wave=53 bytes=166337.0 peak=520120 over=34 skip=50.40% predict=39.57% gpu=21.395 cpu=6.586 latency=40.134 fps=46.08
+tv-old stills 1440p step 4.73
+90 frames wave=53 bytes=232718.9 peak=636076 over=0 skip=39.77% predict=48.02% gpu=21.431 cpu=8.249 latency=40.469 fps=45.60
+tv game1 1080p 125000
+180 frames wave=53 bytes=124758.1 peak=162892 over=127 skip=58.51% predict=3.35% gpu=12.805 cpu=4.710 latency=24.180 fps=76.51
+tv game1 1080p step 6
+180 frames wave=53 bytes=188083.1 peak=217804 over=0 skip=47.99% predict=3.56% gpu=12.791 cpu=6.025 latency=24.517 fps=75.45
+tv stills 1440p 166666
+90 frames wave=53 bytes=166111.5 peak=523020 over=31 skip=49.51% predict=40.27% gpu=21.471 cpu=6.668 latency=40.246 fps=45.90
+tv stills 1440p step 4.73
+90 frames wave=53 bytes=220999.7 peak=617944 over=0 skip=39.77% predict=48.01% gpu=21.462 cpu=8.152 latency=40.389 fps=45.67
+12 frames wave=53 bytes=611494.0 peak=612440 over=0 skip=0.00% predict=0.00% gpu=19.976 cpu=21.499 latency=55.948 fps=31.95
+12 frames wave=53 bytes=245685.8 peak=617944 over=0 skip=37.28% predict=45.01% gpu=21.644 cpu=12.912 latency=43.788 fps=39.72

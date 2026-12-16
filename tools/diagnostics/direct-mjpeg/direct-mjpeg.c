@@ -1,5 +1,6 @@
 #include "direct-mjpeg.h"
 #include "log.h"
+#include "../x264-shared/capture-timing.h"
 #ifdef WOSCAP_JPEG_SHARED
 #include <arm_neon.h>
 #else
@@ -49,7 +50,7 @@ struct worker {
     unsigned long capacity;
     bool busy;
     uint32_t sequence;
-    uint64_t captured;
+    uint64_t captured, capture_us;
 };
 
 struct direct_mjpeg {
@@ -58,7 +59,7 @@ struct direct_mjpeg {
     pthread_cond_t ready;
     struct worker workers[worker_count];
     unsigned int started;
-    bool stopping;
+    bool stopping, capture_timing;
     int udp, width, height, quality;
     uint32_t received, completed, sent, newest, busy_drops, stale, encode_errors, udp_errors;
     uint64_t handoff_sum, encode_sum, send_sum, age_sum, jpeg_bytes;
@@ -78,21 +79,30 @@ static uint64_t now_us(void)
     return (uint64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
-static bool send_jpeg(const struct worker *worker, const unsigned char *data, unsigned long size)
+static bool send_jpeg(const struct worker *worker, const unsigned char *data, unsigned long size,
+                      const struct capture_stages *stages)
 {
+    uint64_t first_sent = 0;
     for (unsigned long offset = 0; offset < size; offset += payload_bytes) {
         uint32_t header[] = { htonl(worker->sequence), htonl(size), htonl(offset) };
         size_t length = size - offset;
         if (length > payload_bytes)
             length = payload_bytes;
+        uint32_t stamp[CAPTURE_STAMP_WORDS];
+        const size_t extra = capture_timing_size(stages, size - offset);
         struct iovec vectors[] = {
             { header, sizeof(header) },
             { (void *)(data + offset), length },
+            { stamp, extra },
         };
-        const struct msghdr packet = { .msg_iov = vectors, .msg_iovlen = 2 };
+        const struct msghdr packet = { .msg_iov = vectors, .msg_iovlen = extra ? 3 : 2 };
 #ifdef WOSCAP_JPEG_SHARED
-        pacer_wait(&worker->owner->pacer, sizeof(header) + length);
+        pacer_wait(&worker->owner->pacer, sizeof(header) + length + extra);
 #endif
+        if (!offset)
+            first_sent = now_us();
+        if (extra)
+            capture_timing_fill(stamp, stages, first_sent);
         if (sendmsg(worker->owner->udp, &packet, MSG_DONTWAIT) < 0)
             return false;
     }
@@ -138,6 +148,7 @@ static void *encode(void *argument)
         result = tjCompressFromYUVPlanes(worker->encoder, planes, s->width, NULL, s->height,
             TJSAMP_420, &worker->jpeg, &size, quality, TJFLAG_FASTDCT | TJFLAG_NOREALLOC);
         const uint64_t encoded = now_us();
+        const struct capture_stages stages = { worker->capture_us, start, encoded };
 
         pthread_mutex_lock(&s->output);
 #ifdef WOSCAP_JPEG_SHARED
@@ -163,7 +174,7 @@ static void *encode(void *argument)
             ++s->encode_errors;
         } else if (s->sent && (int32_t)(worker->sequence - s->newest) <= 0) {
             ++s->stale;
-        } else if (send_jpeg(worker, data, size)) {
+        } else if (send_jpeg(worker, data, size, &stages)) {
             const uint64_t finished = now_us();
             s->newest = worker->sequence;
             ++s->sent;
@@ -268,6 +279,7 @@ direct_mjpeg *direct_mjpeg_start(const char *address, int port, int width, int h
     direct_mjpeg *s = calloc(1, sizeof(*s));
     if (!s)
         return NULL;
+    s->capture_timing = capture_timing_enabled();
     s->width = width;
     s->height = height;
     s->quality = quality;
@@ -330,8 +342,8 @@ failed:
     return NULL;
 }
 
-void direct_mjpeg_submit(direct_mjpeg *s, int width, int height, const uint8_t *y, const uint8_t *uv,
-                         int y_stride, int uv_stride)
+void direct_mjpeg_submit_captured(direct_mjpeg *s, int width, int height, const uint8_t *y, const uint8_t *uv,
+                         int y_stride, int uv_stride, uint64_t capture_us)
 {
     if (width != s->width || height != s->height || !y || !uv || y_stride < width || uv_stride < width)
         return;
@@ -364,6 +376,7 @@ void direct_mjpeg_submit(direct_mjpeg *s, int width, int height, const uint8_t *
 #endif
         worker->sequence = s->received;
         worker->captured = captured;
+        worker->capture_us = s->capture_timing ? capture_us : 0;
         worker->busy = true;
         pthread_cond_broadcast(&s->ready);
     } else {
@@ -378,3 +391,9 @@ void direct_mjpeg_submit(direct_mjpeg *s, int width, int height, const uint8_t *
     }
 }
 
+
+void direct_mjpeg_submit(direct_mjpeg *s, int width, int height, const uint8_t *y, const uint8_t *uv,
+                         int y_stride, int uv_stride)
+{
+    direct_mjpeg_submit_captured(s, width, height, y, uv, y_stride, uv_stride, 0);
+}

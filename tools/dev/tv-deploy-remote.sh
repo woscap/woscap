@@ -25,7 +25,7 @@ recovery=/var/lib/webosbrew/woscap/.capture-recovery.lock
 
 destination() {
     case "$1" in
-        bin/woscap-control|bin/woscap-worker|bin/x264-1440p|bin/jpeg-1440p|bin/gpu-shared)
+        bin/woscap-control|bin/woscap-worker|bin/x264-1440p|bin/jpeg-1440p|bin/gpu-shared|bin/pyro-shared|bin/pyro-1440p)
             printf '%s/%s\n' "$app" "$1" ;;
         service/woscapd|service/capture-1440p.so)
             printf '%s/%s\n' "$service" "${1#service/}" ;;

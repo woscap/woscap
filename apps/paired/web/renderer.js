@@ -71,6 +71,66 @@ void main() {
   output_color = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }`;
 
+// Motion search runs once per pair on a 24-pixel grid. Each vector stores
+// half the displacement, measured around the midpoint of the two pictures.
+const MOTION = HEADER + `
+uniform sampler2D next_image;
+const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+const vec2 taps[5] = vec2[5](vec2(0), vec2(-6,-6), vec2(6,-6), vec2(-6,6), vec2(6,6));
+float match_error(vec2 center, vec2 offset, vec2 pixel) {
+  float sum = 0.0;
+  for (int i = 0; i < 5; i++) {
+    vec2 p = center + taps[i] * pixel;
+    vec3 a = texture(source_image, p - offset * pixel).rgb;
+    vec3 b = texture(next_image, p + offset * pixel).rgb;
+    sum += abs(dot(a - b, luma));
+  }
+  return sum * 0.2 + 0.0006 * length(offset);
+}
+void main() {
+  vec2 pixel = 1.0 / vec2(textureSize(source_image, 0));
+  vec2 center = gl_FragCoord.xy * 24.0 * pixel;
+  vec2 best = vec2(0);
+  float cost = match_error(center, best, pixel);
+  if (cost > 0.008) {
+    for (int stepSize = 16; stepSize > 0; stepSize /= 2) {
+      vec2 origin = best;
+      for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+          if (x == 0 && y == 0) continue;
+          vec2 candidate = origin + vec2(x, y) * float(stepSize);
+          float value = match_error(center, candidate, pixel);
+          if (value < cost) {
+            cost = value;
+            best = candidate;
+          }
+        }
+      }
+    }
+  }
+  output_color = vec4((best + 31.0) / 255.0, cost, 1.0);
+}`;
+
+const INTERPOLATE = HEADER + `
+uniform sampler2D next_image;
+uniform sampler2D motion_grid;
+uniform float fraction;
+void main() {
+  vec2 size = vec2(textureSize(source_image, 0));
+  vec2 uv = gl_FragCoord.xy / size;
+  vec2 gridSize = vec2(textureSize(motion_grid, 0)) * 24.0;
+  vec3 motion = texture(motion_grid, gl_FragCoord.xy / gridSize).rgb;
+  vec2 displacement = 2.0 * (motion.rg * 255.0 - 31.0) / size;
+  vec3 a = texture(source_image, uv - fraction * displacement).rgb;
+  vec3 b = texture(next_image, uv + (1.0 - fraction) * displacement).rgb;
+  vec3 delta = abs(a - b);
+  if (motion.b > 0.08 || max(delta.r, max(delta.g, delta.b)) > 0.22) {
+    output_color = vec4(fraction < 0.5 ? texture(source_image, uv).rgb : texture(next_image, uv).rgb, 1.0);
+    return;
+  }
+  output_color = vec4(mix(a, b, fraction), 1.0);
+}`;
+
 // JPEG deblocking: tools/diagnostics/jpeg-tiles/deblock.h, which the desktop
 // applies to every JPEG mode, as a fragment shader on one I420 plane. One
 // pass filters the edges across one axis: vertical edges first (axis x),
@@ -123,7 +183,7 @@ const MATRICES = {
 };
 
 // Native upscale shader port without FSR: 0 copy, 1 bicubic,
-// 2 bicubic with anti-ringing.
+// 2 bicubic with anti-ringing, 3 bilinear (needs a linear sampler).
 const SCALE = HEADER + `
 uniform vec2 output_size;
 uniform int mode;
@@ -155,9 +215,55 @@ void main() {
   vec2 frag = vec2(gl_FragCoord.x, output_size.y - gl_FragCoord.y);
   if (mode == 0) {
     output_color = vec4(texelFetch(source_image, ivec2(frag * vec2(size) / output_size), 0).rgb, 1.0);
+  } else if (mode == 3) {
+    output_color = vec4(texture(source_image, frag / output_size).rgb, 1.0);
   } else {
     output_color = vec4(bicubic(frag / output_size * vec2(size) - 0.5, size, mode == 2), 1.0);
   }
+}`;
+
+// Edge anti-aliasing in the manner of FXAA: find edges by luma contrast, follow
+// each one to both ends, and shift the sample across it by how near an end is.
+// Works best before scaling, while the steps are still sharp. Spreading the samples
+// to match an enlargement left dotted edges. It keeps the input's orientation.
+const FXAA = HEADER + `
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+  vec2 px = 1.0 / vec2(textureSize(source_image, 0)), uv = gl_FragCoord.xy * px;
+  vec3 color = texture(source_image, uv).rgb;
+  output_color = vec4(color, 1.0);
+#define AT(x, y) luma(texture(source_image, uv + px * vec2(x, y)).rgb)
+  float m = luma(color), n = AT(0, -1), s = AT(0, 1), w = AT(-1, 0), e = AT(1, 0);
+  float high = max(m, max(max(n, s), max(w, e))), low = min(m, min(min(n, s), min(w, e)));
+  float contrast = high - low;
+  if (contrast < max(0.0312, high * 0.125)) return;
+  float nw = AT(-1, -1), ne = AT(1, -1), sw = AT(-1, 1), se = AT(1, 1);
+  bool horizontal =
+    abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e) >=
+    abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * m) + abs(sw + se - 2.0 * s);
+  float before = horizontal ? n : w, after = horizontal ? s : e;
+  bool back = abs(before - m) >= abs(after - m);
+  float gradient = max(abs(before - m), abs(after - m)) * 0.25;
+  vec2 across = (horizontal ? vec2(0, px.y) : vec2(px.x, 0)) * (back ? -1.0 : 1.0);
+  vec2 along = horizontal ? vec2(px.x, 0) : vec2(0, px.y);
+  float edge = 0.5 * (m + (back ? before : after));
+  vec2 start = uv + across * 0.5;
+  float end[2], far[2];
+  for (int side = 0; side < 2; ++side) {
+    far[side] = 0.0;
+    for (int i = 0; i < 10; ++i) {
+      far[side] += i < 5 ? 1.0 : i < 8 ? 2.0 : 4.0;
+      end[side] = luma(texture(source_image, start + along * (side == 0 ? -far[side] : far[side])).rgb) - edge;
+      if (abs(end[side]) >= gradient) break;
+    }
+  }
+  int nearest = far[0] < far[1] ? 0 : 1;
+  // Only move if the near end turns away from this pixel's side of the edge.
+  float shift = (end[nearest] < 0.0) != (m < edge) ? 0.5 - far[nearest] / (far[0] + far[1]) : 0.0;
+  float average = (2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0;
+  float single = smoothstep(0.0, 1.0, clamp(abs(average - m) / contrast, 0.0, 1.0));
+  shift = max(shift, single * single * 0.75);
+  output_color = vec4(texture(source_image, uv + across * shift).rgb, 1.0);
 }`;
 
 async function fetchText(name) {
@@ -256,8 +362,16 @@ export class GlRenderer {
     const gl = this.gl;
     this.programs = {
       yuv: this.program(YUV), deblock: this.program(DEBLOCK), scale: this.program(SCALE),
-      jpegDeblock: this.program(JPEG_DEBLOCK),
+      jpegDeblock: this.program(JPEG_DEBLOCK), fxaa: this.program(FXAA),
     };
+    this.smooth = gl.createSampler();
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.passes = {}; // output textures of the optional anti-aliasing passes
+    this.bufferedTextures = [];
+    this.motionPair = null;
     const yuv = this.programs.yuv;
     for (const name of ["plane_y", "plane_u", "plane_v", "nv12", "range", "matrix"]) {
       yuv[name] = gl.getUniformLocation(yuv.program, name);
@@ -405,7 +519,7 @@ export class GlRenderer {
     return this.filtered;
   }
 
-  uploadStaged() {
+  uploadStaged(target = this.source) {
     const gl = this.gl, f = this.staged;
     this.staged = null;
     const cw = Math.ceil(f.width / 2), ch = Math.ceil(f.height / 2);
@@ -429,7 +543,7 @@ export class GlRenderer {
 
     const yuv = this.programs.yuv;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.source, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
     gl.viewport(0, 0, f.width, f.height);
     gl.useProgram(yuv.program);
     for (let i = 0; i < 3; i++) {
@@ -448,10 +562,116 @@ export class GlRenderer {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  // Sizes in device pixels. output is the picture's area on screen. With
+  // Makes the named pass texture the draw target, (re)allocating it on a new size.
+  target(name, width, height) {
+    const gl = this.gl;
+    const pass = this.passes[name] ??= { texture: this.texture() };
+    gl.bindTexture(gl.TEXTURE_2D, pass.texture);
+    if (pass.width !== width || pass.height !== height) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      Object.assign(pass, { width, height });
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pass.texture, 0);
+    return pass.texture;
+  }
+
+  antialias(input, width, height) {
+    const gl = this.gl, program = this.programs.fxaa;
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(program.program);
+    gl.bindTexture(gl.TEXTURE_2D, input);
+    gl.bindSampler(0, this.smooth);
+    gl.uniform1i(program.source, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindSampler(0, null);
+  }
+
+  bufferI420(image) {
+    if (this.lost) return null;
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
+    const { width, height } = image;
+    const pool = this.bufferedTextures;
+    const buffer = pool.pop() ?? { texture: this.texture(gl.LINEAR) };
+    if (buffer.width !== width || buffer.height !== height) {
+      gl.bindTexture(gl.TEXTURE_2D, buffer.texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      Object.assign(buffer, { width, height });
+    }
+    this.stageI420(image, false);
+    gl.bindVertexArray(this.vao);
+    this.uploadStaged(buffer.texture);
+    return { pool, buffer, width, height };
+  }
+
+  releaseBuffered(frame) {
+    if (frame.pool === this.bufferedTextures) frame.pool.push(frame.buffer);
+  }
+
+  clearBuffered() {
+    for (const { texture } of this.bufferedTextures) this.gl.deleteTexture(texture);
+    this.bufferedTextures.length = 0;
+    this.motionPair = null;
+    for (const name of ["motion", "interpolated"]) {
+      if (this.passes[name]) this.gl.deleteTexture(this.passes[name].texture);
+      delete this.passes[name];
+    }
+  }
+
+  drawBuffered(previous, next, fraction, view) {
+    if (this.lost || previous.pool !== this.bufferedTextures) return false;
+    const gl = this.gl;
+    const { width, height } = previous;
+    gl.bindVertexArray(this.vao);
+    let input = previous.buffer.texture;
+    if (next?.pool === previous.pool && width === next.width && height === next.height) {
+      if (!this.programs.motion) {
+        const motion = this.programs.motion = this.program(MOTION);
+        const interpolate = this.programs.interpolate = this.program(INTERPOLATE);
+        for (const p of [motion, interpolate]) p.next = gl.getUniformLocation(p.program, "next_image");
+        interpolate.grid = gl.getUniformLocation(interpolate.program, "motion_grid");
+        interpolate.fraction = gl.getUniformLocation(interpolate.program, "fraction");
+      }
+      const { motion, interpolate } = this.programs;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, next.buffer.texture);
+      gl.activeTexture(gl.TEXTURE0);
+      if (this.motionPair?.previous !== previous || this.motionPair.next !== next) {
+        const cols = Math.ceil(width / 24), rows = Math.ceil(height / 24);
+        this.target("motion", cols, rows);
+        gl.viewport(0, 0, cols, rows);
+        gl.useProgram(motion.program);
+        gl.uniform1i(motion.source, 0);
+        gl.uniform1i(motion.next, 1);
+        gl.bindTexture(gl.TEXTURE_2D, input);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        this.motionPair = { previous, next };
+      }
+      const output = this.target("interpolated", width, height);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(interpolate.program);
+      gl.uniform1i(interpolate.source, 0);
+      gl.uniform1i(interpolate.next, 1);
+      gl.uniform1i(interpolate.grid, 2);
+      gl.uniform1f(interpolate.fraction, fraction);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this.passes.motion.texture);
+      gl.bindSampler(2, this.smooth);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, input);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindSampler(2, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      input = output;
+    }
+    return this.present(input, width, height, view);
+  }
+
+  // antialias is "off", "before" or "after" scaling. Sizes in device pixels. output is the picture's area on screen. With
   // image null, draws the frame stage() or stageI420() staged.
-  draw(image, width, height, { deblock, scaling, outputWidth, outputHeight }) {
-    if (this.lost) return;
+  draw(image, width, height, view) {
+    if (this.lost) return false;
     const gl = this.gl;
     if (width !== this.width || height !== this.height) {
       this.width = width;
@@ -469,11 +689,11 @@ export class GlRenderer {
     } else if (this.staged) {
       this.uploadStaged();
     } else {
-      return;
+      return false;
     }
 
     let input = this.source;
-    if (deblock) {
+    if (view.deblock) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.deblocked, 0);
       gl.viewport(0, 0, width, height);
@@ -484,29 +704,51 @@ export class GlRenderer {
       input = this.deblocked;
     }
 
+    return this.present(input, width, height, view);
+  }
+
+  present(input, width, height, { scaling, antialias = "off", outputWidth, outputHeight }) {
+    const gl = this.gl;
+    if (antialias === "before") {
+      const smoothed = this.target("before", width, height);
+      this.antialias(input, width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      input = smoothed;
+    }
+
     // Linear lets the compositor scale the source-sized canvas, which
     // draws the fewest pixels. The other filters draw at screen size.
     const enlarge = outputWidth > width || outputHeight > height;
     if (scaling === "fsr" && enlarge) this.loadFsr();
     let program = this.programs.scale, mode = 0;
     let outW = width, outH = height;
-    if (scaling !== "linear" && outputWidth > 0 && outputHeight > 0) {
+    // Anti-aliasing after scaling needs the enlarged picture here.
+    const bilinear = scaling === "linear" && antialias === "after";
+    if ((scaling !== "linear" || bilinear) && outputWidth > 0 && outputHeight > 0) {
       outW = outputWidth;
       outH = outputHeight;
-      mode = scaling === "bicubic-ar" ? 2 : 1;
+      mode = bilinear ? 3 : scaling === "bicubic-ar" ? 2 : 1;
       if (scaling === "fsr" && enlarge && this.fsr) program = this.fsr;
     }
     if (this.canvas.width !== outW || this.canvas.height !== outH) {
       this.canvas.width = outW;
       this.canvas.height = outH;
     }
+    const scaled = antialias === "after" ? this.target("scaled", outW, outH) : null;
     gl.viewport(0, 0, outW, outH);
     gl.useProgram(program.program);
     gl.bindTexture(gl.TEXTURE_2D, input);
     gl.uniform1i(program.source, 0);
     gl.uniform2f(program.outputSize, outW, outH);
     if (program.mode) gl.uniform1i(program.mode, mode);
+    if (bilinear) gl.bindSampler(0, this.smooth);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindSampler(0, null);
+    if (scaled) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.antialias(scaled, outW, outH);
+    }
+    return true;
   }
 
   clear() {

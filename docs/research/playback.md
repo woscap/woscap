@@ -165,3 +165,173 @@ too large for the 16-bit PES length. Keep framed UDP as the default.
   median/p95 RIFE processing with color conversion of 66.2/71.6 ms at
   1080p, 39.5/47.4 ms at 720p, and 31.4/34.1 ms at 540p. These tests
   ran headless and excluded upscaling and presentation.
+
+### RIFE at 1440p on the RX 6750 XT, 2026-12-15
+
+The headless comparison held out 36 frames from two gameplay clips and one
+menu pan. The 1080p replay clips were upscaled to 2560×1440 before selecting
+the references and the surrounding frames. One missing frame used the
+midpoint. Two consecutive missing frames used the one-third and two-thirds
+positions. Both RIFE runs used the existing ncnn Vulkan v4.6 model. The
+720p run downscaled both inputs and upscaled the generated RGB frame back
+to 1440p with bilinear resize. The browser prototype's GLSL ran directly
+in GLES on the same Radeon.
+
+| Method | Warm median / p95 per generated frame | Pooled RGB PSNR |
+|---|---:|---:|
+| Hold previous | — | 23.06 dB |
+| Blend | — | 24.89 dB |
+| WebGL motion shader | 8.17 / 9.87 ms | 24.52 dB |
+| RIFE at 1440p | 72.63 / 74.67 ms | 29.39 dB |
+| RIFE at 720p | 33.81 / 37.35 ms | 29.40 dB |
+
+RIFE timings include RGB uploads, output download and the resize passes
+where applicable. The shader timing includes RGB uploads and GPU completion.
+Reference comparisons and shader readback were outside the timers. The
+first picture pair per clip was excluded from the timing summary.
+
+Replaying warm timings through a single serial worker with 100 ms of extra
+buffer produced zero deadline misses in 200 single-hole jobs at a 40 fps
+source cadence for the shader and 720p RIFE. Full-resolution RIFE missed
+199 deadlines because it took about 73 ms per job against 50 ms between
+jobs. Dropping one additional source frame every fifth gap gave zero misses
+out of 240 jobs for the shader and 720p RIFE and 239 for 1440p RIFE. This
+simulation assumes on-time decoded inputs and excludes live decoding and
+presentation. The 720p output visibly softens fine detail despite its
+pooled score. Full-resolution RIFE scored 34.13 dB on the menu pan against
+33.11 dB at 720p.
+
+The harness, raw timings, device log and comparison crops selected to show
+shader artifacts are in `build/rife-1440-benchmark/`.
+
+The baseline used ncnn Vulkan in a release build with FP16 packing and
+storage enabled, FP16 arithmetic disabled, and both test-time augmentation
+options off. Enabling FP16 arithmetic for the same v4.6 graph measured
+74.51 / 75.43 ms at 1440p and 34.73 / 37.35 ms at 720p, with pooled
+29.22 and 29.39 dB RGB PSNR, respectively. The one-job-at-a-time interface
+uploads both inputs, downloads the output and waits before returning.
+The measurements include those costs and do not isolate GPU graph time.
+Raw follow-up timings are in `build/rife-1440-benchmark/fp16/timings.csv`.
+
+#### GPU-resident inputs and overlapping jobs
+
+The same RX 6750 XT ran the v4.6 model continuously on two replay clips.
+Each case timed 48 jobs per clip after four warm-up jobs per worker. The
+resident path uploaded the input frames once and left each generated RGB
+frame on the GPU. The two-worker cases used separate model instances and
+allocators. For the graph-only path, the input conversion and padding
+also ran before the timer, and output packing ran only for verification.
+Its timing still includes CPU command recording, submission and waiting.
+Untimed readbacks matched the host path byte for byte at the midpoint and
+at one-third and two-thirds.
+
+| Saturated 1440p path | Median job time | Generated frames/s |
+|---|---:|---:|
+| Host input and output, one worker | 55.8–56.2 ms | 17.8–17.9 |
+| Resident input and output, one worker | 52.1–52.2 ms | 19.1–19.2 |
+| Resident input and output, two workers | 103.4–103.6 ms | 19.3 |
+| Graph only, one worker | 51.7 ms | 19.3 |
+| Graph only, two workers | 102.4 ms | 19.5 |
+
+The graph-only rows used one clip. The host path ran faster in this
+continuous single-resolution test than in the earlier mixed benchmark,
+which alternated between the GLES shader and both RIFE resolutions.
+The matched host and resident trials saved about 4 ms by removing
+transfers, and moving preprocessing and output packing outside the timer
+saved another 0.24 ms in the graph-only run.
+
+The paced test gave one generated job every 50 ms the deadline it would
+have after a one-frame gap on a 60 Hz timeline with a fixed 100 ms buffer.
+The resident path missed 67 of 96 deadlines with one worker and 61 of 96
+with two. Adding a simultaneous job every fifth release raised that to
+86 of 96 misses with two workers. At a steady 12.5 jobs/s the two-worker
+path met all 96 deadlines. The paced test continued to process late work
+to expose backlog and used predetermined availability times for decoded
+inputs. It did not include decode, browser integration, presentation or
+audio sync. Full-resolution v4.6 had enough headroom for the steady
+12.5-job/s trial and fell short of the 20-job/s trial on this GPU.
+
+The harness, per-job timings and logs are in
+`build/rife-1440-benchmark/resident/`.
+
+### Practical-RIFE in Chromium WebGPU, 2026-12-15
+
+The local harness ran the vs-mlrt ONNX exports of Practical-RIFE v4.6,
+v4.22 Lite and v4.25 Lite in headless Chromium 159 on the RX 6750 XT.
+ONNX Runtime Web 1.31.1 used static shapes, WebGPU graph capture,
+preallocated GPU input and output tensors, and disabled CPU execution
+fallback. The shader packed the input pair at 720p or 1080p and rendered
+the generated picture into a 2560×1440 canvas. Padding to the model's
+alignment stayed outside the displayed image.
+
+| Model and inference size | Saturated median | RGB PSNR | Late at 20 jobs/s | Late at 12.5 jobs/s |
+|---|---:|---:|---:|---:|
+| v4.6, 720p | 26.7 ms | 26.01 dB | 0/30 | 0/30 |
+| v4.6, 1080p | 58.4 ms | 26.02 dB | 27/30 | 7/30 |
+| v4.22 Lite, 720p | 31.0 ms | 22.61 dB | 0/30 | 0/30 |
+| v4.22 Lite, 1080p | 69.5 ms | 22.62 dB | 29/30 | 8/30 |
+| v4.25 Lite, 720p | 27.9 ms | 22.69 dB | 0/30 | 0/30 |
+| v4.25 Lite, 1080p | 67.7 ms | 22.82 dB | 29/30 | 0/30 |
+
+Quality covers three held-out frames from a single gameplay excerpt
+upscaled from 1080p. The paced cases draw original frames in parallel with
+generating frames and use a 100 ms playout buffer. The first table uses
+preloaded source textures. The v4.6 1080p row came from a fresh Chromium
+process after the combined run hit a bind-group error on that configuration.
+
+The follow-up replay fed 155 complete Wavelet pictures encoded from the
+1440p NV12 gameplay fixture. Chromium decoded those slices through
+`pyro.wasm`, uploaded I420 planes, converted them to RGB on the GPU, and
+used the most recent decoded pair for each paced RIFE job.
+
+| Replay model | Late at 20 jobs/s | Late at 12.5 jobs/s |
+|---|---:|---:|
+| v4.6, 720p | 8/30 | 6/30 |
+| v4.25 Lite, 1080p | 30/30 | 26/30 |
+
+The harness measures GPU completion after canvas submission and continues
+processing late jobs. It excludes WebTransport, browser compositor
+presentation and audio. Replay adds both decode and GPU drawing load, and
+the late jobs are evidence of deadline misses in that harness. Full
+streamer-mode integration and on-screen frame pacing remain untested.
+Source, raw timing JSON and logs are in `build/rife-webgpu/`.
+
+[Practical-RIFE model list](https://github.com/hzwer/Practical-RIFE#trained-model)
+· [vs-mlrt ONNX exports](https://github.com/AmusementClub/vs-mlrt/releases/tag/external-models)
+
+### Coarse-to-fine WebGPU optical flow, 2026-12-15
+
+The prototype estimates motion in both directions on a luma pyramid
+from one-eighth scale up to full resolution. The final pass warps the
+original 1440p RGB textures, checks agreement between the directions,
+and uses the earlier picture where motion is unreliable. A coarse
+match-error vote detects hard cuts and holds the earlier picture until
+the new picture is due. The static-picture and black-to-white cut checks
+passed without changing pixels.
+
+On the RX 6750 XT in Chromium WebGPU, two standalone runs measured
+4.8–5.7 ms median and 5.9–6.1 ms p95 per generated frame with preloaded
+inputs. Quality on the same 36 held-out frames was 25.52 dB pooled RGB
+PSNR, against 24.52 dB for the old WebGL shader and 29.40 dB for
+720p RIFE. The large gain over the old shader came from the menu pan
+(28.06 against 24.35 dB). The side-by-side crops still show distortion
+at moving edges and cuts across letters. The standalone WebGPU timer
+excludes source upload, which the earlier WebGL timer included.
+
+Two replays with a fixed 100 ms target decoded 1440p Wavelet slices via
+`pyro.wasm`, uploaded the decoded planes, converted them on the GPU,
+and submitted both original and generated pictures to the canvas.
+The harness kept ingesting frames with up to two interpolation jobs
+pending. A steady 40→60 cadence missed 1 of 60 generated slots.
+Dropping an extra source frame every fifth gap missed 14 of 72 slots,
+including eight jobs skipped because queued work or a missed deadline
+made the slot unavailable. Median job time was 8.6–10.0 ms, with
+occasional stalls over 100 ms. The replay uses a different scheduler
+from the RIFE benchmark and measures GPU completion after canvas
+submission. Live delivery, compositor presentation and OBS capture
+remain untested.
+
+The prototype and replay harness are in
+`tools/diagnostics/webgpu-interpolation/`. The timing JSON, summary
+and contact sheet are in `build/webgpu-flow/`. The streaming player
+has no WebGPU optical-flow mode yet.

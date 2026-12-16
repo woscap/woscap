@@ -1,5 +1,6 @@
 // CAVLC code tables from ITU-T H.264 section 9.2, in the layout used by
 // FFmpeg's h264_cavlc.c (LGPL 2.1 or later).
+// Copyright (c) 2003 Michael Niedermayer <michaelni@gmx.at> (FFmpeg source).
 #pragma once
 #include <stdint.h>
 

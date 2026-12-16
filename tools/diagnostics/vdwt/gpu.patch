@@ -1,0 +1,85 @@
+--- a/crates/vdwt/src/lib.rs
++++ b/crates/vdwt/src/lib.rs
+@@ -20,6 +20,7 @@
+ pub mod bframe;
+ pub mod bitstream;
+ mod codec;
++mod gpu;
+ pub mod cpu;
+ pub mod ctxsim;
+ pub mod decoder;
+--- a/crates/vdwt/src/encoder.rs
++++ b/crates/vdwt/src/encoder.rs
+@@ -1606,7 +1606,12 @@
+                 });
+             }
+         }
+-        Dwt97::forward_many(Some(&self.pool), &mut jobs);
++        if crate::gpu::enabled('d') {
++            assert!(self.cfg.realtime && !self.seq.packets && !self.cfg.lossless);
++            crate::gpu::forward(&self.pool, &mut jobs);
++        } else {
++            Dwt97::forward_many(Some(&self.pool), &mut jobs);
++        }
+     }
+ 
+     /// Encodes a group of frames (display order): the last as an anchor P-frame whose header
+@@ -2872,6 +2877,11 @@
+             })
+             .collect();
+         tasks.sort_by_key(|t| self.rank[t.i]);
++        let params = |i: usize| {
++            let step = codec::split_step(&slots[i], seq, header.qp, slot_depth[i], qp_offset);
++            Quantizer::new(step, rounding).gpu_params()
++        };
++        crate::gpu::quantize(slots, params, |gpu| {
+         self.pool.for_each_mut(&mut tasks, |_, t| {
+             let slot = &slots[t.i];
+             let step = codec::split_step(slot, seq, header.qp, slot_depth[t.i], qp_offset);
+@@ -2883,8 +2893,10 @@
+             let mut maps = codec::BandMaps::new(r);
+             for y in 0..r.h {
+                 let row = t.values.row_span_mut(y, 0, r.w);
+-                let (n, b) =
+-                    quant.quantize_row_stats(coeffs[slot.comp].row_span(r.y0 + y, r.x0, r.w), row);
++                let (n, b) = match &gpu {
++                    Some(levels) => levels.row(t.i, y, row),
++                    None => quant.quantize_row_stats(coeffs[slot.comp].row_span(r.y0 + y, r.x0, r.w), row),
++                };
+                 nonzero += n;
+                 bits += b;
+                 if n > 0 {
+@@ -2937,6 +2949,7 @@
+             };
+             t.out = Some((pyramid, nonzero, bits));
+             t.guide = guide;
++        });
+         });
+         tasks.sort_by_key(|t| t.i);
+         self.guides.clear();
+@@ -3605,7 +3618,11 @@
+                     }
+                 })
+                 .collect();
+-            Dwt97::inverse_many(Some(pool), &mut jobs);
++            if crate::gpu::enabled('i') {
++                crate::gpu::inverse(&mut jobs);
++            } else {
++                Dwt97::inverse_many(Some(pool), &mut jobs);
++            }
+         }
+     }
+ }
+--- a/crates/vdwt/src/quant.rs
++++ b/crates/vdwt/src/quant.rs
+@@ -36,6 +36,10 @@
+ }
+ 
+ impl Quantizer {
++    pub(crate) fn gpu_params(&self) -> (u32, u32) {
++        (self.inv_q16, self.bias_q16)
++    }
++
+     /// `rounding` is θ: 0.5 rounds to nearest, smaller values widen the dead zone around zero.
+     pub fn new(step_q12: u64, rounding: f64) -> Self {
+         assert!(step_q12 >= ONE_Q12, "steps are at least 1");

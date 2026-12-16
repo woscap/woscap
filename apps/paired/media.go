@@ -19,13 +19,15 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go"
+	"golang.org/x/sys/unix"
 )
 
 const (
-	mediaIdle      = 30 * time.Second
-	maxMediaPacket = 4096
-	chunkBytes     = 1100
-	mediaHeader    = 7
+	mediaIdle         = 30 * time.Second
+	maxMediaPacket    = 4096
+	chunkBytes        = 1100
+	mediaHeader       = 7
+	captureClockTrack = 4
 )
 
 type workerConfig struct {
@@ -38,6 +40,12 @@ type workerConfig struct {
 const x2641440p = "h264-software-1440p"
 const mjpeg1440p = "mjpeg-1440p"
 
+// Experimental: tools/diagnostics/pyrowave-hybrid/live.c.
+const (
+	wavelet      = "wavelet-60"
+	wavelet1440p = "wavelet-1440p"
+)
+
 var jpegMode = map[string]string{
 	"mjpeg": "0", "mjpeg-adaptive": "2", "mjpeg-optimized": "1", "mjpeg-tiles": "3",
 	"mjpeg-tiles-adaptive": "4", "htj2k": "5",
@@ -45,7 +53,7 @@ var jpegMode = map[string]string{
 }
 
 func scaledCapture(codec string) bool {
-	return codec == x2641440p || codec == mjpeg1440p
+	return codec == x2641440p || codec == mjpeg1440p || codec == wavelet1440p
 }
 
 func senderFilename(codec string) string {
@@ -58,6 +66,10 @@ func senderFilename(codec string) string {
 		return "x264-1440p"
 	case mjpeg1440p:
 		return "jpeg-1440p"
+	case wavelet:
+		return "pyro-shared"
+	case wavelet1440p:
+		return "pyro-1440p"
 	case "htj2k":
 		return "htj2k-shared"
 	default:
@@ -123,6 +135,11 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 	} else if req.Codec == "h264-software" {
 		fps = "30"
 		params = "deblock=1:cabac=1:intra-refresh=1:keyint=30:vbv-bufsize=" + strconv.Itoa(req.Bitrate*1000/15)
+	} else if req.Codec == wavelet {
+		params = ""
+	} else if req.Codec == wavelet1440p {
+		fps = "30"
+		params = ""
 	} else if req.Codec == "h264-gpu-60" {
 		threads = "3" // leaves a core for capture, sending and the relay
 		params = "half=0:qp=14"
@@ -309,6 +326,9 @@ func runWorker(ctx context.Context, dir, assets string) (result error) {
 	if err := readJSON(os.Stdin, &config); err != nil {
 		return err
 	}
+	if err := validateStreamRequest(config.Request); err != nil {
+		return err
+	}
 	if config.Browser != nil {
 		return runBrowserWorker(ctx, dir, assets, config)
 	}
@@ -446,6 +466,7 @@ func capture(ctx context.Context, conn mediaConn, config workerConfig, assets st
 		}
 	}()
 	env := senderEnv(config.Request)
+	env = append(env, "WOSCAP_CAPTURE_TIMING="+strconv.FormatBool(config.Request.CaptureTiming))
 	sender, err := startChildWithEnv(children, senderBinary, env, senderFiles, nil, args...)
 	if len(senderFiles) != 0 {
 		_ = senderFiles[0].Close()
@@ -482,7 +503,7 @@ waiting:
 		}
 	}
 	fps := 60
-	if config.Request.Codec == "h264-software" || scaledCapture(config.Request.Codec) {
+	if codec := config.Request.Codec; codec == "h264-software" || scaledCapture(codec) {
 		fps = 30
 	}
 	captureBinary := os.Getenv("WOSCAP_CAPTURE_EXECUTABLE")
@@ -499,7 +520,7 @@ waiting:
 	videoSource := make(chan *net.UDPAddr, 1)
 	go relayMedia(video, conn, 0, videoSource)
 	go relayMedia(audio, conn, 1, nil)
-	go relayFeedback(ctx, conn, video, videoSource)
+	go relayFeedback(ctx, conn, video, videoSource, config.Request.CaptureTiming)
 	if useUI {
 		return runCaptureSources(children, sender, config.Request.Source, captureBinary, captureArgs, dir)
 	}
@@ -608,8 +629,9 @@ func relayMedia(udp *net.UDPConn, conn mediaConn, track byte, firstSource chan<-
 	}
 }
 
-func relayFeedback(ctx context.Context, conn mediaConn, udp *net.UDPConn, source <-chan *net.UDPAddr) {
+func relayFeedback(ctx context.Context, conn mediaConn, udp *net.UDPConn, source <-chan *net.UDPAddr, captureTiming bool) {
 	var destination *net.UDPAddr
+	var lastProbe time.Time
 	for {
 		packet, err := conn.ReceiveDatagram(ctx)
 		if err != nil {
@@ -621,6 +643,18 @@ func relayFeedback(ctx context.Context, conn mediaConn, udp *net.UDPConn, source
 		}
 		if destination != nil && len(packet) == 5 && packet[0] == 2 {
 			_, _ = udp.WriteToUDP(packet[1:], destination)
+		}
+		if captureTiming && len(packet) == 5 && packet[0] == captureClockTrack && time.Since(lastProbe) >= 250*time.Millisecond {
+			lastProbe = time.Now()
+			// The ring timestamps use the TV's CLOCK_MONOTONIC, independent
+			// of time of day and shared with the native capture process.
+			var stamp unix.Timespec
+			if unix.ClockGettime(unix.CLOCK_MONOTONIC, &stamp) == nil {
+				var reply [13]byte
+				copy(reply[:5], packet)
+				binary.BigEndian.PutUint64(reply[5:], uint64(stamp.Nano()/1000))
+				_ = conn.SendDatagram(reply[:])
+			}
 		}
 	}
 }

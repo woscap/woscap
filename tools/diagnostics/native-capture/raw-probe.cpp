@@ -93,7 +93,7 @@ int probe(const char* settings)
         {
             Capture cap(lib);
             check(symbol<decltype(&vtCapture_init)>(lib, "vtCapture_init")(
-                cap.driver, "hyperion-webos_service", cap.client), "init");
+                cap.driver, "woscap_service", cap.client), "init");
             cap.initialized = true;
             _LibVtCaptureProperties request{location, {0, 0}, {static_cast<int16_t>(width),
                 static_cast<int16_t>(height)}, 3, fps};

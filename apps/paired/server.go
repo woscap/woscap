@@ -62,6 +62,7 @@ type controller struct {
 	mu            sync.Mutex
 	peers         map[string]peer
 	pairing       pairingState
+	streamMu      sync.Mutex // Serializes stream starts and stops.
 	worker        *exec.Cmd
 	workerDone    chan error
 	workerOwner   string
@@ -344,6 +345,7 @@ func (c *controller) local(conn net.Conn) {
 		c.mu.Unlock()
 	case "forget":
 		key := string(req.Message)
+		c.streamMu.Lock()
 		c.mu.Lock()
 		old, found := c.peers[key]
 		delete(c.peers, key)
@@ -355,6 +357,7 @@ func (c *controller) local(conn net.Conn) {
 			_ = c.worker.Process.Signal(syscall.SIGTERM)
 		}
 		c.mu.Unlock()
+		c.streamMu.Unlock()
 	case "browsers":
 		result.Data = c.browserList()
 	case "browser-forget":
@@ -445,12 +448,7 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 		}
 		_, err = luna(ctx, "com.webos.service.tvpower/power/"+method, nil)
 	case "start", "start-capture":
-		// The TV runs one stream at a time. A new start from any paired
-		// computer replaces the running stream, including one whose desktop
-		// closed or lost the connection without stopping it.
-		if err = c.stopRunningStream(ctx, who); err == nil {
-			result, err = c.startWorker(ctx, who, req, nil)
-		}
+		result, err = c.replaceStream(ctx, who, req, nil)
 		// Starting playback is an explicit user action. Wake the display so
 		// the TV UI and its pointer are visible even if the panel was idle.
 		// A failed wake must not prevent streaming.
@@ -785,21 +783,52 @@ func lunaSendExecutable() string {
 	return "luna-send"
 }
 
+func validateStreamRequest(req request) error {
+	if len(req.Session) != 16 {
+		return errors.New("invalid stream session ID")
+	}
+	if req.Input != 0 {
+		return errors.New("Select the HDMI input on the TV, then start playback.")
+	}
+	_, err := senderArgs(req, "", 0)
+	return err
+}
+
+func (c *controller) replaceStream(ctx context.Context, who string, req request, browser *browserMedia) (response, error) {
+	if err := validateStreamRequest(req); err != nil {
+		return response{}, err
+	}
+	c.streamMu.Lock()
+	defer c.streamMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return response{}, err
+	}
+	c.mu.Lock()
+	_, paired := c.peers[who]
+	if browser != nil {
+		record, found := c.browsers[strings.TrimPrefix(who, "browser:")]
+		paired = found && record.Origin == browser.Origin
+	}
+	c.mu.Unlock()
+	if !paired {
+		return response{}, errors.New("stream owner is no longer paired")
+	}
+	if reportRunning() {
+		return response{}, errors.New("The TV is running the diagnostic. Try again when it has finished.")
+	}
+	if err := c.stopWorkerLocked(ctx, "", nil); err != nil {
+		return response{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return response{}, err
+	}
+	return c.startWorker(ctx, who, req, browser)
+}
+
+// startWorker runs with streamMu held after the previous worker has exited.
 func (c *controller) startWorker(ctx context.Context, who string, req request, browser *browserMedia) (response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.worker != nil {
-		return response{}, errors.New("Another stream started at the same time. Try again.")
-	}
-	if len(req.Session) != 16 {
-		return response{}, errors.New("invalid stream session ID")
-	}
-	if req.Input != 0 {
-		return response{}, errors.New("Select the HDMI input on the TV, then start playback.")
-	}
-	if _, err := senderArgs(req, "", 0); err != nil {
-		return response{}, err
-	}
 	executable := filepath.Join(c.assets, "woscap-worker")
 	if buildRole == "cli" {
 		// The host binary can exercise the entire protocol in the local smoke test.
@@ -855,42 +884,41 @@ func (c *controller) startWorker(ctx context.Context, who string, req request, b
 		}
 		c.mu.Unlock()
 	}()
+	// A failing startup may still have a live process. Reap it before the
+	// next replacement can acquire streamMu.
+	abort := func() {
+		_ = cmd.Process.Kill()
+		<-done
+		c.worker, c.workerOwner, c.workerDone = nil, "", nil
+		c.workerSession = nil
+	}
 	err = sendJSON(input, workerConfig{Request: req, Peer: who, Browser: browser})
 	_ = input.Close()
 	if err != nil {
-		_ = cmd.Process.Kill()
+		abort()
 		return response{}, err
 	}
 	select {
 	case reply := <-ready:
 		if reply.Error != "" {
+			abort()
 			return response{}, errors.New(reply.Error)
 		}
 		return reply, nil
 	case <-ctx.Done():
 	case <-time.After(5 * time.Second):
 	}
-	_ = cmd.Process.Signal(syscall.SIGTERM)
+	abort()
 	return response{}, errors.New("streaming process did not open its listener")
 }
 
-func (c *controller) stopRunningStream(ctx context.Context, who string) error {
-	c.mu.Lock()
-	running, owner := c.worker != nil, c.workerOwner
-	c.mu.Unlock()
-	if !running {
-		return nil
-	}
-	if owner == who {
-		log.Print("Replacing the running stream with a new one from the same computer.")
-	} else {
-		log.Print("Replacing another computer's running stream with a new one.")
-	}
-	// An empty owner skips the ownership check in stopWorker.
-	return c.stopWorker(ctx, "", nil)
+func (c *controller) stopWorker(ctx context.Context, who string, session []byte) error {
+	c.streamMu.Lock()
+	defer c.streamMu.Unlock()
+	return c.stopWorkerLocked(ctx, who, session)
 }
 
-func (c *controller) stopWorker(ctx context.Context, who string, session []byte) error {
+func (c *controller) stopWorkerLocked(ctx context.Context, who string, session []byte) error {
 	c.mu.Lock()
 	cmd, done, owner := c.worker, c.workerDone, c.workerOwner
 	requested := len(session) == 0 || bytes.Equal(session, c.workerSession)

@@ -29,6 +29,9 @@ func TestReportArgs(t *testing.T) {
 	if args, err := reportArgs("probe hw-encoder"); err != nil || len(args) != 1 || args[0] != "--hw-encoder" {
 		t.Fatalf("got %v %v", args, err)
 	}
+	if args, err := reportArgs("probe checks"); err != nil || len(args) != 1 || args[0] != "--checks" {
+		t.Fatalf("got %v %v", args, err)
+	}
 	if _, err := reportArgs("probe benchmark; rm -rf /"); err == nil {
 		t.Fatal("accepted an unknown option")
 	}

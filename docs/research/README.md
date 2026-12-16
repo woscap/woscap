@@ -32,3 +32,11 @@ Older SSH launchers can send unencrypted media. Use the
 | What limits MJPEG? | [Shared sender](../../tools/diagnostics/jpeg-shared/README.md), [in-process prototype](../../tools/diagnostics/direct-mjpeg/README.md), [frame budget](../../tools/diagnostics/direct-mjpeg/1080p60-budget.md), [TurboJPEG quality](../../tools/diagnostics/turbojpeg-quality/README.md) |
 | Can we reuse unchanged regions? | [JPEG tiles](../../tools/diagnostics/jpeg-tiles/README.md), [shifted-copy replay](jpeg-replay.md), [temporal tiles](../../tools/diagnostics/temporal-tiles/README.md) |
 | What could improve 1440p? | [Codec study](1440p.md), [intra comparisons](../../tools/diagnostics/intra-codecs/README.md), [HTJ2K](../../tools/diagnostics/htj2k/README.md), [JPEG XS](../../tools/diagnostics/jpeg-xs/README.md), [VC-2](../../tools/diagnostics/vc2/README.md) |
+
+## Dated trials
+
+- [Browser playback prototypes and measurements](browser-client-history.md)
+- [Browser pairing design decisions](browser-pairing-history.md)
+- [Beanjar on Bazzite](beanjar-history.md)
+- [Deployment and GPU build history](handoff-history.md)
+- [Initial release candidate and website evidence](initial-release-history.md)

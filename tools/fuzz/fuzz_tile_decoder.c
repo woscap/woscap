@@ -22,7 +22,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         size -= 4;
         if (n > size)
             n = size;
-        // Mirror main.cpp: frames above 1920*1080*3/2 bytes are dropped by reassembly.
+        // Match MAX_PICTURE in apps/paired/web/worker.js.
         if (n && n <= 1920 * 1080 * 3 / 2) {
             int luma, chroma;
             (void)deblock_steps_from_jpeg(data, n, &luma, &chroma);
@@ -38,7 +38,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                     }
                 }
             } else {
-                (void)tile_decoder_full(&t, data, n);
+                (void)tile_decoder_stream_update(&t, data, n, sequence);
             }
         }
         data += n;

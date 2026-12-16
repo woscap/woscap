@@ -19,59 +19,41 @@ the partial commands below only while iterating, and finish with
 
 ## Everyday commands
 
-| Task | Command |
-| --- | --- |
-| See what is out of date on the TV and PC (read-only) | `tools/dev/tv.sh check "$TV_IP"` |
-| Is a stream active? | `tools/dev/tv.sh "$TV_IP" status` |
-| TV logs | `tools/dev/tv.sh "$TV_IP" logs` |
-| Build and install every part | `tools/dev/tv.sh build-install "$TV_IP"` |
-| Run the browser player on the PC | `build/paired/woscap player` |
-| Point the TV's pairing address at the PC's player | On the TV: gear → **Advanced settings** → **Streaming client URL** → development client |
-| Versions | The TV app shows its version under the title; the player shows both in **More**; `tools/dev/tv.sh check "$TV_IP"` compares the installed one with `appinfo.json` |
-| Rebuild only the PC helper and site (needs the Go image: `podman pull docker.io/library/golang:1.26`) | `tools/dev/tv.sh client` |
-| PC-bridge player (older path, needs `tv.sh pair`) | `build/paired/woscap browser "$TV_IP"` |
-| Find TVs on the LAN | `tools/dev/tv.sh discover --named` |
-| Switch HDMI input | `tools/dev/tv.sh "$TV_IP" --set-hdmi 2` |
-| Restart the controller | `tools/dev/tv.sh restart "$TV_IP"` |
-| Undo a `deploy` | `tools/dev/tv.sh rollback "$TV_IP" backup.XXXXXX` |
-| Go tests | `tools/dev/tv.sh test` |
+Run each command as `tools/dev/tv.sh COMMAND`.
 
-Every TV update goes through `tools/dev/tv.sh`. Do not copy files with `scp`
-or run `luna-send` by hand. The scripts take the capture lock, stop an active
-stream, check the installer's result, restart the controller and finish with
-`tv.sh check`. Logs go to `build/paired/tv-logs/`. See the
-[protocol](protocol.md) for authentication and packet formats.
+| Command | Inputs and prerequisites | Output | TV effect |
+| --- | --- | --- | --- |
+| `help` | Bash | Command overview | None |
+| `build-ipk [--ares]` | x86-64 Linux, Podman, Python, Git, ar, `flock` | IPK, checksum and build evidence under `build/tv/paired/`, plus PC helper and site | None |
+| `bootstrap` | Podman and registry access | Local Go image for `client`, `build` and `test container` | None |
+| `client` | Go image, Podman and Python | `build/paired/woscap`, `build/site/` | None |
+| `wavelet-dev TV_IP` | Podman, WASI toolchain, wavelet shader tools and SSH as root | Experimental wavelet senders, paired runtime and player at localhost:45830 | Stops playback and restarts controller |
+| `build` / `capture` | Go image for `build`, webOS SDK and Vulkan headers for native capture | Incremental outputs under `build/paired/` | None |
+| `test [SUITE]` | Host toolchain or Go image as listed in [testing](testing.md) | Suite logs and failure status | None |
+| `check TV_IP` | SSH as root | Installed version, binary comparisons and local builds | Read-only |
+| `TV_IP status` / `TV_IP logs` | Paired helper | Running state or latest sender log | Read-only |
+| `build-install TV_IP` | Build dependencies and SSH as root | Verified IPK and install output | Stops playback and restarts controller |
+| `install TV_IP [IPK]` | SSH as root and existing IPK | Installer log under `build/paired/tv-logs/` | Stops playback and restarts controller |
+| `deploy TV_IP --keep-gpu\|--gpu FILE` | SSH as root, SDK and local encoder dependencies unless using `--no-build` | Backup ID and binary update | Stops playback and restarts controller |
+| `rollback TV_IP BACKUP_ID` | SSH as root, a deploy backup | Restored binaries and new backup | Stops playback and restarts controller |
+| `restart TV_IP` | SSH as root | Controller restart | Stops playback |
+
+Use `tv.sh check "$TV_IP"` before and after updates. Install a full package
+for launcher and service metadata changes. See the [protocol](protocol.md)
+for authentication and packet formats.
 
 ## Build a TV package
 
-`tv.sh build-ipk` needs no TV, SSH key or SDK. It checks the package and writes
-a `.sha256` file beside it:
+Follow the [fresh-checkout build](build.md). Podman caches pinned toolchain
+layers. The builder caches Go objects and modules in `build/tv/`; the separate
+Go container commands cache them in `build/paired/`. Package compilation runs
+with networking disabled after dependency verification.
 
-```sh
-IPK=$(tools/dev/tv.sh build-ipk)
-(cd build/tv/paired && sha256sum -c "$(basename "$IPK").sha256")
-```
-
-The build targets the mixed ARM32 and ARM64 environment of the B5. Verify
-compatibility before trying another model.
-
-The [Containerfile](../tools/tv-build/Containerfile) pins the Go base by digest,
-Debian repositories by date and upstream archives by SHA-256. Podman caches
-these layers. Go downloads and verifies modules using the repository's
-`go.sum`, and [quic-go.sh](../tools/dev/quic-go.sh) applies
-[our quic-go patch](../third_party/quic-go.md) to its release. The
-[Makefile](../tools/tv-build/Makefile) then compiles without network access. It rebuilds the controller, worker,
-probe, capture, GPU shaders and sender, JPEG, PCM, x264 and HTJ2K. The
-matching Linux helper is `build/tv/paired/woscap`; the build copies it to
-`build/paired/woscap` and stages the browser site in `build/site/`, so the PC
-side always matches the package.
-
-The packager normalizes archive order, ownership and timestamps. The build
-checks the app and native service metadata, icons, permissions and ARM
-architectures before reporting success. To check reproducibility, compare
-the IPK hashes from two source trees, including the embedded
-`apps/paired/web/` assets and the probe sources. Outputs stay under
-`build/tv/`; host SDK and sender overrides are ignored.
+Use a separate clean checkout with an empty `build/` for a clean package
+build. To assess reproducibility, compare IPK SHA-256 hashes from two such
+builds of the same revision. The packaged sender is rebuilt from source.
+Its artifact evidence distinguishes package layout checks from B5 acceptance.
+Use the [production dependency map](production-dependencies.md) for build inputs.
 
 ## Install a full IPK
 
@@ -88,10 +70,9 @@ it copies the package to `/tmp` and calls `appInstallService/dev/install`.
 it under `script`. It waits for the installed state and the new version in
 `packageinfo.json`, then restarts the controller.
 
-After an install, nothing old keeps running. The controller is the only
-long-lived process on the TV. The worker, capture program (`woscapd`) and
-encoders are its children, started from the installed files for each stream
-and stopped when it ends.
+After install, verify the running controller and its installed binary with
+`tv.sh check`. The controller is long-lived. The worker, capture program
+(`woscapd`) and encoders start per stream.
 
 Users who install through Homebrew Channel get the same result without a
 script: the updated controller restarts itself when idle, and opening the app
@@ -110,6 +91,27 @@ The B5 rejected 0.2.9 with `FAILED_IPKG_INSTALL`. That attempt kept no
 installer output, so the cause is unknown. Later packages installed. Upgrades
 on the B5 have kept the TV identity and paired peer records. Package updates
 on other firmware versions still need verification.
+
+## Wavelet development
+
+The standard TV package includes both Wavelet senders. Use this shortcut to iterate on Wavelet on an installed development TV.
+
+Build the browser decoder, paired client, TV controller and worker, and both
+wavelet senders, then deploy and start the local player in one command.
+
+```sh
+tools/dev/tv.sh wavelet-dev "$TV_IP"
+```
+
+Use a development TV with woscap installed. The command uses the SDK from the
+TV build image by default. Set `WEBOS_SDK` to use a local ARM32 SDK. It looks
+for the Mali Offline Compiler on PATH and under `build/tools/arm-ps`.
+Set `MALIOC` if yours is elsewhere. The
+[wavelet reproduction notes](../tools/diagnostics/pyrowave-hybrid/README.md#reproduction)
+list the shader inputs. The [browser build notes](#browser-player-assets)
+cover WASI setup. Open [the local player](http://localhost:45830) when the
+command prints its URL. Press Ctrl+C in the player terminal before starting
+another development build.
 
 ## Faster loop: deploy binaries only
 
@@ -148,8 +150,8 @@ role and pairings.
 
 ### webOS SDK for incremental builds
 
-`tv.sh build`, `tv.sh capture` and `deploy` compile on the host
-instead of in the package container. Install the
+Incremental native capture builds use the host SDK. The Go part of
+`tv.sh build` runs in Podman. Install the
 [webOS Brew native SDK](https://www.webosbrew.org/develop/guides/env-setup/)
 and run its `relocate-sdk.sh` after extraction. Set `WEBOS_SDK` to the ARM32
 SDK directory (default: `build/sdk/` in a sibling `woscap` checkout) and

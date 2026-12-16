@@ -1,0 +1,53 @@
+#version 450
+// Each lane owns one column. Carry the four lifting steps in registers
+// while adjacent lanes read the same row. Two pairs of halo on either side.
+layout(local_size_x=16) in;
+layout(std430,binding=0) buffer Shared { int data[]; };
+layout(std430,binding=1) buffer Scratch { int temp[]; };
+layout(push_constant) uniform Pass { int base, pitch, width, height; } p;
+int wrap16(int v) { return bitfieldExtract(v,0,16); }
+int lift(int k, int a, int b) { return (k*(a+b)+8192)>>14; }
+int mirror(int y) { return clamp(min(abs(y),2*p.height-2-abs(y)),0,p.height-1); }
+void main() {
+    int x = int(gl_GlobalInvocationID.x);
+    if (x >= p.width) return;
+    int base = p.base+x;
+    int first = int(gl_WorkGroupID.y)*16;
+    int low = (p.height+1)/2;
+    int last = min(first+16,low);
+    int a=0,b=0,c=0;
+#ifdef INVERSE
+    int d=0;
+#else
+    int s=data[base+mirror(2*first-4)*p.pitch];
+#endif
+    for (int i=first-2; i<last+2; i++) {
+#ifdef INVERSE
+        int s=temp[base+(mirror(2*i)/2)*p.pitch];
+        int next=temp[base+(low+mirror(2*i+1)/2)*p.pitch];
+        int bi=wrap16(s-lift(7266,d,next));
+        int ap=wrap16(d-lift(14466,b,bi));
+        int sp=wrap16(b-lift(-868,a,ap));
+        int dp=wrap16(a-lift(-25987,c,sp));
+        int row=2*(i-2);
+        if (i>=first+2) {
+            data[base+row*p.pitch]=c;
+            if (row+1<p.height) data[base+(row+1)*p.pitch]=dp;
+        }
+        d=next; b=bi; a=ap; c=sp;
+#else
+        int d=data[base+mirror(2*i+1)*p.pitch];
+        int next=data[base+mirror(2*i+2)*p.pitch];
+        int ai=wrap16(d+lift(-25987,s,next));
+        int bi=wrap16(s+lift(-868,a,ai));
+        int cp=wrap16(a+lift(14466,b,bi));
+        int dp=wrap16(b+lift(7266,c,cp));
+        int row=i-1;
+        if (row>=first && row<last) {
+            temp[base+row*p.pitch]=dp;
+            if (row+low<p.height) temp[base+(row+low)*p.pitch]=cp;
+        }
+        s=next; a=ai; b=bi; c=cp;
+#endif
+    }
+}

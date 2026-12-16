@@ -21,7 +21,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < secs * 60; ++i) {
         const int k = (i / n) % 2 ? n - 1 - i % n : i % n;  // ping-pong
         const unsigned char *fr = frames + (size_t)k * F;
-        tile_sender_submit(s, fr, fr + (size_t)W * H, W, W);
+        tile_sender_submit(s, fr, fr + (size_t)W * H, W, W, 0);
         t.tv_nsec += 16666667; if (t.tv_nsec >= 1000000000) { t.tv_nsec -= 1000000000; ++t.tv_sec; }
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL);
     }

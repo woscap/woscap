@@ -1,10 +1,10 @@
 # Building woscap
 
-Everything builds in containers, so the PC needs very little.
+The full TV package builds in Podman and includes the launch app, controller, capture and senders, including both Wavelet modes.
 
 ## Requirements
 
-**PC:** x86-64 Linux with Bash, Podman, Python 3 and `flock` (util-linux,
+**PC:** x86-64 Linux with Bash, Podman, Python 3, Git, GNU binutils and `flock` (util-linux,
 usually preinstalled). The first build downloads its toolchain, so it needs
 internet access.
 
@@ -23,7 +23,13 @@ tools/dev/tv.sh build-ipk
 
 This builds every part from the same source: the TV package
 (`build/tv/paired/*.ipk`, printed at the end), the PC helper
-(`build/paired/woscap`) and the browser player site (`build/site/`).
+(`build/paired/woscap`) and the browser player site (`build/site/`). The
+IPK has a `.sha256` checksum and a `.build.json` record with the source
+revision, working tree status, component digests and package validation result.
+An IPK layout pass leaves hardware validation pending.
+
+Run [local checks](testing.md) before installing. For PC-only iteration, run
+`tools/dev/tv.sh bootstrap` once, then `tools/dev/tv.sh client`.
 
 Without SSH access, install the printed IPK through Homebrew Channel.
 
@@ -44,27 +50,6 @@ does the same once no stream is playing.
 To see whether the TV and PC are up to date, run
 `tools/dev/tv.sh check "$TV_IP"`.
 
-## Watch
-
-On the TV, open woscap and choose **Pair a device**. Type the address it shows
-into Chrome and enter the three words. The TV sends the browser to the
-published client at [woscap.github.io](https://woscap.github.io/). Details are
-in the [user guide](guide.md#install-and-pair).
-
-To test the client from your own build instead, run it on the PC:
-
-```sh
-build/paired/woscap player
-```
-
-Then on the TV select the gear in the top-right corner, and under
-**Streaming client URL** choose **Use local development client (localhost:45830)**.
-
-The TV app shows its version next to its title. The client shows its own
-version and the TV's at the bottom of the **More** menu, and says when they
-differ.
-
----
-
-For faster development loops, encoder builds, the install internals and
-troubleshooting, see [development](development.md).
+Follow the [user guide](guide.md) for pairing and playback, and the
+[development guide](development.md) for local browser hosting, faster
+iteration and recovery.

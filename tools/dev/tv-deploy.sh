@@ -9,6 +9,7 @@ usage() {
     cat <<'USAGE'
 Usage:
   tv.sh deploy TV_IP (--gpu FILE | --keep-gpu) [--no-build] [--dry-run]
+  tv.sh deploy TV_IP --wavelet DIR [--dry-run]
   tv.sh install TV_IP [IPK] [--no-restart] [--dry-run]
   tv.sh restart TV_IP [--dry-run]
   tv.sh rollback TV_IP BACKUP_ID [--dry-run]
@@ -19,7 +20,9 @@ deploy    Development shortcut: rebuild and upload only the paired runtime,
           tv.sh build-install TV_IP to update every part. Choose the GPU
           sender explicitly: --gpu FILE uploads one built for the same capture
           revision, --keep-gpu leaves the TV's. --no-build uploads the
-          existing outputs.
+          existing outputs. --wavelet DIR instead uploads only the
+          experimental senders pyro-shared and pyro-1440p from DIR with the existing controller and worker builds,
+          and leaves capture and every other encoder alone.
 install   Install a full IPK (default: the one tv.sh build-ipk made for
           appinfo.json's version), wait for the installer's result, then
           restart the controller. tv.sh build-install TV_IP builds and installs.
@@ -44,6 +47,7 @@ shift 2
 [[ "$mode" =~ ^(deploy|install|restart|rollback)$ ]] || { usage >&2; exit 2; }
 backup=
 gpu=
+wavelet=
 ipk=
 build=true
 keep_gpu=false
@@ -78,6 +82,12 @@ while (( $# )); do
         --keep-gpu) [[ "$mode" == deploy ]] || { usage >&2; exit 2; }; keep_gpu=true ;;
         --dry-run) dry_run=true ;;
         --no-restart) [[ "$mode" == install ]] || { usage >&2; exit 2; }; restart=false ;;
+        --wavelet)
+            [[ "$mode" == deploy && $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
+            wavelet=$2
+            build=false
+            shift
+            ;;
         --gpu)
             [[ "$mode" == deploy && $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
             gpu=$2
@@ -95,6 +105,10 @@ build_all() {
 }
 
 if [[ "$mode" == deploy ]]; then
+    if [[ -n "$wavelet" ]]; then
+        [[ -z "$gpu" ]] || { echo "--wavelet does not replace the GPU H.264 sender." >&2; exit 2; }
+        keep_gpu=true
+    fi
     if [[ -z "$gpu" && "$keep_gpu" == false ]] || [[ -n "$gpu" && "$keep_gpu" == true ]]; then
         echo "Choose the GPU sender: --gpu FILE, or --keep-gpu to leave the TV's. See docs/handoff.md#builds." >&2
         exit 2
@@ -115,6 +129,10 @@ if [[ "$mode" == deploy ]]; then
     if [[ -n "$gpu" ]]; then
         sources+=("$gpu")
         targets+=(bin/gpu-shared)
+    fi
+    if [[ -n "$wavelet" ]]; then
+        sources=("${sources[@]:0:2}" "$wavelet"/pyro-{shared,1440p})
+        targets=("${targets[@]:0:2}" bin/pyro-{shared,1440p})
     fi
     if "$dry_run"; then
         printf 'TV %s\n' "$tv"

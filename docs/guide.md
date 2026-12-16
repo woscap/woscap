@@ -61,7 +61,8 @@ before opening a screen with personal information.
 - **Input:** the input menu in the top bar switches the TV immediately.
 - **More:** **Stats for nerds** shows the actual frame rate and delay.
   **TV panel off** turns off the panel while you stream. **Save event log**
-  saves a log to attach to bug reports. The menu ends with the player's and the
+  saves a log to attach to bug reports. **Diagnostic tool** tries each encoder
+  on your TV, shows which ones work and helps you file a report. The menu ends with the player's and the
   TV's versions, and says when they differ.
 
 ## Troubleshooting

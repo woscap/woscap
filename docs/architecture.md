@@ -50,7 +50,7 @@ WebTransport on UDP 45823.
 | Worker `woscap-worker` | `apps/paired/` (`-tags tvworker`) | TV, ARM64, one per stream | QUIC media server, capture lock, launches capture, encoder and PCM sender, relays their packets |
 | Capture `woscapd` | `apps/tv/capture/` | TV, ARM32 native Luna service | Loads LG's 32-bit `libvtcapture.so.1`, copies NV12 frames into the shared ring or GPU input planes. `capture-1440p.so` adds the 4K→1440p downscale |
 | Encoders | `tools/diagnostics/{jpeg-shared,x264-shared,gpu-mpeg2,htj2k}` | TV; GPU sender is ARM32 (32-bit `libmali.so`), the rest ARM64 | Read the ring, encode, send framed UDP to the worker |
-| PCM sender | `tools/diagnostics/jpeg-shared` | TV, ARM64 | Captures audio and sends raw PCM packets |
+| PCM sender | `apps/tv/audio/` | TV, ARM64 | Captures audio and sends raw PCM packets |
 | webOS app | `apps/tv/webos-app/` | TV launcher | Pairing screen, setup check, boot hook (`startup.sh` → `manage.sh boot`) |
 
 The Go code is one module built three ways. Build tags select the role
@@ -138,7 +138,7 @@ sequenceDiagram
   participant E as Encoder
   participant P as Capture
   B->>K: authenticated WebTransport start (Auto)
-  K->>K: stop current stream and validate request
+  K->>K: validate request, serialize replacement, stop current stream
   K->>W: spawn worker with browser media ticket
   K-->>B: media endpoint and ticket
   B->>W: WebTransport connect and ticket
@@ -153,9 +153,11 @@ sequenceDiagram
   W->>W: stop children, release lock, exit
 ```
 
-- **One stream.** The TV runs one stream at a time. A start from any paired
-  computer stops the running stream before the replacement is validated.
-  Even a rejected request can interrupt playback. See the [release review](release-review.md).
+- **One stream.** Native and browser starts share request validation. A rejected
+  start leaves playback intact. Valid starts and explicit stops serialize at
+  the controller. Each accepted start replaces the previous stream once it
+  acquires the lock. An unsuccessful launch leaves the controller idle after
+  cleanup. The previous session is lost once stopped.
 - **Capture lock.** Only one capture may run at a time. The worker, and
   every deploy, install or restart, takes
   `/var/lib/webosbrew/woscap/.capture-test.lock`. Deploys, installs and
@@ -176,55 +178,21 @@ sequenceDiagram
 - **Logs.** The controller keeps the latest stream's sender log. Read it with
   `tools/dev/tv.sh TV_IP logs`.
 
-### Encoders
-
-The browser exposes adaptive JPEG tiles, GPU H.264 and fixed MJPEG.
-The CLI also supports the experimental codecs below. The worker maps each to a sender
-binary (`senderFilename` in `apps/paired/media.go`).
-
-| Codec | Binary | Notes |
-| --- | --- | --- |
-| MJPEG fixed / adaptive / Huffman / tiles / adaptive tiles (IDs 1–5) | `jpeg-shared` | libjpeg-turbo, ARM64, worker threads |
-| 1080p30 / 1080p60 H.264 software (IDs 6, 8) | `x264-shared` | libx264 through FFmpeg or directly |
-| 1080p60 H.264 GPU (ID 9) | `gpu-shared` | Vulkan compute on the Mali-G57 does motion search, transforms and reconstruction. CPU threads write CAVLC. See [the GPU encoder README](../tools/diagnostics/gpu-mpeg2/README.md) |
-| HTJ2K (ID 7) | `htj2k-shared` | Experimental |
-| 1440p30 H.264 / MJPEG (IDs 10, 11) | `x264-1440p`, `jpeg-1440p` | Fed by `capture-1440p.so` |
-
-The TV's hardware H.264 encoder (720p only) is not used in paired mode. See
-[b5-media-inventory.md](b5-media-inventory.md).
-
-## In the browser
-
-The static player lives in `apps/paired/web/` and can be hosted on the
-published site or served locally with `woscap player`.
-
-- **Controls.** The page pairs or signs in directly to the TV, sends remote
-  and playback commands, and shows status and diagnostics.
-- **Video.** A module worker reassembles media, decodes JPEG tiles with
-  WebAssembly or H.264 with WebCodecs, and draws with WebGL2. The renderer
-  provides deblocking, bicubic scaling and FSR 1.
-- **Audio.** PCM passes through a shared ring to an AudioWorklet.
-- **Development bridge.** `woscap browser TV_IP` retains a native connection
-  to the TV and relays media over WebTransport for local browser testing.
-  The CLI and bridge remain available; the SDL desktop application has
-  been removed.
-
-See [browser playback](browser-client.md) and [browser pairing](browser-pairing.md).
+See the [wire protocol](protocol.md) for codec IDs, the
+[production dependency map](production-dependencies.md) for encoder and capture
+interfaces, and the [browser media pipeline](browser-client.md) for decoding.
+[Compatibility](compatibility.md) is the plan for other TV models and for players and
+TVs of different versions.
 
 ## Security model
 
-- **Identities.** Native CLI peers use Ed25519 keys with mutual key pinning.
-  Browsers use P-256 keys and verify TV-signed transport certificate hashes
-  over WebTransport.
-- **Pairing.** The user opens **Pair a device** on the TV, which shows three
-  words. A three-message CPace exchange, bound to the TLS exporter, proves that
-  both sides know the words and pins both keys. The window lasts two minutes
-  and allows five attempts. The words are never sent. Browser pairing uses its WebTransport transcript
-  binding; see the browser pairing design.
-- **Authorization.** Only pinned clients can use control commands. A started
-  stream's UDP port accepts only the requesting client's key. Developers use
-  root SSH separately for updates.
-- Protocol details: [Paired protocol version 1](protocol.md).
+Native peers pin Ed25519 keys and use CPace bound to the TLS exporter at
+pairing. The browser pins TV-signed short-lived transport certificates and
+uses its own P-256 identity bound to its origin. Native media authenticates the
+requesting peer key, and browser media requires a single-use ticket and matching
+origin. Root SSH and the local Unix socket form separate management boundaries.
+See [native protocol](protocol.md), [browser pairing](browser-pairing.md) and
+[security review](security-review.md).
 
 ## Repository map
 

@@ -7,37 +7,7 @@ reasons are under [Decisions](#decisions).
 [browser-client.md](browser-client.md) has the product proposal and the
 results from the PC-bridge prototype.
 
-## Goal
-
-A browser pairs with the TV once and then streams from it directly. It needs
-no helper on the PC, no account and no certificate installation. After
-pairing, the browser has the same rights as a natively paired computer:
-playback, the remote, the pointer, inputs and the panel. Pairing needs
-someone at the TV with the remote. The TV owner can revoke a browser at any
-time.
-
-The PC bridge (`woscap browser`) stays as the development path.
-Its link token keeps working for that mode only.
-
-## What the user does
-
-1. Open the player page (the release site, or its installed PWA). If this
-   browser has paired before, the page signs in to the saved TV and stops
-   here. A sign-in also downloads the TV's certificate schedule for the next
-   three months.
-2. Otherwise the page says: open woscap on the TV and choose
-   **Pair a device**.
-3. The TV shows three words and a table of where to open it: per network,
-   its own name (`http://tv-eth0.local`), its IP address and the network
-   ("Built-in Ethernet (eth0)"). The user may open that address before
-   choosing **Pair a device**: it waits, and continues by itself.
-4. That address answers with a redirect to the player page. The redirect
-   carries the TV's address and the hashes of the certificates the TV serves
-   now. It carries no secret.
-5. The page asks for the three words, pairs, and signs in.
-
-Native and browser pairing share the same words and the same pairing window.
-The first successful pairing of either kind closes the window.
+For installation and pairing steps, see the [user guide](guide.md).
 
 ## Why certificate pinning needs pairing
 
@@ -233,6 +203,12 @@ the bridge's events. They share `browser_shared.go`. The owner string is
 `browser:ID`, so the one-stream rule and `stopRunningStream` treat browsers
 like computers. Leaving the page stops a stream it owns.
 
+`ready` lists optional operations in `features`, and the page offers only those.
+`report` is the first: it stops the browser's own stream and runs the
+[diagnostic](tv-capabilities.md#built-so-far). The TV answers with
+`{"state":"report","report":{"state":…,"step":…,"text":…,"error":…}}` events until the
+inner `state` is `done` or `failed`.
+
 `start` runs a worker with a single-use 32-byte media ticket, and the reply
 names the media port. The worker serves WebTransport on UDP 45823 with the
 current certificate, accepts the first session from the paired origin that
@@ -252,97 +228,4 @@ signed in yet, 3 s to start pairing or sign-in.
   browser's sessions at once and stops a stream it owns.
 - **In the page:** **Forget TV** sends `unpair`, then deletes the saved TV.
 
-## Files
-
-- `apps/paired/transport.go`: certificate schedule and store.
-- `apps/paired/browser_tv.go`: redirect, control endpoint, pairing, sign-in
-  and controls. `browser_media.go`: the worker's media endpoint.
-- `apps/paired/web/tvlink.js`: the browser side of pairing and sign-in, and
-  the saved TV. `web/cpace.js`: the CPace initiator. `web/worker.js`: the
-  "tv" mode next to the bridge mode.
-- `apps/paired/web/vendor/noble.js`: noble-curves 2.5.0 and noble-hashes
-  2.5.0 (MIT), bundled with esbuild 0.28.2. To rebuild it, install exactly
-  those versions from npm, check the tarballs' SHA-256 against
-  `42afa067…079` (curves) and `6987ee3d…55e` (hashes), and bundle an entry
-  that re-exports only `ristretto255`, `ristretto255_hasher` and `ed25519`
-  from `@noble/curves/ed25519.js`, `sha512` and `sha256` from
-  `@noble/hashes/sha2.js`, and `hmac` from `@noble/hashes/hmac.js`, as an
-  ES module. Keep the header comment.
-
-## Tests
-
-- `go test ./...` in `apps/paired`: `TestTransportSchedule`,
-  `TestBrowserPairSignInAndForget`, `TestBrowserRefusals`,
-  `TestBrowserCallback`, `TestVerifyP1363` and `TestBrowserMediaSession`.
-  The test client pins hashes the way a browser does.
-- `node --test apps/paired/webtest/`: CPace against the draft's test
-  vectors.
-- Headless Chrome (2026-12-12), against a local controller and against
-  Beanjar: redirect, wrong words, pairing, silent sign-in after reload, a
-  second TV replacing the saved one, Forget on the TV and in the page, and
-  an MJPEG stream from the VM's UI capture. Beanjar forwards only TCP, so
-  `tools/dev/beanjar.sh` gives the host's loopback the VM's address,
-  10.0.2.15, until reboot, and relays TCP 45822 (to the VM's port 80) and
-  UDP 45821 and 45823 from it with `tools/dev/beanjar-relay.py`. Open
-  `http://10.0.2.15:45822` on the host; the VM shows the address without a
-  port.
-- Still to do:
-  - on the B5, through `tools/dev/tv.sh`: H.264 with WebTransport media in
-    the worker against native QUIC, with motion: worker CPU,
-    capture-to-sent, losses. Check the size of the TV binaries.
-  - Firefox; certificate rollover with a fake clock in a real browser;
-    fuzzing the browser ops' JSON (`fuzz_security_test.go` has the pattern).
-
-## Decisions
-
-Rejected alternatives, so later sessions need not reopen them:
-
-- **Serve the player from the TV.** A plain-HTTP page is not a secure
-  context (no WebCodecs, no Web Crypto keys), and HTTPS with a self-signed
-  certificate shows the browser's warning.
-- **A link with a secret, or certificates embedded in the site.** The link
-  travels over plain HTTP, and shared certificates have no binding to the
-  TV, so the page would need its own encryption layer. CPace over words on
-  the TV's screen gives the binding without one.
-- **QR code and an approval code on both screens** (the earlier proposal).
-  Needed a camera or a typed link, and a second confirmation step on the TV.
-- **WebRTC.** Needs signalling, SCTP with its own congestion control, and
-  pion on the TV. WebTransport carries the existing framing unchanged.
-- **Port 80 or 443, and mDNS names.** Privileged ports, a TLS warning on
-  443, and mDNS support varies by router and client.
-
-## Open decisions
-
-1. **Release origin and hosting.** The release origin is `https://woscap.github.io`. The page needs COOP and COEP for
-   `SharedArrayBuffer`, and a strict CSP. GitHub Pages cannot set headers,
-   but a service worker can (the coi-serviceworker approach), with a
-   `<meta>` CSP. Limits: no service workers in Firefox private windows, and
-   a hard reload bypasses the worker until the next reload; the page must
-   then reload once or explain, not loop. A host with real headers avoids
-   both. A `USER.github.io` origin is shared by every Pages project of that
-   account, so use a custom domain or a dedicated account. Changing the
-   origin later means pairing every browser again.
-2. **Chrome's local network access permission.** Chrome 142 and later may
-   ask before a public origin connects to a private address. Test it with
-   WebTransport from the release origin and word the help text for it. The
-   same permission would let an HTTPS page `fetch` the plain-HTTP redirect
-   directly, a possible later shortcut for Chrome only.
-3. **TV name.** "woscap" plus the identity's fingerprint prefix, as now,
-   or the webOS device name.
-
-## Security review checklist
-
-- Each signature has its own label, so none can be reused in another
-  context.
-- The CPace channel identifier covers the origin and the pinned hashes, and
-  the sign-in transcript covers the origin, the TV identity, the pins, the
-  browser key and fresh nonces from both sides.
-- The words never leave the TV's screen and are never logged; the redirect
-  carries no secret.
-- Pairing needs the remote on the TV, is limited in time and attempts, and
-  closes after the first success.
-- No op other than `pair`, `hello`, `auth` and `media` runs before sign-in.
-- Every pinned hash is checked against the TV's own schedule. A certificate
-  never lasts more than 14 days.
-- The media ticket is single use and bound to the paired origin.
-- Native pairing and its guarantees are unchanged.
+See [testing](testing.md) and the [security review](security-review.md) for validation and open questions.

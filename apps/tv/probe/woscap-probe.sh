@@ -1,20 +1,30 @@
 #!/bin/sh
-# TV report, probe level: read-only facts about this TV for docs/tv-capabilities.md.
+# TV report for docs/tv-capabilities.md: facts about this TV and, with
+# --checks, which of woscap's encoders and capture methods work on it.
 #
-#   woscap-probe [--hw-encoder]
+#   woscap-probe [--checks] [--hw-encoder]
 #
 # Writes the report to stdout. The controller runs it (the "report" operation)
 # and keeps its output while it runs, so a section that hangs the TV is named
 # in the next report. WOSCAP_PROBE_SKIP lists sections to skip.
 #
-# Rules: nothing here changes the TV, submits GPU work, opens a capture device
-# or encodes. No serial numbers, MAC or IP addresses, network or device names.
+# Rules: nothing here changes the TV. Without --checks nothing submits GPU
+# work, opens a capture device or encodes. With it, each installed encoder and
+# capture method runs for a few seconds, as it would for a stream. The TV's own
+# hardware encoder never runs (docs/tv-capabilities.md). No serial numbers, MAC or IP addresses, network or device names.
 bin=$(cd "$(dirname "$0")" && pwd)
 app=$(dirname "$bin")
 service=$(dirname "$(dirname "$app")")/services/org.webosbrew.woscap.service
 helper=$bin/tv-probe
+worker=$bin/woscap-worker
 hw_encoder=0
-[ "$1" = "--hw-encoder" ] && hw_encoder=1
+checks=0
+for option; do
+    case $option in
+        --hw-encoder) hw_encoder=1 ;;
+        --checks) checks=1 ;;
+    esac
+done
 
 limit() {
     if command -v timeout >/dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi
@@ -176,9 +186,44 @@ hw_encoder() {
     probe v4l2
 }
 
+# Each check is its own section, so one that hangs the TV is named and then
+# skipped. The last line a check prints is its result.
+check() { # section label worker-check
+    result="not checked: an earlier run did not finish this check"
+    checked=$3
+    run "$1" run_check
+    summary="$summary$2: $result
+"
+}
+
+run_check() {
+    if [ "$checked" = h264-gpu ]; then
+        # The shaders give a wrong picture, without any error, on a GPU that
+        # lacks these features, so never start them there.
+        driver=
+        [ -e /usr/lib/libmali.so ] &&
+            driver=$(limit 30 "$helper" vulkan /usr/lib/libmali.so 2>/dev/null | sed -n 's/^ *gpu_h264: //p' | head -n 1)
+        case $driver in
+            "requirements met"*) ;;
+            "") result="unsupported: no usable Vulkan driver" ;;
+            *) result=$driver ;;
+        esac
+        case $result in unsupported*) echo "result: $result"; return ;; esac
+    fi
+    output=$(WOSCAP_CAPTURE_EXECUTABLE="${WOSCAP_CAPTURE_EXECUTABLE:-$service/woscapd}" \
+        limit 40 "$worker" check "$bin" "$checked" 2>&1)
+    printf '%s\n' "$output"
+    result=$(printf '%s\n' "$output" | sed -n 's/^result: //p' | tail -n 1)
+    [ -n "$result" ] || result="failed: the check ended without a result"
+}
+
+print_summary() {
+    printf '%s' "$summary"
+}
+
 echo "woscap-report 1"
 printf 'created: %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-printf 'level: probe%s\n' "$([ "$hw_encoder" = 1 ] && echo ', hardware encoder')"
+printf 'level: probe%s%s\n' "$([ "$checks" = 1 ] && echo ', checks')" "$([ "$hw_encoder" = 1 ] && echo ', hardware encoder')"
 run identity identity
 run environment environment
 run cpu cpu
@@ -188,4 +233,15 @@ run capture capture
 run audio audio
 run network network
 [ "$hw_encoder" = 1 ] && run hw-encoder hw_encoder
+if [ "$checks" = 1 ]; then
+    summary=
+    check check-hdmi-capture "HDMI capture" hdmi
+    check check-ui-capture "TV interface capture" ui
+    check check-jpeg-tiles "JPEG tiles 1080p60" jpeg-tiles
+    check check-mjpeg "MJPEG 1080p60" mjpeg
+    check check-h264-software "H.264 1080p60 (CPU)" h264-software
+    # Last: the only check that uses the GPU.
+    check check-h264-gpu "H.264 1080p60 (GPU)" h264-gpu
+    run summary print_summary
+fi
 printf '\n[end]\n'

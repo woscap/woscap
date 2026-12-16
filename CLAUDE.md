@@ -1,7 +1,7 @@
 # Instructions for Claude sessions
 
-Start with `docs/handoff.md` ("Start here"). `docs/architecture.md` describes the parts
-of the system and how they connect. Several sessions share this workspace and most work
+Use `docs/development.md` for commands and `docs/handoff.md` for dated test evidence.
+`docs/architecture.md` describes the parts of the system and how they connect. Several sessions share this workspace and most work
 is uncommitted, so check `git status --short` before editing.
 
 ## Read the GPU documentation before any GPU work
@@ -73,7 +73,7 @@ are in `docs/build.md` and `docs/development.md`.
 - If an install fails, quote the installer lines the script prints and keep the log from
   `build/paired/tv-logs/`. Do not retry blindly.
 - Record a new installed version, or a change to the accepted GPU sender, in
-  `docs/handoff.md` ("Start here" and "Builds").
+  `docs/handoff.md`, with the source revision, artifact hash, model and firmware.
 
 ## Working with the TV
 

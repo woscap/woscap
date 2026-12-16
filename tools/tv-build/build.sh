@@ -15,6 +15,7 @@ image=$(<"$out/image.id")
 run=(podman run --rm --pull=never --userns=keep-id --security-opt label=disable
      -v "$root/apps/paired:/src/apps/paired:ro" -v "$root/apps/tv:/src/apps/tv:ro"
      -v "$root/third_party:/src/third_party:ro" -v "$root/tools:/src/tools:ro"
+     -v "$root/LICENSE:/src/LICENSE:ro" -v "$root/licenses:/src/licenses:ro"
      -v "$out:/src/build" -w /src -e HOME=/tmp -e GOCACHE=/src/build/cache
      -e GOMODCACHE=/src/build/modules)
 "${run[@]}" "$image" sh -ec 'tools/dev/quic-go.sh && cd apps/paired && go mod download && go mod verify' >&2
@@ -33,4 +34,6 @@ mkdir -p "$root/build/paired"
 cp -f "$out/paired/woscap" "$root/build/paired/woscap.new"
 mv -f "$root/build/paired/woscap.new" "$root/build/paired/woscap"
 python3 "$root/tools/release/build-site.py" >&2
-printf '%s/paired/%s\n' "$out" "${ipk##*/}"
+package="$out/paired/${ipk##*/}"
+python3 tools/tv-build/evidence.py "$package"
+printf '%s\n' "$package"

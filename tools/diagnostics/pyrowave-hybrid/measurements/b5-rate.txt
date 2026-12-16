@@ -1,0 +1,59 @@
+# 5/3 mode 2. tv-rolling = previous controller, tv = motion-aware. Scenes piped from RAM except game1 file.
+tv-rolling held
+180 frames wave=53 bytes=180409.2 peak=354632 over=99 skip=47.49% predict=45.37% gpu=22.051 cpu=8.093 latency=38.742 fps=44.03
+tv-rolling pan
+180 frames wave=53 bytes=186289.7 peak=715020 over=88 skip=55.02% predict=28.85% gpu=21.670 cpu=7.416 latency=38.260 fps=44.71
+tv-rolling pause
+180 frames wave=53 bytes=109224.7 peak=474140 over=95 skip=64.59% predict=6.27% gpu=12.598 cpu=4.381 latency=23.206 fps=73.52
+tv-rolling game1 file
+180 frames wave=53 bytes=124907.5 peak=163130 over=129 skip=58.24% predict=3.36% gpu=12.829 cpu=4.659 latency=24.034 fps=76.58
+tv held
+180 frames wave=53 bytes=27863.1 peak=290488 over=6 skip=95.29% predict=2.27% gpu=21.454 cpu=2.867 latency=36.988 fps=46.07
+tv pan
+180 frames wave=53 bytes=87595.4 peak=307056 over=39 skip=82.06% predict=5.73% gpu=21.458 cpu=4.425 latency=36.942 fps=45.99
+tv pause
+180 frames wave=53 bytes=88583.1 peak=169380 over=91 skip=69.70% predict=3.88% gpu=12.694 cpu=3.849 latency=22.681 fps=74.41
+tv game1 file
+180 frames wave=53 bytes=123261.0 peak=149422 over=129 skip=58.54% predict=3.37% gpu=12.771 cpu=5.099 latency=24.315 fps=75.69
+# frame sizes, excluding frame 0 from p95 and max
+old held mean 180409 p95 335774 max 354632@153 last60 182413 step 3.9
+old pan mean 186289 p95 348984 max 715020@61 last60 171531 step 4.2
+old pause mean 109224 p95 245588 max 474140@108 last60 127795 step 11.0
+old game mean 124907 p95 160302 max 163130@110 last60 124953 step 10.2
+new held mean 27862 p95 115980 max 219490@36 last60 19204 step 4.0
+new pan mean 87595 p95 196248 max 307056@60 last60 43443 step 4.0
+new pause mean 88583 p95 148338 max 169380@108 last60 124100 step 11.0
+new game mean 123260 p95 146350 max 149422@63 last60 123526 step 10.2
+# bench-tv.sh, final build
+12 frames wave=97 bytes=108709.5 peak=109574 over=0 skip=0.00% predict=0.00% gpu=13.407 cpu=5.236 latency=25.340 fps=70.03
+12 frames wave=97 bytes=64282.5 peak=110304 over=0 skip=75.07% predict=3.85% gpu=13.668 cpu=4.327 latency=25.807 fps=67.16
+1080p 97 mode=0
+180 frames wave=97 bytes=109226.3 peak=110276 over=0 skip=0.00% predict=0.00% gpu=13.624 cpu=2.762 latency=25.519 fps=72.68
+1080p 97 mode=1
+180 frames wave=97 bytes=77607.2 peak=108736 over=0 skip=81.39% predict=0.00% gpu=13.584 cpu=3.209 latency=25.539 fps=72.76
+1080p 97 mode=2
+180 frames wave=97 bytes=60831.3 peak=110304 over=0 skip=81.39% predict=4.18% gpu=13.589 cpu=2.994 latency=25.478 fps=72.86
+1080p 97 tv feedback
+180 frames wave=97 bytes=124399.2 peak=125998 over=117 skip=0.00% predict=0.00% gpu=13.595 cpu=2.981 latency=25.427 fps=72.86
+fb9e338e7b30af8016cb8a0747e31c0cd411fa72566d9162df75c6c230562a55  test.pwh
+1080p 97 scalar feedback
+180 frames wave=97 bytes=124399.2 peak=125998 over=117 skip=0.00% predict=0.00% gpu=13.591 cpu=2.949 latency=25.521 fps=72.87
+fb9e338e7b30af8016cb8a0747e31c0cd411fa72566d9162df75c6c230562a55  test.pwh
+1440p 97 feedback
+90 frames wave=97 bytes=167204.4 peak=172534 over=69 skip=0.00% predict=0.00% gpu=22.988 cpu=3.962 latency=43.335 fps=43.04
+12 frames wave=53 bytes=118331.8 peak=119338 over=0 skip=0.00% predict=0.00% gpu=12.635 cpu=4.900 latency=23.754 fps=71.65
+12 frames wave=53 bytes=77085.0 peak=119872 over=0 skip=74.24% predict=3.71% gpu=12.405 cpu=5.297 latency=24.169 fps=72.60
+1080p 53 mode=0
+180 frames wave=53 bytes=118914.3 peak=120132 over=0 skip=0.00% predict=0.00% gpu=12.780 cpu=2.791 latency=23.895 fps=77.23
+1080p 53 mode=1
+180 frames wave=53 bytes=88650.1 peak=118304 over=0 skip=80.50% predict=0.00% gpu=12.833 cpu=3.359 latency=23.982 fps=76.77
+1080p 53 mode=2
+180 frames wave=53 bytes=73882.1 peak=119872 over=0 skip=80.50% predict=4.02% gpu=12.798 cpu=3.301 latency=23.952 fps=77.07
+1080p 53 tv feedback
+180 frames wave=53 bytes=124743.7 peak=125974 over=120 skip=0.00% predict=0.00% gpu=12.827 cpu=2.910 latency=23.941 fps=77.11
+9f0060812920f6ed0fd4470e6640aa59e405f88039f9b4f2a117c655cf3d8c5a  test.pwh
+1080p 53 scalar feedback
+180 frames wave=53 bytes=124743.7 peak=125974 over=120 skip=0.00% predict=0.00% gpu=12.769 cpu=2.869 latency=23.830 fps=77.06
+9f0060812920f6ed0fd4470e6640aa59e405f88039f9b4f2a117c655cf3d8c5a  test.pwh
+1440p 53 feedback
+90 frames wave=53 bytes=168481.0 peak=188800 over=70 skip=0.00% predict=0.00% gpu=21.344 cpu=3.936 latency=40.004 fps=46.14

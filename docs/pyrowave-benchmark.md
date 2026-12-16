@@ -1,5 +1,11 @@
 # PyroWave on the LG B5
 
+The later [hybrid encoder experiment](../tools/diagnostics/pyrowave-hybrid/README.md)
+reached 77 fps at 1080p and 46 fps at 1440p on synthetic input using a
+modified 5/3 shader, scalar quantization and CPU rANS. It uses a separate
+bitstream and a soft rate target. The timings below cover the original
+PyroWave format.
+
 The 1080p round trip took about 52 ms per picture, above the 16.7 ms
 budget for 60 fps. This test excluded capture, transport and display.
 

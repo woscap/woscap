@@ -12,7 +12,7 @@ import (
 // Codecs the browser player can decode: GPU H.264 through WebCodecs, and
 // fixed MJPEG and adaptive JPEG tiles through its WebAssembly JPEG decoder
 // (web/tiles.js).
-var browserCodecs = map[string]bool{"h264-gpu-60": true, "mjpeg": true, "mjpeg-tiles-adaptive": true}
+var browserCodecs = map[string]bool{"h264-gpu-60": true, "mjpeg": true, "mjpeg-tiles-adaptive": true, wavelet: true, wavelet1440p: true}
 
 type browserMessage struct {
 	Op      string `json:"op"`
@@ -22,6 +22,9 @@ type browserMessage struct {
 	Quality int    `json:"quality,omitempty"`
 	Audio   bool   `json:"audio,omitempty"`
 	Button  string `json:"button,omitempty"`
+
+	CaptureTiming bool `json:"captureTiming,omitempty"`
+
 	// Pointer position in the TV's 1920x1080 UI coordinates, or a click.
 	X     int  `json:"x,omitempty"`
 	Y     int  `json:"y,omitempty"`
@@ -54,6 +57,11 @@ type browserEvent struct {
 	Sent       uint64          `json:"sent,omitempty"`
 	Dropped    uint64          `json:"dropped,omitempty"`
 	RelayMaxUs uint64          `json:"relayMaxUs,omitempty"`
+	// What this TV can do beyond the first browser release, sent with
+	// "ready". The page offers only what is listed (docs/compatibility.md).
+	Features []string `json:"features,omitempty"`
+	// Progress and result of the diagnostic, with State "report".
+	Report *reportState `json:"report,omitempty"`
 	// A line for the page's event log; logLine also prints it here.
 	Log string `json:"log,omitempty"`
 
@@ -141,4 +149,3 @@ func (p *pointerQueue) setOpen(open bool) {
 	p.open = open
 	p.target, p.queue = nil, nil
 }
-

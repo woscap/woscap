@@ -1,18 +1,17 @@
 # Format diagnostic: what each TV can stream
 
-Status: agreed design (2026-12-12), not built.
+## Implemented
 
-LG TVs differ in SoC, GPU, CPU and firmware. The player and the desktop
-client must offer only the formats that work on the user's TV, and default
-to the best of them. Today both hard-code the list. The browser player
-defaults to adaptive JPEG tiles, which run on the CPU, but still offers GPU
-H.264, which cannot run on a TV without a suitable Mali GPU (Beanjar is one).
+The browser uses a fixed list with adaptive JPEG tiles as the default. Setup
+checks capture registration. The player's **Diagnostic tool** collects the
+read-only inventory described below and tries each encoder
+([what it runs](#built-so-far)).
 
-## Design
+## Format checks
 
-A diagnostic on the TV is the source of truth. A small table shipped with the
-app only turns formats off or limits them, for problems a probe must not
-trigger.
+Proposed. [Supporting more TVs and more versions](compatibility.md) describes how
+the results choose an encoder and reach the player. This section describes the
+checks themselves.
 
 1. **When it runs:** after install, from the TV app ("Checking what this TV
    can do…", aim for 10–30 s), and again after an app or firmware update.
@@ -29,19 +28,11 @@ trigger.
      reconstruction. A mismatch turns the format off;
    - **fast enough:** time per picture, mapped to 60 fps, 30 fps or not
      offered, for GPU H.264, software x264 and MJPEG.
-3. **What clients get:** after sign-in, the TV sends the formats, each with a
-   maximum frame rate and a recommended flag. The browser also keeps only
-   formats that `VideoDecoder.isConfigSupported()` accepts. Both clients
-   default to the recommended format.
-4. **The table:** keyed by SoC, GPU and webOS version; it can disable or cap
-   a format, never enable one. First entry: never feed the hardware H.264
-   encoder input wider than 1280 pixels (it has coincided with reboots).
-5. **Community reports** grow the table and the GPU backends. See
-   [TV report](#tv-report-community-data-collection) below.
 
 ## TV report: community data collection
 
-Status: proposed (2026-12-12), not built.
+The inventory and a first version of the checks are implemented
+([built so far](#built-so-far)). The exactness tests and benchmarks are proposals.
 
 We have one TV, a B5. This is an open-source project, so other TVs are
 covered by their owners: the client runs a probe, diagnostics and benchmarks
@@ -236,7 +227,9 @@ lines, with each step's status (`ok`, `failed: reason`, `skipped: reason`,
 `timeout`) and duration. The client saves it as
 `tv-report-MODEL-DATE.txt`, and the TV keeps the last three.
 
-### Built so far (2026-12-12, not yet run on a TV)
+### Built so far
+
+Updated 2026-12-15. Not yet run on a TV.
 
 - `apps/tv/probe/woscap-probe.sh` (installed as `bin/woscap-probe`) and its
   helper `apps/tv/probe/tv-probe.c` (`bin/tv-probe`, generic ARMv7, built by
@@ -245,8 +238,25 @@ lines, with each step's status (`ok`, `failed: reason`, `skipped: reason`,
   read-only V4L2 and OpenMAX queries. It opens only V4L2 nodes with a codec name
   that no process holds open.
 - The controller runs it on `report` (`apps/paired/report.go`, [protocol](protocol.md)).
-- The desktop: **TV report** in the stream context menu saves to `reports/`.
-- Not yet: the browser player's menu entry.
+- **More → Diagnostic tool…** in the browser player runs it with the checks, shows the
+  results, saves the report and opens a GitHub issue to attach it to.
+  `woscap TV_IP --report DIR` does the same from the PC helper, without the issue.
+- **Checks** (`woscap-probe --checks`). Each is its own report section and process, holds
+  the capture lock and has a time limit. `woscap-worker check`
+  (`apps/paired/encoder_check.go`) does the work:
+  - HDMI capture, if an input with a signal is in front, and TV interface capture: pictures
+    per second, and whether the picture is all one color.
+  - JPEG tiles, MJPEG, H.264 on the CPU and H.264 on the GPU at 1080p60. Each installed
+    sender runs with its live arguments on a generated moving picture for about four
+    seconds. Pacing is raised so the network limit does not hide the encoder's speed.
+  - The GPU sender runs last, and only if the driver meets its requirements (subgroup
+    size, operations and features).
+- A `[summary]` section ends the report with one line per check: `works` (at least 75% of
+  the frame rate), `too slow`, `failed`, `unsupported`, `unclear` or `not checked`, with the
+  measured rate or the reason.
+- **`works` means the encoder kept up, not that the picture is right.** Only MJPEG output is
+  decoded. The [verdict](#gpu-encoder-verdict) below is still needed for GPU H.264.
+- No stream can start while the diagnostic runs. The wavelet senders are not checked.
 
 On the PC, the helper reports lavapipe's subgroup size as 8, or 4 with
 `LP_NATIVE_VECTOR_WIDTH=128`, so lavapipe can test the small-subgroup shaders.

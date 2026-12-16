@@ -13,6 +13,7 @@
 #define EMBED_SHADERS
 #include "gpu-encoder.h"
 #include "../x264-shared/frame-ring.h"
+#include "../x264-shared/capture-timing.h"
 #include "../x264-shared/gpu-input.h"
 #include "../jpeg-tiles/pacer.h"
 #include <arpa/inet.h>
@@ -63,11 +64,11 @@ struct unit {
     sem_t coded;
     bool end;
     size_t size;
-    uint64_t capture_us;
+    uint64_t capture_us, started_us, coded_us;
     int qp, saving;
     double gpu[END + 1], entropy, encode;
 };
-static bool early_slices;
+static bool early_slices, capture_timing;
 _Static_assert(SLICES == 6, "slice framing v1 carries six slices");
 static struct unit units[QUEUE];
 static sem_t filled, room;
@@ -79,22 +80,29 @@ static uint64_t sent_total, bytes_total;
 static uint32_t skipped;  // captures never encoded, since the last report
 static uint64_t wait_us;  // time without a new capture, since the last report
 
-static struct { uint64_t capture_us; struct frame_slot *direct; } in_flight[SLOTS];
+static struct { uint64_t capture_us, started_us; struct frame_slot *direct; } in_flight[SLOTS];
 static int submitted = -1;  // pictures submitted once capture ends, or -1
 static struct rate_control rate;
 static struct latency_cap cap;
 static uint32_t capped;  // pictures whose QP the latency cap raised, since the last report
 static int next_qp;
 
-static bool send_part(const uint8_t *data, size_t size, uint32_t tag)
+static bool send_part(const uint8_t *data, size_t size, uint32_t tag, const struct capture_stages *stages)
 {
     bool ok = true;
+    uint64_t first_sent = 0;
     for (size_t offset = 0; offset < size; offset += CHUNK) {
         const size_t length = size - offset < CHUNK ? size - offset : CHUNK;
         uint32_t header[] = {htonl(sent_sequence), htonl(tag | (uint32_t)size), htonl((uint32_t)offset)};
-        struct iovec vectors[] = {{header, sizeof(header)}, {(void *)(data + offset), length}};
-        const struct msghdr message = {.msg_iov = vectors, .msg_iovlen = 2};
-        pacer_wait(&pacer, sizeof(header) + length);
+        uint32_t stamp[CAPTURE_STAMP_WORDS];
+        const size_t extra = capture_timing_size(stages, size - offset);
+        struct iovec vectors[] = {{header, sizeof(header)}, {(void *)(data + offset), length}, {stamp, extra}};
+        const struct msghdr message = {.msg_iov = vectors, .msg_iovlen = extra ? 3 : 2};
+        pacer_wait(&pacer, sizeof(header) + length + extra);
+        if (!offset)
+            first_sent = ring_now_us();
+        if (extra)
+            capture_timing_fill(stamp, stages, first_sent);
         for (int attempt = 0; sendmsg(udp, &message, 0) < 0; ++attempt) {
             if ((errno != EAGAIN && errno != ENOBUFS && errno != EINTR) || attempt == 200) {
                 ok = false;
@@ -132,13 +140,17 @@ static void *send_all(void *unused)
                 unsigned ready = __atomic_load_n(&u->batch.ready, __ATOMIC_ACQUIRE);
                 unsigned i = (unsigned)__builtin_ctz(ready);
                 __atomic_fetch_and(&u->batch.ready, ~(1u << i), __ATOMIC_RELAXED);
+                // Slice zero leaves before the picture is fully coded: its own
+                // readiness is the end of encoding here.
+                struct capture_stages stages = {u->capture_us, u->started_us, begin};
                 ok &= send_part(u->batch.data + i * (ACCESS_UNIT / SLICES), u->batch.sizes[i],
-                                0x80000000u | (i << 28));
+                                0x80000000u | (i << 28), i == 0 && capture_timing ? &stages : NULL);
             }
             while (sem_wait(&u->coded)) {}  // stats and rate control finished
         } else {
             begin = ring_now_us();
-            ok = send_part(u->batch.data, u->size, 0);
+            struct capture_stages stages = {u->capture_us, u->started_us, u->coded_us};
+            ok = send_part(u->batch.data, u->size, 0, capture_timing ? &stages : NULL);
         }
         if (!ok)
             ++failures;
@@ -195,10 +207,13 @@ static void *finish_all(void *unused)
             return NULL;
         }
         const uint64_t capture_us = in_flight[n % SLOTS].capture_us;
+        const uint64_t started_us = in_flight[n % SLOTS].started_us;
         struct frame_slot *direct = in_flight[n % SLOTS].direct;
         const double done = encoder_wait_gpu(n);
         if (direct)
             ring_store(&direct->state, RING_FREE);
+        u->capture_us = capture_us;
+        u->started_us = started_us;
         if (early_slices) {
             enc.batch = &u->batch;
             sem_post(&filled);
@@ -211,12 +226,12 @@ static void *finish_all(void *unused)
             enc.access_unit = spare;
         }
         u->size = e.size;
-        u->capture_us = capture_us;
         u->qp = e.qp;
         u->saving = e.saving;
         memcpy(u->gpu, e.gpu_ms, sizeof(u->gpu));
         u->entropy = e.coded_ms - e.gpu_done_ms;
         u->encode = e.coded_ms - (double)capture_us / 1000;
+        u->coded_us = (uint64_t)(e.coded_ms * 1000);
         rate_update(&rate, e.size);
         latency_update(&cap, e.size, e.qp, u->entropy);
         const int rate_limit = rate_qp(&rate), latency_limit = latency_qp(&cap);
@@ -341,6 +356,7 @@ int main(int argc, char **argv)
     ring_store(&ring->magic, RING_MAGIC);
     const double opening = now_ms();
     set_half(half != 0);
+    capture_timing = capture_timing_enabled();
     const char *slices = getenv("H264_GPU_SLICES");
     early_slices = slices && !strcmp(slices, "true");
     const bool staging = getenv("H264_GPU_COPY") != NULL;
@@ -416,7 +432,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < 2; ++i) {
                 const size_t size = write_headers(header);
                 ++sent_sequence;
-                send_part(header, size + write_grey_idr(header + size, i), 0);
+                send_part(header, size + write_grey_idr(header + size, i), 0, NULL);
             }
             pthread_create(&finisher, NULL, finish_all, NULL);
             pthread_create(&sender, NULL, send_all, NULL);
@@ -425,6 +441,7 @@ int main(int argc, char **argv)
         }
         last = sequence;
         in_flight[n % SLOTS].capture_us = slot->capture_us;
+        in_flight[n % SLOTS].started_us = ring_now_us();
         if (direct) {
             in_flight[n % SLOTS].direct = slot;
         } else {

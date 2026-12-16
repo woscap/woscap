@@ -1,7 +1,5 @@
 # Proposals
 
-- [Direct browser playback](browser-client.md) would connect to the TV
-  without a local helper. Native playback remains the latency baseline.
 - [HEVC intra on the GPU](research/1440p.md#proposed-hevc-intra-experiment)
   depends on quality and CPU timing tests.
 

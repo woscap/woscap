@@ -11,6 +11,7 @@ acceptance. [Test evidence](docs/handoff.md)
 - [Install, pair and watch](docs/guide.md)
 - [Build from source](docs/build.md) and [run local tests](docs/testing.md)
 - [Development commands](docs/development.md) and [architecture](docs/architecture.md)
+- [Dependency inventory and update checks](docs/production-dependencies.md)
 - [Release checklist](docs/release-review.md), [hardware research](docs/research/README.md)
   and [credits](docs/credits.md)
 

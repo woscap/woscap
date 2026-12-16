@@ -20,15 +20,17 @@ browser, so they ship inside `woscap`.
 
 The static site and embedded player include [noble](../apps/paired/web/vendor/LICENSE-noble.txt)
 and [icon](../apps/paired/web/icons/LICENSE.txt) notices alongside the FSR notice.
-The TV package currently copies the two capture notices above.
+The TV package includes the project license, capture and browser notices,
+and the notices for the linked Go and native components from [`licenses/`](../licenses/).
+The package also includes the [PyroWave notice](../third_party/pyrowave/LICENSE).
+The Pages build includes the project license and the libjpeg-turbo notice
+alongside the vendored browser notices.
 
-The candidate still needs a redistribution inventory for the Go modules
-(including patched quic-go and WebTransport), FFmpeg configured with GPL and
-libx264, libjpeg-turbo in the JPEG and HTJ2K senders and browser WASM,
-OpenHTJ2K, and any linked SDK runtime objects. Record versions and include
-required notices and corresponding source where applicable. Inventory shader
-and model inputs using the [production dependency map](production-dependencies.md)
-and track approval in the [release checklist](release-review.md).
+Before distribution, verify the linked SDK and WASI runtime notices and
+prepare the corresponding source and build instructions for the release.
+Use the [dependency inventory](production-dependencies.md) to match notices
+and source to the exact build, and track signoff in the
+[release checklist](release-review.md).
 
 ## Research sources
 

@@ -41,7 +41,7 @@ export class PyroDecoder {
 
   commit() { return this.exports.pyro_commit(); }
 
-  // True once every tile has arrived whole.
+  // True once every tile of this stream has arrived whole at least once.
   get ready() { return this.exports.pyro_ready() === 1; }
 
   // I420 planes back to back. A view into the module's memory, valid until the next call.

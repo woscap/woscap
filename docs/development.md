@@ -169,6 +169,10 @@ including its own GPU sender, from source.
 
 ### Encoder builds
 
+For a new encoder or a hot-path change, follow the
+[encoder implementation guide](encoder-development.md) for SIMD, shader
+compiler checks and capture-to-client validation.
+
 The individual sender builds expect local Podman images
 `localhost/lg-woscap-encoder:latest` and
 `localhost/lg-woscap-codec-benchmark:latest`, the libjpeg-turbo source and

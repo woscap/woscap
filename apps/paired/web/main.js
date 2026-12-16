@@ -494,7 +494,9 @@ function statsRows(s) {
   return [
     ["Decoder", `${s.decoder} · queue ${s.queue}`],
     ["", "mean / p95"],
-    ["Receive", `${ms(s.receive)} (pacer budget ${ms(s.wire)})`],
+    ["Packet arrival", `${ms(s.receive)} (pacer budget ${ms(s.wire)})`],
+    ...(s.assemblyCPU ? [["Slice assembly CPU", ms(s.assemblyCPU)]] : []),
+    ...(s.videoPackets ? [["Split video packets", `${s.splitPackets} of ${s.videoPackets}`]] : []),
     ["Pictures", lost.join(" · ")],
     ["Audio", ui.audio.checked
       ? `${Math.round(s.audioMs)} ms buffered · ${s.underruns} underruns · ${s.audioDrops} trims`

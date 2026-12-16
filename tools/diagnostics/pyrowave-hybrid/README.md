@@ -173,7 +173,13 @@ previous input. While under a quarter of those samples change it
 * after 8 quiet frames, refines the step by 15% every 4 frames, down to 4,
   stopping if a refinement costs over 1.7 times the target
 * coarsens before quantizing the first moving picture, aiming for a full
-  picture of at most twice the target.
+  picture of at most twice the target and reusing the recent moving-scene
+  quantizer if the paused picture had been refined further.
+
+In a 1440p Haar stop-and-resume replay at a 40 Mbps target, remembering the
+moving quantizer reduced the largest of the first ten resumed pictures
+from 117 KB to 97 KB. The overall largest picture was unchanged in this
+trial. Pacing was the same in both runs.
 
 B5, 5/3 mode 2, 180 frames, [log](measurements/b5-rate.txt). Sizes in
 bytes. Maximum excludes frame 0.
@@ -202,8 +208,8 @@ where powf rounding changed one step by 1e-7.
 [live.c](live.c) takes pictures from the capture ring and sends the framed
 UDP of the other senders. It shares [encode.h](encode.h) with the benchmark.
 [live.h](live.h) is the picture header. [browser/pyro.c](browser/pyro.c) is
-the decoder, 5/3 only, in WebAssembly SIMD on one thread. The player and
-worker know the formats as wavelet-60 (1080p60) and wavelet-1440p (30 fps).
+the decoder for 5/3 and Haar-first pictures, in WebAssembly SIMD on one thread. The player and
+worker know the formats as wavelet-60 (1080p60) and wavelet-1440p (1440p60).
 
 | i7-12700K, one thread | Decode p50 / p95 |
 |---|---:|
@@ -279,7 +285,9 @@ The browser can assemble the next wavelet picture while waiting for the
 current one. It entropy-decodes completed slices as soon as slice zero
 provides the header, then commits the coefficients only after all six
 slices validate. If a picture misses that reordering window, the browser
-keeps the last complete display while whole tiles refresh its references.
+draws newly refreshed tiles while retaining the last known coefficients and
+quantizer for tiles whose reference was lost. It ignores deltas for those
+tiles until they arrive whole.
 The live wire format is unchanged.
 
 Set `PYRO_PROFILE_DWT=1` on a standalone live sender to log p50, p95 and
@@ -331,12 +339,104 @@ with 47.00 load/store cycles and 14.38 arithmetic cycles in the report.
 The live timings above come from the B5's Vulkan timestamp queries.
 [Compiler report](measurements/b5-dwt53-malioc.txt)
 
+### First-level alternatives
+
+On the B5, the offline sender encoded a 12-picture 1440p gameplay sample
+looped to 120 frames, with coefficient prediction. Each case ran twice
+in reverse order. These runs omit HDMI, transport and playback.
+
+| Transform and dispatch | Mean GPU ms | Encoder fps |
+| --- | ---: | ---: |
+| 5/3, baseline | 21.69–21.77 | 44.84–45.61 |
+| 5/3, specialize first pass for 8-bit input | 21.31–21.35 | 46.32–46.41 |
+| 5/3, also split out interior tiles | 20.92–20.98 | 47.08–47.24 |
+| Haar at the first level, 5/3 above it | 8.66–8.78 | 73.69–74.01 |
+
+The first three cases produced byte-identical files at a fixed quantizer.
+The Haar comparison used a common 135,000-byte target. Haar runs each
+2×2 block independently, with no workgroup scratch or barriers. The
+coarser levels still use 5/3 and the client uses the transform identifier
+in the picture header to choose the matching inverse. At nearly equal
+average bytes, host luma PSNR fell from 44.26 to 42.84 dB on the game
+and from 43.46 to 42.21 dB on the four detailed stills. The Haar live
+sender requires the browser decoder built from this version.
+
+Offline VMAF at comparable payload rates, using the same rotating
+gameplay and still samples at each setting:
+
+| Picture size and payload at 60 fps | Gameplay, 5/3 → Haar first | Stills, 5/3 → Haar first |
+| --- | ---: | ---: |
+| 1080p, 37–38 Mbps | 98.04 → 95.13 | 94.35 → 91.79 |
+| 1440p, 42 Mbps | 95.59 → 92.10 | 92.53 → 89.08 |
+| 1440p, 64–65 Mbps | 99.50 → 97.42 | 94.85 → 92.85 |
+
+Each run scored 48 pictures with the VMAF v0.6.1 model at the encoded
+resolution. The 1080p inputs were downscaled from the same 1440p inputs.
+
+Selecting tighter rANS tables saved 3.3–5.0% of the encoded bytes when
+repacking the same Haar coefficients from these six runs. The table
+definitions and bitstream syntax are the same. At a fixed quantizer,
+reconstructed pixels are identical. With a bitrate target, rate control
+can spend the savings on finer quantization.
+
+In a separate 1440p60 replay at 60 Mbps, the B5 finished 593 pictures
+from 600 supplied and held about 60 fps after startup. The browser's
+WebAssembly decoder received and decoded all 593 sliced pictures. GPU
+p50 was 8.2–8.3 ms during the replay, and client decode measured 6.31 ms
+p50 and 7.17 ms p95 on the receiving PC. The HDMI capture attempt
+returned LG status 1 before producing any pictures.
+
+Both live modes use Haar for the first level and 5/3 for the coarser
+levels by default. Pass wave `54` to the offline benchmark for the same
+transform. To compare all-level 5/3 in the live sender, set
+`PYRO_FIRST_LEVEL=53` and select `PYRO_DWT=baseline`, `raw` or
+`interior`. Set `PYRO_PROFILE_DWT=1` to print per-level GPU times.
+For a live diagnostic with an installed sender built from this version:
+
+```sh
+tools/dev/tv.sh wavelet-profile TV_IP 60
+```
+
 After changing pyro.c or pyro.js, rebuild with browser/build.sh and copy
 both files into apps/paired/web.
 
+### Compact mode maps and discardable detail trials
+
+Set `PYRO_COMPACT_MAPS=1` on the standalone sender or the live diagnostic
+to pack the skip and prediction maps into sparse records. The picture
+identifies the map format and needs the updated browser decoder. Native
+round trips over saved 1080p and 1440p streams saved 0.38–1.72 Mbps at 60 fps
+with the same coefficients. A local sliced UDP replay decoded every
+transmitted picture with compact maps.
+
+An offline 1440p trial at a 40 Mbps target retained all coarser bands but
+removed all three first-level detail bands. Repacking those bands as a
+720p base saved about 26–29% of the measured payload. When upscaled to
+1440p, VMAF fell by 18–19 points. Omitting only the finest diagonal band
+saved about 2.6–3.4% at a cost of 0.13–0.15 VMAF points. To try that
+smaller tradeoff, use `PYRO_FINE_DIAGONAL=0` with the Haar sender or
+benchmark. This zeros the band in the existing bitstream. A separate
+base and enhancement transport is a different, untested design.
+
+One estimated translation per picture saved about 9% on a pan after
+charging for a shift flag per eligible tile. It increased size on two
+gameplay clips. The experiment applies a shifted predictor to first-level
+Haar luma detail only and stays offline.
+
+An offline local-vector follow-up used one vector per 32×32 luma block. A
+sampled SAD search tested even-pixel offsets within ±8 source pixels, applied
+winning offsets to the corresponding first-level luma detail tiles, and
+repacked the residuals with rANS. The size comparison charged one packed
+vector byte per selected block plus a one-bit-per-block map. On the saved
+30-frame pan clip it increased size by 0.22%; on gameplay it reduced size by
+0.008%. These results are effectively neutral and do not justify the search
+cost, so the prototype was removed. No local vectors or per-region detail
+allocation are part of the live encoder. Per-region detail allocation remains
+a possible future experiment, not a measured result.
+
 ## Reproduction
 
-Use the pinned checkout in build/pyrowave-eval/src, Vulkan headers in
+Use the vendored shaders in third_party/pyrowave, Vulkan headers in
 build/gpu-mpeg2/include, glslangValidator, GCC, the 32-bit webOS SDK in
 WEBOS_SDK and the Mali Offline Compiler in MALIOC. Run from repo root.
 

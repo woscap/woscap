@@ -55,11 +55,7 @@ htj2k: | $(out) $(ht)
 	    $(diag)/htj2k/sender.cpp $(ht)/{main,direct-mjpeg,tile-sender}.o /opt/htj2k-build/libopenhtj2k.a $(turbo) -o $(out)/htj2k-shared
 
 wavelet:
-	mkdir -p build/pw-hybrid
-	python3 $(diag)/pyrowave-hybrid/shader.py third_party/pyrowave/shaders 53 > build/pw-hybrid/dwt53.comp
-	glslangValidator -V --target-env vulkan1.1 -DFP16=1 -DPRECISION=0 -Ithird_party/pyrowave/shaders \
-	    build/pw-hybrid/dwt53.comp -o build/pw-hybrid/dwt53.spv
-	bash $(diag)/pyrowave-hybrid/build-live.sh --tv-only
+	bash $(diag)/pyrowave-hybrid/build.sh --package
 
 $(out) $(large) $(ht):
 	mkdir -p $@

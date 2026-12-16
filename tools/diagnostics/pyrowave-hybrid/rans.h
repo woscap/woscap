@@ -44,11 +44,11 @@ static void init_models(void)
         }
 }
 
-static unsigned table_id(unsigned total, unsigned count)
+static unsigned table_id(unsigned total, unsigned count, float center)
 {
     if (!total)
         return 0;
-    int id = (int)(12.5f + 3 * log2f((float)total / count));
+    int id = (int)(center + 3 * log2f((float)total / count));
     return id < 0 ? 0 : id > 31 ? 31 : id;
 }
 
@@ -133,7 +133,9 @@ static void pack(struct packet *pkt, const int8_t *src, int n)
         pkt->size = 0;
         return;
     }
-    unsigned a = table_id(zeros, k), b = table_id(extra, k);
+    // The long-tail component gives the tables more weight at large
+    // values. Fit a tighter core to observed zero runs and magnitudes.
+    unsigned a = table_id(zeros, k, 7.5f), b = table_id(extra, k, 10.5f);
     int end = (k + 3) & ~3;
     for (int i = k; i < end; i++)
         run[i] = val[i] = 0;

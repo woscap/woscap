@@ -8,7 +8,7 @@ static const float BURST = 2.f;   // Largest planned frame, as a multiple of the
 static struct {
     uint8_t *seen;
     int calm, credits, target;
-    float density, full, last, refined;
+    float density, full, last, refined, motion_step;
     double credit;
 } rate;
 
@@ -44,6 +44,8 @@ static float rate_begin(float step, float moved)
         // Motion after a refined still. Coarsen now instead of after a large frame.
         if (rate.calm >= SETTLE && moved * rate.full > BURST * rate.target)
             step = fminf(256, step * powf(rate.full / (BURST * rate.target), 1.1f));
+        if (rate.calm >= SETTLE)
+            step = fmaxf(step, rate.motion_step);
         rate.calm = 0;
         return step;
     }
@@ -83,5 +85,7 @@ static float rate_end(float step, float used, float moved, unsigned bytes, unsig
         n += rate.credits;
     }
     rate.credit = rate.credits = 0;
-    return adjust(step, total / n / rate.target);
+    step = adjust(step, total / n / rate.target);
+    rate.motion_step = rate.motion_step ? 0.8f * rate.motion_step + 0.2f * step : step;
+    return step;
 }

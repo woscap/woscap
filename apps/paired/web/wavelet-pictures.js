@@ -8,6 +8,8 @@ export class WaveletPictures {
     this.maxPicture = maxPicture;
     this.onComplete = onComplete;
     this.onLoss = onLoss;
+    // At most two adjacent pictures are buffered. Alternate their slice storage.
+    this.buffers = [[], []];
     this.reset();
   }
 
@@ -33,9 +35,10 @@ export class WaveletPictures {
     }
 
     const sliced = index !== null;
+    const started = performance.now();
     let picture = this.pending.get(number);
     if (!picture) {
-      picture = { sliced, firstAt, parts: [], total: 0, done: 0, applied: 0, damaged: false };
+      picture = { sliced, firstAt, parts: [], total: 0, done: 0, applied: 0, damaged: false, assembly: 0 };
       this.pending.set(number, picture);
     }
     if (sliced !== picture.sliced) return;
@@ -45,7 +48,16 @@ export class WaveletPictures {
     if (!part) {
       if (size + picture.total > this.maxPicture) return;
       const count = Math.ceil(size / this.chunkBytes);
-      part = { bytes: new Uint8Array(size), seen: new Uint8Array(count), remaining: count };
+      const slots = this.buffers[number & 1];
+      let storage = slots[index];
+      if (!storage || storage.bytes.length < size) {
+        // Round up in pages to avoid reallocating on small rate changes.
+        const capacity = Math.ceil(size / 4096) * 4096;
+        storage = slots[index] = { bytes: new Uint8Array(capacity),
+          seen: new Uint8Array(Math.ceil(capacity / this.chunkBytes)) };
+      }
+      storage.seen.fill(0, 0, count);
+      part = { bytes: storage.bytes.subarray(0, size), seen: storage.seen, remaining: count };
       picture.parts[index] = part;
       picture.total += size;
     }
@@ -58,8 +70,10 @@ export class WaveletPictures {
     }
     part.seen[chunk] = 1;
     part.bytes.set(payload, offset);
+    const copied = performance.now();
+    picture.assembly += copied - started;
     if (--part.remaining !== 0) return;
-    if (++picture.done === (sliced ? WAVELET_SLICES : 1)) picture.completeAt = performance.now();
+    if (++picture.done === (sliced ? WAVELET_SLICES : 1)) picture.completeAt = copied;
 
     this.drain(decoder);
   }

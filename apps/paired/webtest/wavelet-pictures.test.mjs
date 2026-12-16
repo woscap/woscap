@@ -82,7 +82,7 @@ test("stages slices early and commits adjacent pictures in sequence despite reor
   assert.ok(decoder.picture().data.every((value) => value === 128));
 });
 
-test("holds the last display across a loss and ignores late and malformed slices", async () => {
+test("retains the display across a loss and ignores late and malformed slices", async () => {
   const { decoder, complete, lost, staged, send } = await setup();
   const first = frame(4), delta = frame(5, true);
   send(1, first);
@@ -91,7 +91,7 @@ test("holds the last display across a loss and ignores late and malformed slices
   send(3, delta);
   send(4, delta);
   assert.deepEqual(lost, [[4, 1, 0]]);
-  assert.deepEqual(complete.map(([seq, , ready]) => [seq, ready]), [[1, true], [3, false], [4, false]]);
+  assert.deepEqual(complete.map(([seq, , ready]) => [seq, ready]), [[1, true], [3, true], [4, true]]);
   assert.deepEqual(decoder.picture().data, output);
   const stagedCount = staged.length;
   send(2, delta);
@@ -100,9 +100,59 @@ test("holds the last display across a loss and ignores late and malformed slices
   const broken = frame(6);
   broken[5][32] = 1; // The first block claims a one-byte rANS payload.
   send(5, broken);
-  assert.deepEqual(complete.at(-1), [5, APPLY_FAILED, false]);
+  assert.deepEqual(complete.at(-1), [5, APPLY_FAILED, true]);
   assert.deepEqual(decoder.picture().data, output);
   send(6, first);
   assert.deepEqual(complete.at(-1), [6, 2, true]);
   assert.deepEqual(decoder.picture().data, output);
+});
+
+test("draws repaired tiles after a loss at the new step and keeps stale tiles at their old step", async () => {
+  const { decoder, complete, send } = await setup();
+  const first = frame(4);
+  const [header, blockHeader] = [16, 36];
+  // rANS payload for +10 at the first coefficient of each of two adjacent LH tiles.
+  const levels = Buffer.from("0300800227a74400ff0f010027a744007b1513004080", "hex");
+  const packet = first[0];
+  first[0] = Buffer.concat([packet.subarray(0, header + blockHeader), levels,
+    packet.subarray(header + blockHeader)]);
+  const firstView = new DataView(first[0].buffer, first[0].byteOffset, first[0].byteLength);
+  firstView.setUint16(8, 54, true);
+  firstView.setUint32(header + 32, levels.length, true);
+  send(1, first);
+  const output = decoder.picture().data.slice();
+  assert.notEqual(output[0], 128);
+  assert.equal(output[0], output[32]);
+
+  const repaired = frame(12, true);
+  new DataView(repaired[0].buffer).setUint16(8, 54, true);
+  repaired[0][header] &= 254; // Refresh only the first LH tile, as absolute zero.
+  send(3, repaired);
+  send(4, repaired);
+  assert.deepEqual(complete.at(-2), [3, 2, true]);
+  assert.equal(decoder.picture().data[0], 128);
+  assert.equal(decoder.picture().data[32], output[32]);
+});
+
+test("accepts compact maps alongside legacy pictures and rejects truncated maps", async () => {
+  const { decoder, complete, send } = await setup();
+  send(1, frame(4));
+  const pixels = decoder.picture().data.slice();
+  const compact = frame(4, true).map((original, slice) => {
+    const header = slice === 0 ? 16 : 0;
+    const count = (original.length - header) / 36;
+    const data = new Uint8Array(header + 5 * count);
+    data.set(original.subarray(0, header));
+    if (header) new DataView(data.buffer).setUint16(10, 2, true);
+    // All tiles skipped and none carry a delta. The rANS payload is empty.
+    for (let at = header; at < data.length; at += 5) data[at] = 0x12;
+    return data;
+  });
+  send(2, compact);
+  assert.deepEqual(complete.at(-1), [2, 1, true]);
+  assert.deepEqual(decoder.picture().data, pixels);
+
+  compact[5] = Uint8Array.of(0x13, 1); // A sparse map needs two position bytes.
+  send(3, compact);
+  assert.deepEqual(complete.at(-1), [3, APPLY_FAILED, true]);
 });

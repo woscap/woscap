@@ -1,0 +1,59 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+// Each invocation transforms four 2×2 blocks in one row pair. Later levels
+// consume the low band as usual. The other bands keep the transport's tile layout.
+layout(local_size_x=64) in;
+layout(std430, binding=0) readonly buffer Pixels { uint src[]; };
+layout(std430, binding=1) writeonly buffer Low { uint ll[]; };
+layout(std430, binding=2) writeonly buffer Quant { uint dst[]; };
+layout(push_constant) uniform Params {
+    int w, h, level, srcBase, llBase, dstBase;
+    float inv, hhInv, dcInv;
+} p;
+
+f16vec4 pixels(int offset)
+{
+    uint x=src[offset/4];
+    return f16vec4(ivec4(x&255u,(x>>8)&255u,(x>>16)&255u,x>>24)-128);
+}
+
+uint quantize(f16vec4 coeff, float inv)
+{
+    vec4 v=vec4(coeff)*inv;
+    uvec4 q=uvec4(ivec4(clamp(v+sign(v)*0.18,-127.,127.)))&255u;
+    return q.x|(q.y<<8)|(q.z<<16)|(q.w<<24);
+}
+
+void main()
+{
+    int lane = int(gl_LocalInvocationID.x);
+    int x = (lane % 4) * 4, y = lane / 4;
+    int col = int(gl_WorkGroupID.x) * 16 + x, row = int(gl_WorkGroupID.y) * 16 + y;
+    int cols = (p.w + 31) / 32, rows = (p.h + 31) / 32;
+    int size = cols * rows * 64;
+    int tile = cols * int(gl_WorkGroupID.y) + int(gl_WorkGroupID.x);
+    int pos = p.dstBase / 4 + 64 * tile + lane;
+    uint lh = 0, hl = 0, hh = 0;
+    if (row<p.h/2 && col<p.w/2) {
+        int index=p.srcBase+2*row*p.w+2*col;
+        f16vec4 a0=pixels(index), a1=pixels(index+4);
+        f16vec4 b0=pixels(index+p.w), b1=pixels(index+p.w+4);
+        f16vec4 topEven=f16vec4(a0.xz,a1.xz), bottomEven=f16vec4(b0.xz,b1.xz);
+        f16vec4 topHigh=f16vec4(a0.yw,a1.yw)-topEven;
+        f16vec4 bottomHigh=f16vec4(b0.yw,b1.yw)-bottomEven;
+        f16vec4 topLow=topEven+float16_t(0.5)*topHigh;
+        f16vec4 bottomLow=bottomEven+float16_t(0.5)*bottomHigh;
+        f16vec4 verticalLow=bottomLow-topLow;
+        f16vec4 verticalHigh=bottomHigh-topHigh;
+        f16vec4 low=topLow+float16_t(0.5)*verticalLow;
+        int lowIndex=(p.llBase+row*(p.w/2)+col)/2;
+        ll[lowIndex]=packHalf2x16(vec2(low.xy));
+        ll[lowIndex+1]=packHalf2x16(vec2(low.zw));
+        lh=quantize(topHigh+float16_t(0.5)*verticalHigh,p.inv);
+        hl=quantize(verticalLow,p.inv);
+        hh=quantize(verticalHigh,p.hhInv);
+    }
+    dst[pos]=lh;
+    dst[pos+size]=hl;
+    dst[pos+2*size]=hh;
+}

@@ -528,7 +528,11 @@ function onDatagram(datagram, arrived) {
   const assembly = fragments[track];
   const packet = assembly.accept(view.getUint32(1), datagram[5], datagram[6], datagram.subarray(7), arrived);
   if (!packet) return;
-  if (track === TRACK_VIDEO) onVideoPacket(packet, assembly.firstAt);
+  if (track === TRACK_VIDEO) {
+    timing.videoPackets++;
+    if (datagram[6] > 1) timing.splitPackets++;
+    onVideoPacket(packet, assembly.firstAt);
+  }
   else if (ring && settings?.audio && packet.length % 4 === 0) ring.writePcm(packet);
 }
 
@@ -571,6 +575,7 @@ const pictureBuffer = new Uint8Array(MAX_PICTURE);
 const slices = new Slices();
 let picture = { started: false };
 const waveletPictures = new WaveletPictures(CHUNK, MAX_PICTURE, (frame, number, result) => {
+  timing.assemblyCPU.push(frame.assembly);
   const { completeAt, capture } = recordPicture(frame, frame.total, frame.completeAt);
   drawWavelet(result, number, frame.firstAt, completeAt, capture);
 }, (number, incomplete, missing) => {
@@ -990,7 +995,7 @@ let latencySamples = [];
 let relay = null, lastRelay = 0;
 
 function newTiming() {
-  return { receive: [], wire: [], decode: [], draw: [], total: [] };
+  return { receive: [], wire: [], decode: [], draw: [], total: [], assemblyCPU: [], videoPackets: 0, splitPackets: 0 };
 }
 
 function summary(values) {
@@ -1087,6 +1092,9 @@ setInterval(() => {
     // the same bytes. A large excess means something held the picture back.
     receive: summary(timing.receive),
     wire: summary(timing.wire),
+    assemblyCPU: isWavelet(settings?.codec) ? summary(timing.assemblyCPU) : null,
+    videoPackets: timing.videoPackets,
+    splitPackets: timing.splitPackets,
     decode: summary(timing.decode),
     draw: summary(timing.draw),
     total: summary(timing.total),

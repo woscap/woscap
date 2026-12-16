@@ -11,6 +11,7 @@
 #include "vk.h"
 #include "encode.h"
 #include "live.h"
+#include "tile-maps.h"
 #include "../x264-shared/frame-ring.h"
 #include "../x264-shared/capture-timing.h"
 #include "../jpeg-tiles/pacer.h"
@@ -35,6 +36,8 @@ enum { CAPTURE_THREADS = 32, SLOTS = 2, QUEUED = 3, PACKET = 1200, WARMUP_US = 8
 
 static volatile sig_atomic_t interrupted;
 static int capture_timing;
+static int compact_maps;
+static int wave = WAVE_HAAR_53;
 static void stop(int number) { (void)number; interrupted = 1; }
 
 // One picture moves through capture, GPU, packing and sending in order.
@@ -117,10 +120,14 @@ static void finish_block(int j)
     uint8_t *out = s->data + (k ? 0 : sizeof(struct live_header)); // Already written.
     for (int i = first_block(k); i < first_block(k + 1); i++) {
         const struct job *a = jobs + i;
-        memcpy(out, a->mask, sizeof(a->mask));
-        out += sizeof(a->mask);
-        memcpy(out, a->predict, sizeof(a->predict));
-        out += sizeof(a->predict);
+        if (compact_maps) {
+            out = write_tile_maps(out, a->mask, a->predict);
+        } else {
+            memcpy(out, a->mask, sizeof(a->mask));
+            out += sizeof(a->mask);
+            memcpy(out, a->predict, sizeof(a->predict));
+            out += sizeof(a->predict);
+        }
         memcpy(out, &a->pkt.size, 4);
         out += 4;
         if (a->pkt.size) // pack() leaves begin alone for an empty block.
@@ -169,7 +176,8 @@ static void *pack_all(void *unused)
         for (int k = 0; k < SLICES; k++)
             atomic_store(unpacked + k, first_block(k + 1) - first_block(k));
         atomic_store(&next, 0);
-        const struct live_header h = {LIVE_MAGIC, width, height, 53, n ? 0 : LIVE_WHOLE, p->step};
+        const unsigned flags = (n ? 0 : LIVE_WHOLE) | (compact_maps ? LIVE_COMPACT_MAPS : 0);
+        const struct live_header h = {LIVE_MAGIC, width, height, wave, flags, p->step};
         memcpy(p->slices[0].data, &h, sizeof(h));
         pthread_barrier_wait(&begin);
         process();
@@ -429,7 +437,16 @@ int main(int argc, char **argv)
         return 2;
     const int fps = atoi(argv[3]), seconds = atoi(argv[8]);
     const double mbps = atof(argv[4]);
+    const char *transform = getenv("PYRO_FIRST_LEVEL");
+    if (transform && !strcmp(transform, "53"))
+        wave = WAVE_53;
+    else if (transform && strcmp(transform, "haar")) {
+        fprintf(stderr, "PYRO_FIRST_LEVEL must be 53 or haar.\n");
+        return 2;
+    }
     capture_timing = capture_timing_enabled();
+    const char *maps = getenv("PYRO_COMPACT_MAPS");
+    compact_maps = maps && atoi(maps);
     const char *rt = getenv("PYRO_RT");
     realtime = !rt || atoi(rt);
     recovery = fps == 30 ? 12 : 6;
@@ -443,10 +460,8 @@ int main(int argc, char **argv)
     width = RING_WIDTH;
     height = RING_HEIGHT;
     init_models();
-    layout(next_step, 53);
-    const char *profile = getenv("PYRO_PROFILE_DWT");
-    profile_dwt = profile && atoi(profile);
-    setup(53);
+    layout(next_step, wave);
+    setup(wave);
     rate.target = mbps * 1e6 / 8 / fps;
     previous = calloc(samples, 1);
     if (!previous)
@@ -456,7 +471,8 @@ int main(int argc, char **argv)
         for (int k = 0; k < SLICES; k++) {
             struct slice *s = pictures[i].slices + k;
             s->data = malloc(sizeof(struct live_header) +
-                             (first_block(k + 1) - first_block(k)) * (36 + sizeof(jobs[0].pkt.words)));
+                             (first_block(k + 1) - first_block(k)) *
+                             (TILE_MAP_PACKET_MAX + 4 + sizeof(jobs[0].pkt.words)));
             if (!s->data)
                 return 1;
             sem_init(&s->ready, 0, 0);
@@ -512,7 +528,7 @@ int main(int argc, char **argv)
         pthread_mutex_lock(&rate_lock);
         p->step = next_step = rate_begin(next_step, p->moved);
         pthread_mutex_unlock(&rate_lock);
-        layout(p->step, 53);
+        layout(p->step, wave);
         pad_nv12(slot->data, frames[n % SLOTS].pixels);
         ring_store(&slot->state, RING_FREE);
         p->started_us = ring_now_us(); // the GPU takes the picture from here

@@ -27,10 +27,17 @@ fi
 mkdir -p "$out/live"
 {
     echo '#include <stdint.h>'
-    echo 'static const uint32_t dwt53_code[] = {'
-    od -An -v -tx4 "$out/dwt53.spv" | sed 's/ \([0-9a-f]\{8\}\)/0x\1,/g'
+    shaders=(dwt53 dwt53-raw dwt53-interior dwt-haar)
+    for shader in "${shaders[@]}"; do
+        printf 'static const uint32_t %s_code[] = {\n' "${shader//-/_}"
+        od -An -v -tx4 "$out/$shader.spv" | sed 's/ \([0-9a-f]\{8\}\)/0x\1,/g'
+        echo '};'
+    done
+    echo 'static const struct { const char *name; const uint32_t *code; size_t size; } built_in[] = {'
+    for shader in "${shaders[@]}"; do
+        printf '    {"%s", %s_code, sizeof(%s_code)},\n' "$shader" "${shader//-/_}" "${shader//-/_}"
+    done
     echo '};'
-    echo 'static const struct { const char *name; const uint32_t *code; size_t size; } built_in[] = {{"dwt53", dwt53_code, sizeof(dwt53_code)}};'
 } > "$out/live/shaders.h"
 flags=(-std=gnu11 -O3 -Wall -Wextra -I"$out/live" -I"${VULKAN_HEADERS:-build/gpu-mpeg2/include}")
 tv=("$tv_cc" -mcpu=cortex-a73 -mfpu=neon-vfpv4 "${flags[@]}" "$here/live.c" -lm -pthread -ldl)

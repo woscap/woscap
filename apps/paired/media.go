@@ -56,6 +56,15 @@ func scaledCapture(codec string) bool {
 	return codec == x2641440p || codec == mjpeg1440p || codec == wavelet1440p
 }
 
+func streamFPS(codec string) int {
+	switch codec {
+	case "h264-software", x2641440p, mjpeg1440p:
+		return 30
+	default:
+		return 60
+	}
+}
+
 func senderFilename(codec string) string {
 	switch codec {
 	case "h264-gpu-60":
@@ -110,12 +119,9 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 		return nil, errors.New("MPEG-TS requires the FFmpeg x264 sender")
 	}
 	bitrate := strconv.Itoa(req.Bitrate)
+	fps := strconv.Itoa(streamFPS(req.Codec))
 	if mode, ok := jpegMode[req.Codec]; ok {
 		budget := "60"
-		fps := "60"
-		if req.Codec == mjpeg1440p {
-			fps = "30"
-		}
 		if req.Codec == "htj2k" {
 			if req.Bitrate > 60 {
 				return nil, errors.New("HTJ2K supports up to 60 Mbps")
@@ -128,17 +134,10 @@ func senderArgs(req request, ring string, port int) ([]string, error) {
 		}
 		return []string{ring, "127.0.0.1", strconv.Itoa(port), strconv.Itoa(req.Quality), mode, "0", fps, budget, "86400", audio}, nil
 	}
-	fps, threads, params := "60", "4", "cabac=0:nf=1:merange=4:intra-refresh=1:keyint=60:vbv-bufsize="+strconv.Itoa(req.Bitrate*1000/30)
-	if req.Codec == x2641440p {
-		fps = "30"
-		params = "deblock=1:cabac=1:keyint=30:vbv-bufsize=" + strconv.Itoa(req.Bitrate*1000/15)
-	} else if req.Codec == "h264-software" {
-		fps = "30"
+	threads, params := "4", "cabac=0:nf=1:merange=4:intra-refresh=1:keyint=60:vbv-bufsize="+strconv.Itoa(req.Bitrate*1000/30)
+	if req.Codec == x2641440p || req.Codec == "h264-software" {
 		params = "deblock=1:cabac=1:intra-refresh=1:keyint=30:vbv-bufsize=" + strconv.Itoa(req.Bitrate*1000/15)
-	} else if req.Codec == wavelet {
-		params = ""
-	} else if req.Codec == wavelet1440p {
-		fps = "30"
+	} else if req.Codec == wavelet || req.Codec == wavelet1440p {
 		params = ""
 	} else if req.Codec == "h264-gpu-60" {
 		threads = "3" // leaves a core for capture, sending and the relay
@@ -502,15 +501,11 @@ waiting:
 			}
 		}
 	}
-	fps := 60
-	if codec := config.Request.Codec; codec == "h264-software" || scaledCapture(codec) {
-		fps = 30
-	}
 	captureBinary := os.Getenv("WOSCAP_CAPTURE_EXECUTABLE")
 	if captureBinary == "" {
 		captureBinary = filepath.Join(assets, "woscapd")
 	}
-	captureArgs := []string{ring, strconv.Itoa(fps)}
+	captureArgs := []string{ring, strconv.Itoa(streamFPS(config.Request.Codec))}
 	if scaledCapture(config.Request.Codec) {
 		captureArgs = append(captureArgs, "1440p", filepath.Join(filepath.Dir(captureBinary), "capture-1440p.so"))
 	}

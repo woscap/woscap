@@ -1,4 +1,5 @@
 enum { DEPTH = 4, PLANES = 3, MAX_JOBS = 512 };
+enum { WAVE_53 = 53, WAVE_HAAR_53 = 54 };
 struct params {
     int w, h, level, src, ll, base;
     float inv, hh, dc;

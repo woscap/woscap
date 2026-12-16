@@ -3,9 +3,22 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../../.." && pwd -P)
 tv=${1:-}
-fps=${2:-30}
+fps=${2:-60}
+first_level=${PYRO_FIRST_LEVEL:-haar}
+dwt=${PYRO_DWT:-baseline}
+compact_maps=${PYRO_COMPACT_MAPS:-0}
+fine_diagonal=${PYRO_FINE_DIAGONAL:-1}
 if (( $# < 1 || $# > 2 )) || [[ ! "$tv" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || ! "$fps" =~ ^(30|60)$ ]]; then
     echo "Usage: tv.sh wavelet-profile TV_IP [30|60]" >&2
+    exit 2
+fi
+if [[ ! "$first_level" =~ ^(53|haar)$ || ! "$dwt" =~ ^(baseline|raw|interior)$ ]] ||
+   [[ "$first_level" == haar && "$dwt" != baseline ]]; then
+    echo "Use PYRO_FIRST_LEVEL=53|haar and PYRO_DWT=baseline|raw|interior. Haar uses PYRO_DWT=baseline." >&2
+    exit 2
+fi
+if [[ ! "$compact_maps" =~ ^[01]$ || ! "$fine_diagonal" =~ ^[01]$ ]]; then
+    echo "Use 0 or 1 for PYRO_COMPACT_MAPS and PYRO_FINE_DIAGONAL." >&2
     exit 2
 fi
 
@@ -55,8 +68,9 @@ if [[ ! -s "$port_file" ]]; then
 fi
 port=$(<"$port_file")
 
-echo "Profiling 1440p$fps at 40 Mbps. Logs: $result"
-ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" sh -s -- "$fps" "$port" <<'REMOTE' 2>&1 | tee "$result/tv.log"
+echo "Profiling 1440p$fps at 40 Mbps with first level $first_level and dispatch $dwt. Logs: $result"
+ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" sh -s -- \
+    "$fps" "$port" "$first_level" "$dwt" "$compact_maps" "$fine_diagonal" <<'REMOTE' 2>&1 | tee "$result/tv.log"
 set -eu
 fps=$1
 port=$2
@@ -105,7 +119,8 @@ printf '%s %s\n' "$$" "$start" > "$lock/owner"
 stage=$(mktemp -d /tmp/woscap-wavelet-profile.XXXXXX)
 ring="$stage/ring"
 : > "$ring"
-timeout -k 3 25 env PYRO_PROFILE_DWT=1 "$sender" "$ring" "frames://$receiver:$port" \
+timeout -k 3 25 env PYRO_PROFILE_DWT=1 PYRO_FIRST_LEVEL="$3" PYRO_DWT="$4" \
+    PYRO_COMPACT_MAPS="$5" PYRO_FINE_DIAGONAL="$6" "$sender" "$ring" "frames://$receiver:$port" \
     "$fps" 40 3 ultrafast zerolatency 15 &
 sender_pid=$!
 timeout -k 3 27 "$capture" "$ring" "$fps" 1440p "$module" &

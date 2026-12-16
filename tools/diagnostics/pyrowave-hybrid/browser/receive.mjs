@@ -25,11 +25,11 @@ socket.on("message", (m, from) => {
   const part = picture.parts[index] ??= { left: size, data: new Uint8Array(size) };
   part.data.set(m.subarray(12), at);
   if ((part.left -= m.length - 12) || --picture.left) return;
-  picture.data = new Uint8Array(Buffer.concat(picture.parts.map((p) => p.data)));
-  count++; total += picture.data.length;
+  const slices = picture.parts.map((p) => p.data);
+  count++; total += slices.reduce((sum, slice) => sum + slice.length, 0);
   receive.push(performance.now() - picture.start);
   const t = performance.now();
-  if (!good.apply(picture.data, number)) failed++;
+  if (!slices.every((slice, i) => good.applySlice(slice, i, number)) || !good.commit()) failed++;
   decode.push(performance.now() - t);
   if (!+every) return;
   if (number % every === 0) {
@@ -39,7 +39,7 @@ socket.on("message", (m, from) => {
     socket.send(report, sender.port, sender.address);
     return;
   }
-  lossy.apply(picture.data, number);
+  lossy.apply(Buffer.concat(slices), number);
   const a = good.picture().data, b = lossy.picture().data;
   if (lostAt > 0) {
     const bad = Buffer.compare(a, b) !== 0;

@@ -266,6 +266,23 @@ func TestEncryptedMediaRelay(t *testing.T) {
 	}
 }
 
+func TestWaveletSenderCadence(t *testing.T) {
+	for _, codec := range []string{wavelet, wavelet1440p} {
+		t.Run(codec, func(t *testing.T) {
+			args, err := senderArgs(request{Codec: codec, Quality: 50, Bitrate: 60}, "ring", 5600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if args[2] != "60" || streamFPS(codec) != 60 {
+				t.Fatalf("expected 60 fps for sender and capture: %q", args)
+			}
+			if scaledCapture(codec) != (codec == wavelet1440p) {
+				t.Fatal("wrong capture size")
+			}
+		})
+	}
+}
+
 func TestGPUSenderDefaults(t *testing.T) {
 	req := request{Codec: "h264-gpu-60", Quality: 50, Bitrate: 60}
 	args, err := senderArgs(req, "ring", 5600)

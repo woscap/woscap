@@ -1,10 +1,11 @@
 // Browser decoder for the live stream (../live.h), built for WebAssembly by build.sh.
 // Input comes from the network: every length is checked and errors never trap.
-// 5/3 only. The inverse uses 16-bit fixed point with four fraction bits. Prediction
+// The inverse uses 16-bit fixed point with four fraction bits. Prediction
 // works on coefficients, so its rounding never accumulates between pictures.
 #include <stdlib.h>
 #include <string.h>
 #include "../live.h"
+#include "../tile-maps.h"
 #include "../rans.h"
 #include "../layout.h"
 
@@ -15,15 +16,16 @@ enum { FRACTION = 4, MAX_INPUT = 4 << 20, MAX_W = 2560, MAX_H = 1440 };
 static uint8_t input[MAX_INPUT];
 static int8_t *levels, *pending;
 static uint8_t *valid;
+static int *stale_units;
 static uint8_t masks[MAX_JOBS][CHUNK / 2048], predictions[MAX_JOBS][CHUNK / 2048];
 static struct live_header header;
 static int pending_samples, slice_mask, active;
 static uint32_t pending_sequence;
-static float shown;
+static float shown, reference_step;
 static uint8_t *output;
 static int16_t *low[2];      // A level's low band, and the next one being written.
 static int16_t *rows;        // Synthesis row buffers.
-static int whole, valid_tiles, have_reference;
+static int whole, valid_tiles, have_reference, reference_wave;
 static uint32_t last;
 
 struct token { uint16_t f, bias; uint8_t code; };
@@ -47,15 +49,16 @@ int EXPORT(pyro_init)(void)
             }
         width = MAX_W;
         height = MAX_H;
-        layout(1, 53);
+        layout(1, WAVE_53);
         levels = malloc(samples);
         pending = malloc(samples);
         valid = malloc(samples / 256);
+        stale_units = malloc(samples / 256 * sizeof(*stale_units));
         output = malloc(MAX_W * MAX_H * 3 / 2);
         low[0] = malloc(2 * (MAX_W + 64) * (MAX_H + 16));
         low[1] = malloc(2 * (MAX_W + 64) * (MAX_H + 16));
         rows = malloc(2 * 8 * (MAX_W + 128));
-        if (!levels || !pending || !valid || !output || !low[0] || !low[1] || !rows)
+        if (!levels || !pending || !valid || !stale_units || !output || !low[0] || !low[1] || !rows)
             return 0;
     }
     width = height = whole = have_reference = active = 0;
@@ -134,16 +137,44 @@ static int read_block(int8_t *restrict out, int n, const uint8_t *data, unsigned
     return p == limit && state[0] == LOW && state[1] == LOW && state[2] == LOW && state[3] == LOW;
 }
 
+static int dequant_unit(float step)
+{
+    return (int)(step * (1 << (FRACTION + 8)) + 0.5f);
+}
+
+// Keep the previous quantizer for tiles whose reference becomes unknown.
+static void freeze_reference(void)
+{
+    layout(reference_step, reference_wave);
+    for (int c = 0; c < PLANES; c++)
+        for (int l = 0; l < DEPTH; l++) {
+            const struct params p = param[l][c];
+            const int count = band_size(p) / 256;
+            const int first = p.base / 256;
+            const int units[] = {dequant_unit(1 / p.inv), dequant_unit(1 / p.inv),
+                                 dequant_unit(1 / p.hh), (int)(256 * (1 << FRACTION) / p.dc + 0.5f)};
+            for (int band = 0; band < (l == DEPTH - 1 ? 4 : 3); band++)
+                for (int tile = first + band * count; tile < first + (band + 1) * count; tile++)
+                    if (valid[tile])
+                        stale_units[tile] = units[band];
+        }
+    layout(header.step, header.wave);
+}
+
 // One band row, dequantized to fixed point. Rounds as the reference: v +- 0.24 steps.
 static void dequant(int16_t *restrict out, const int8_t *band, int row, int n, float step)
 {
-    const int unit = (int)(step * (1 << (FRACTION + 8)) + 0.5f), bias = (int)(unit * 0.24f);
+    const int normal_unit = dequant_unit(step);
+    const int normal_bias = (int)(normal_unit * 0.24f);
     const int8_t *v = band + row / 16 * ((n + 15) / 16) * 256 + 16 * (row % 16);
     for (int x = 0; x < n; x += 16, v += 256, out += 16) {
         if (empty16(v)) {
             memset(out, 0, 32);
             continue;
         }
+        const int stale_unit = stale_units[(v - levels) / 256];
+        const int unit = stale_unit ? stale_unit : normal_unit;
+        const int bias = stale_unit ? (int)(stale_unit * 0.24f) : normal_bias;
         for (int i = 0; i < 16; i++) {
             int q = v[i], f = q * unit + (q > 0 ? bias : q < 0 ? -bias : 0);
             f = (f + 128) >> 8;
@@ -175,6 +206,34 @@ static void to_bytes(uint8_t *restrict out, const int16_t *restrict in, int n)
     }
 }
 
+// The Haar pass reconstructs a row pair using only its own four subbands.
+static void rebuild_haar(uint8_t *plane, int width, int height, struct params p,
+                         const int8_t *band, const int16_t *low)
+{
+    const int n = p.w / 2, size = band_size(p);
+    const int stride = MAX_W + 128;
+    int16_t *lh = rows, *hl = lh + stride, *hh = hl + stride;
+    int16_t *top = hh + stride, *bottom = top + stride;
+    for (int y = 0; y < height; y += 2, low += n) {
+        dequant(lh, band, y / 2, n, 1 / p.inv);
+        dequant(hl, band + size, y / 2, n, 1 / p.inv);
+        dequant(hh, band + 2 * size, y / 2, n, 1 / p.hh);
+        for (int x = 0; x < n; x++) {
+            const int top_low = low[x] - ((hl[x] + 1) >> 1);
+            const int top_high = lh[x] - ((hh[x] + 1) >> 1);
+            const int bottom_low = top_low + hl[x];
+            const int bottom_high = top_high + hh[x];
+            top[2 * x] = (int16_t)(top_low - ((top_high + 1) >> 1));
+            top[2 * x + 1] = (int16_t)(top[2 * x] + top_high);
+            bottom[2 * x] = (int16_t)(bottom_low - ((bottom_high + 1) >> 1));
+            bottom[2 * x + 1] = (int16_t)(bottom[2 * x] + bottom_high);
+        }
+        to_bytes(plane + y * width, top, width);
+        if (y + 1 < height)
+            to_bytes(plane + (y + 1) * width, bottom, width);
+    }
+}
+
 static void rebuild(void)
 {
     uint8_t *plane = output;
@@ -186,6 +245,10 @@ static void rebuild(void)
             const int w = p.w, n = w / 2, m = p.h / 2, size = band_size(p);
             const int8_t *band = levels + p.base;
             const int16_t *from = low[l & 1];
+            if (l == 0 && header.wave == WAVE_HAAR_53) {
+                rebuild_haar(plane, pw, ph, p, band, from);
+                break;
+            }
             int16_t *to = low[!(l & 1)];
             int16_t *lo = rows + 32, *hi = lo + stride;
             int16_t *even = hi + stride, *next = even + stride, *high = next + stride, *above = high + stride;
@@ -196,7 +259,8 @@ static void rebuild(void)
                     if (l == DEPTH - 1)
                         for (int x = 0; x < n; x += 16) {
                             const int8_t *v = band + 3 * size + k / 16 * ((w + 31) / 32) * 256 + x * 16 + 16 * (k % 16);
-                            const int unit = (int)(256 * (1 << FRACTION) / p.dc + 0.5f);
+                            const int stale_unit = stale_units[(v - levels) / 256];
+                            const int unit = stale_unit ? stale_unit : (int)(256 * (1 << FRACTION) / p.dc + 0.5f);
                             for (int i = 0; i < 16; i++)
                                 lo[x + i] = (int16_t)((v[i] * unit + 128) >> 8);
                         }
@@ -245,7 +309,8 @@ int EXPORT(pyro_begin)(unsigned size, uint32_t sequence)
     if (!levels || size < sizeof(header) || size > MAX_INPUT)
         return 0;
     memcpy(&header, input, sizeof(header));
-    if (header.magic != LIVE_MAGIC || header.wave != 53 || !header.width || !header.height ||
+    if (header.magic != LIVE_MAGIC || (header.wave != WAVE_53 && header.wave != WAVE_HAAR_53) ||
+        !header.width || !header.height ||
         header.width > MAX_W || header.height > MAX_H || header.width % 2 || header.height % 2 ||
         !(header.step >= 1 && header.step <= 256))
         return 0;
@@ -253,7 +318,7 @@ int EXPORT(pyro_begin)(unsigned size, uint32_t sequence)
     const int previous_width = width, previous_height = height;
     width = header.width;
     height = header.height;
-    layout(header.step, 53);
+    layout(header.step, header.wave);
     pending_samples = samples;
     width = previous_width;
     height = previous_height;
@@ -267,13 +332,20 @@ static int read_blocks(const uint8_t *p, const uint8_t *end, int first, int limi
     for (int block = first; block < limit; block++) {
         const int off = block * CHUNK;
         const int n = pending_samples - off < CHUNK ? pending_samples - off : CHUNK;
-        if (end - p < CHUNK / 1024 + 4)
+        if (header.flags & LIVE_COMPACT_MAPS) {
+            p = read_tile_maps(p, end, masks[block], predictions[block]);
+        } else {
+            if (end - p < CHUNK / 1024)
+                return 0;
+            memcpy(masks[block], p, CHUNK / 2048);
+            memcpy(predictions[block], p + CHUNK / 2048, CHUNK / 2048);
+            p += CHUNK / 1024;
+        }
+        if (!p || end - p < 4)
             return 0;
-        memcpy(masks[block], p, CHUNK / 2048);
-        memcpy(predictions[block], p + CHUNK / 2048, CHUNK / 2048);
         uint32_t bytes;
-        memcpy(&bytes, p + CHUNK / 1024, 4);
-        p += CHUNK / 1024 + 4;
+        memcpy(&bytes, p, 4);
+        p += 4;
         if (bytes > (size_t)(end - p))
             return 0;
         int m = 0;
@@ -306,18 +378,22 @@ int EXPORT(pyro_commit)(void)
     if (!active || slice_mask != (1 << LIVE_SLICES) - 1)
         return FAILED;
     active = 0;
-    const int resized = header.width != width || header.height != height;
-    if (resized) {
+    const int reset = !have_reference || header.width != width || header.height != height ||
+                      header.wave != reference_wave;
+    if (reset) {
         width = header.width;
         height = header.height;
         memset(levels, 0, pending_samples);
+        memset(stale_units, 0, pending_samples / 256 * sizeof(*stale_units));
         whole = 0;
+    } else if (pending_sequence != last + 1 && whole) {
+        freeze_reference();
     }
-    // A skipped or predicted tile is usable only when it has a known reference.
-    // Keep the previous output until whole tiles repair all unknown references.
-    if (resized || !have_reference || pending_sequence != last + 1) {
+    // Stop applying deltas to unknown tiles, but keep drawing fresh absolute
+    // tiles over the last known coefficients once an opening picture is ready.
+    if (reset || pending_sequence != last + 1) {
         memset(valid, 0, pending_samples / 256);
-        valid_tiles = whole = 0;
+        valid_tiles = 0;
     }
     int changed = !whole || header.step != shown;
     for (int off = 0; off < pending_samples; off += CHUNK) {
@@ -340,6 +416,8 @@ int EXPORT(pyro_commit)(void)
                 if (!*known) {
                     *known = 1;
                     valid_tiles++;
+                    stale_units[known - valid] = 0;
+                    changed = 1;
                 }
                 if (!changed)
                     changed = memcmp(dst, src, 256) != 0;
@@ -349,6 +427,8 @@ int EXPORT(pyro_commit)(void)
         }
     }
     have_reference = 1;
+    reference_wave = header.wave;
+    reference_step = header.step;
     last = pending_sequence;
     whole |= valid_tiles == pending_samples / 256;
     if (whole && changed) {

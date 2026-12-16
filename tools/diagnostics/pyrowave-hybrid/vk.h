@@ -17,12 +17,34 @@ static struct slot frames[2];
 #endif
 enum { DWT_DISPATCHES = DEPTH * PLANES, DWT_QUERIES = DWT_DISPATCHES + 2 };
 static int profile_dwt;
-static struct pipeline pipe_dwt;
+static int drop_fine_diagonal;
+static struct pipeline pipe_dwt, pipe_raw, pipe_interior;
+struct dwt_dispatch {
+    struct params plane;
+    _Alignas(8) int tile_offset[2]; // Matches the GLSL push constant ivec2.
+};
 static void setup(int wave)
 {
+    const char *diagonal = getenv("PYRO_FINE_DIAGONAL");
+    drop_fine_diagonal = wave == WAVE_HAAR_53 && diagonal && !strcmp(diagonal, "0");
+    const char *mode = getenv("PYRO_DWT");
+    const bool interior = mode && !strcmp(mode, "interior");
+    const bool raw = interior || (mode && !strcmp(mode, "raw"));
+    if (mode && ((!raw && strcmp(mode, "baseline")) || (raw && wave != WAVE_53))) {
+        fprintf(stderr, "PYRO_DWT must be baseline, raw, or interior (the latter two require 5/3).\n");
+        exit(1);
+    }
+    const char *profile = getenv("PYRO_PROFILE_DWT");
+    profile_dwt = profile && atoi(profile);
     open_device(false);
     const int types[] = {BUFFER, BUFFER, BUFFER};
     pipe_dwt = make_pipeline(SHADERS, wave == 97 ? "dwt97" : "dwt53", types, 3, NULL, 0);
+    if (wave == WAVE_HAAR_53)
+        pipe_raw = make_pipeline(SHADERS, "dwt-haar", types, 3, NULL, 0);
+    else if (raw)
+        pipe_raw = make_pipeline(SHADERS, "dwt53-raw", types, 3, NULL, 0);
+    if (interior)
+        pipe_interior = make_pipeline(SHADERS, "dwt53-interior", types, 3, NULL, 0);
     VkCommandPool pool;
     VkCommandPoolCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                   .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT};
@@ -46,6 +68,31 @@ static void setup(int wave)
         check(vkCreateQueryPool(device, &qi, NULL, &s->query), "queries");
     }
 }
+
+static void dispatch_raw_region(VkCommandBuffer c, struct params plane, int x, int y, int cols, int rows)
+{
+    const struct dwt_dispatch args = {.plane = plane, .tile_offset = {x, y}};
+    vkCmdPushConstants(c, pipe_dwt.layout, stages, 0, sizeof(args), &args);
+    vkCmdDispatch(c, cols, rows, 1);
+}
+
+static void dispatch_raw_plane(VkCommandBuffer c, struct params plane, int cols, int rows)
+{
+    // A group starting at x,y reads [x-4,x+35] × [y-4,y+35].
+    const int right = (plane.w - 4) / 32, bottom = (plane.h - 4) / 32;
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_raw.pipeline);
+    if (!pipe_interior.pipeline || right <= 1 || bottom <= 1) {
+        dispatch_raw_region(c, plane, 0, 0, cols, rows);
+        return;
+    }
+    dispatch_raw_region(c, plane, 0, 0, cols, 1);
+    dispatch_raw_region(c, plane, 0, bottom, cols, rows - bottom);
+    dispatch_raw_region(c, plane, 0, 1, 1, bottom - 1);
+    dispatch_raw_region(c, plane, right, 1, cols - right, bottom - 1);
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_interior.pipeline);
+    dispatch_raw_region(c, plane, 1, 1, right - 1, bottom - 1);
+}
+
 // With input NULL the caller has already filled s->pixels.
 static void submit(struct slot *s, const uint8_t *input)
 {
@@ -57,7 +104,6 @@ static void submit(struct slot *s, const uint8_t *input)
     check(vkBeginCommandBuffer(c, &bi), "begin");
     vkCmdResetQueryPool(c, s->query, 0, profile_dwt ? DWT_QUERIES : 2);
     vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, s->query, 0);
-    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_dwt.pipeline);
     vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_dwt.layout, 0, 1, &s->set, 0, NULL);
     // The last blocks in a band can include padding. Keep it deterministic.
     VkMemoryBarrier b = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -67,10 +113,21 @@ static void submit(struct slot *s, const uint8_t *input)
         if (l)
             vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &b, 0, NULL, 0, NULL);
-        for (int p = 0; p < 3; p++) {
-            struct params a = param[l][p];
-            vkCmdPushConstants(c, pipe_dwt.layout, stages, 0, sizeof(a), &a);
-            vkCmdDispatch(c, (a.w + 31) / 32, (a.h + 31) / 32, 1);
+        const bool first_pass = l == 0 && pipe_raw.pipeline;
+        if (!first_pass && (l == 0 || (l == 1 && pipe_raw.pipeline)))
+            vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_dwt.pipeline);
+        for (int p = 0; p < PLANES; p++) {
+            struct params plane = param[l][p];
+            // Quantize HH to zero. Leave LL and the directional bands intact.
+            if (l == 0 && drop_fine_diagonal)
+                plane.hh = 0;
+            const int cols = (plane.w + 31) / 32, rows = (plane.h + 31) / 32;
+            if (first_pass) {
+                dispatch_raw_plane(c, plane, cols, rows);
+            } else {
+                vkCmdPushConstants(c, pipe_dwt.layout, stages, 0, sizeof(plane), &plane);
+                vkCmdDispatch(c, cols, rows, 1);
+            }
             if (profile_dwt)
                 vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, s->query, 1 + l * PLANES + p);
         }

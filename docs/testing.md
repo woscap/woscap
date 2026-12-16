@@ -51,6 +51,9 @@ require physical hardware.
 
 ## Hardware acceptance
 
+For codec changes, see [encoder development](encoder-development.md#verify-on-the-actual-playback-path)
+for the replay and live comparison workflow.
+
 Check `tools/dev/tv.sh "$TV_IP" status` before a hardware test, and save the
 sender log before another stream replaces it. Record the model and firmware,
 source revision, package SHA-256 and tested component hashes. Play adaptive

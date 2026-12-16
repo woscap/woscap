@@ -1,6 +1,7 @@
 # Instructions for Claude sessions
 
 Use `docs/development.md` for commands and `docs/handoff.md` for dated test evidence.
+`docs/encoder-development.md` covers the SIMD, shader and playback checks for encoder work.
 `docs/architecture.md` describes the parts of the system and how they connect. Several sessions share this workspace and most work
 is uncommitted, so check `git status --short` before editing.
 

@@ -34,5 +34,6 @@ The clean candidate at source `b809193` from Actions run 49062848649 had IPK
 SHA-256 `2d4bb8403072fff6045d2e7c1c9f4becfae109b45474de6f2af55ae80d602950`.
 It embedded sender `c6e0299cce3178b6625135a9e8e7c01046b203f3e39e5ec5d059fba49ebf447f`,
 which differs from the B5-tested baseline in the [evidence ledger](handoff.md).
-Exact decode, timing, installed lifecycle and project licensing still gate the
-release. [Historical CI and website evidence](research/initial-release-history.md)
+The 0.2.16 sender passed exact decode and replay timing on the B5, and the
+project is GPL-3.0. Live HDMI playback from the hosted browser and the installed
+lifecycle checks are still open. [Historical CI and website evidence](research/initial-release-history.md)

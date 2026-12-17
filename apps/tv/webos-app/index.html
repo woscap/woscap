@@ -179,8 +179,11 @@
   const PAIRING_MS = 120000;
   let session = 0; // the pairing in progress; 0 when none
   let known = null; // device keys before pairing began
+  let shown = ''; // the device list on screen
+  let checking = false;
   let refresh;
   let countdown;
+  let homeRefresh;
 
   function request(action, key, done) {
     if (typeof PalmServiceBridge !== 'function') {
@@ -228,6 +231,19 @@
         if (error) status.textContent = error.message;
         else showDevices(list);
       });
+      clearInterval(homeRefresh);
+      homeRefresh = setInterval(refreshHome, 5000);
+    });
+  }
+
+  // A browser can forget this TV, or another session can pair, while the app
+  // is open. Redraw only on a change, so the remote's focus stays put.
+  function refreshHome() {
+    if (document.hidden || home.hidden || checking) return;
+    checking = true;
+    loadDevices(function (error, list) {
+      checking = false;
+      if (!error && !home.hidden && JSON.stringify(list) !== shown) showDevices(list);
     });
   }
 
@@ -254,6 +270,7 @@
 
   function showDevices(list) {
     const focused = devices.contains(document.activeElement);
+    shown = JSON.stringify(list);
     devices.replaceChildren();
     list.forEach(function (device) {
       const row = document.createElement('div');

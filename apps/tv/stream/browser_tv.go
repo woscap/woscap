@@ -830,7 +830,13 @@ func (c *controller) browserControls(ctx context.Context, link *browserLink, id,
 				followReport(ctx, send)
 			}()
 		case "unpair":
-			_ = c.forgetBrowser(id)
+			// Closing the sessions tells the page that it worked. The page
+			// waits for that, since closing first could drop this message.
+			if err := c.forgetBrowser(id); err != nil {
+				log.Printf("Forget browser: %v", err)
+				send(protocol.BrowserEvent{Error: "The TV could not save the change."})
+				continue
+			}
 			return
 		}
 	}

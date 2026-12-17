@@ -17,6 +17,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -576,5 +578,49 @@ func TestBrowserLinks(t *testing.T) {
 	c.callback = nil
 	if c.browserLinksLocked([]networkInterface{{Name: "eth0", Addresses: []string{"192.168.1.20"}}}) != nil {
 		t.Fatal("links without the redirect")
+	}
+}
+
+// Forget in the page removes the browser here and closes its session, which
+// is how the page knows. A failed save keeps the pairing and says so.
+func TestBrowserUnpairs(t *testing.T) {
+	c := testBrowserController(t)
+	browser := newTestBrowser(t)
+	words := openBrowserPairing(t, c)
+	if err := browser.dial(t, c, testOrigin); err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := browser.pair(t, c, words, testOrigin); err != nil || ready.State != "ready" {
+		t.Fatalf("pairing: %v %+v", err, ready)
+	}
+	id := browserID(browser.spki)
+	paired := func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, found := c.browsers[id]
+		return found
+	}
+
+	c.mu.Lock()
+	dir := c.dir
+	c.dir = filepath.Join(dir, "missing", "state")
+	c.mu.Unlock()
+	browser.send(t, map[string]string{"op": "unpair"})
+	if event := browser.event(t); event.Error == "" || !paired() {
+		t.Fatalf("failed save: %+v, paired %v", event, paired())
+	}
+
+	c.mu.Lock()
+	c.dir = dir
+	c.mu.Unlock()
+	browser.send(t, map[string]string{"op": "unpair"})
+	select {
+	case <-browser.session.Context().Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the TV left the session open")
+	}
+	saved, err := os.ReadFile(filepath.Join(dir, "browsers.json"))
+	if err != nil || paired() || bytes.Contains(saved, []byte(id)) {
+		t.Fatalf("still paired: %v %s (%v)", paired(), saved, err)
 	}
 }

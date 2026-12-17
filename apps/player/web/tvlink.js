@@ -215,6 +215,24 @@ async function expect(link, state) {
   return event;
 }
 
+// Removes this browser from the TV's paired list. The TV closes the session once
+// it has; closing it here first could drop the message. Stopping a stream that
+// is still running can take the TV up to 10 seconds.
+export async function unpair(link, timeout = 12000) {
+  let timer;
+  const refused = new Promise((_, reject) => {
+    link.listen((event) => { if (event.error) reject(new LinkError(event.error)); });
+    timer = setTimeout(() => reject(new LinkError("The TV did not answer.")), timeout);
+  });
+  link.send({ op: "unpair" });
+  try {
+    await Promise.race([link.session.closed.catch(() => {}), refused]);
+  } finally {
+    clearTimeout(timer);
+    link.close();
+  }
+}
+
 // ---- Pairing -----------------------------------------------------------------------
 
 export function normalizeWords(words) {

@@ -320,6 +320,10 @@ function onWorkerMessage({ data }) {
       break;
     case "need-tv":
       connected = false;
+      if (data.first) {
+        ui.tvName.textContent = document.title = "woscap";
+        ui.forgetTV.disabled = true;
+      }
       updateSubtitle();
       showSetup(data.first ? "first" : "reconnect", data.message);
       break;
@@ -1018,9 +1022,8 @@ function init() {
     if (active) stop();
     ui.forgetTV.disabled = true;
     connected = false;
-    ui.tvName.textContent = "woscap";
-    document.title = "woscap";
     updateSubtitle();
+    showStatus("Forgetting the TV…");
     worker.postMessage({ type: "forget-tv" });
   });
   sendPicture();

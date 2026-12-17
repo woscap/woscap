@@ -226,6 +226,9 @@ signed in yet, 3 s to start pairing or sign-in.
 - **On the TV:** the app lists **Paired browsers** with **Forget**
   (`manage.sh browsers`, `manage.sh browser-forget ID`). Forget closes that
   browser's sessions at once and stops a stream it owns.
-- **In the page:** **Forget TV** sends `unpair`, then deletes the saved TV.
+- **In the page:** **Forget this TV** signs in again if the connection dropped,
+  sends `unpair` and waits for the TV to close the session, which confirms it.
+  It then deletes the saved TV. If the TV does not confirm, the page still
+  forgets it and says to remove the browser on the TV.
 
 See [testing](testing.md) and the [security review](security-review.md) for validation and open questions.

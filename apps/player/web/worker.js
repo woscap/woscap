@@ -18,7 +18,7 @@ import { TileDecoder, APPLY_FAILED, APPLY_SAME } from "./tiles.js";
 import { PyroDecoder } from "./pyro.js";
 import { WaveletPictures, WAVELET_SLICES } from "./wavelet-pictures.js";
 import {
-  openLink, pair, signIn, loadTV, forgetTV, savedPins, certificateHashes, LinkError,
+  openLink, pair, unpair, signIn, loadTV, forgetTV, savedPins, certificateHashes, LinkError,
 } from "./tvlink.js";
 
 const CHUNK = 1200;          // picture chunk payload after the 12-byte header
@@ -273,15 +273,27 @@ function reportLinkError(error) {
 }
 
 async function forgetThisTV() {
-  if (link) {
-    await link.send({ op: "unpair" });
-    link.close();
+  let message;
+  settings = null;
+  try {
+    if (tv && !link) await connectTV(); // the connection may have dropped
+    const opened = link;
+    link = null;
+    closeMedia();
+    if (opened) await unpair(opened);
+    log("Forgot the TV");
+  } catch (error) {
+    // A TV that no longer knows this browser has nothing left to forget.
+    if (!error.unpaired && !error.otherTV) {
+      log(`Forgot the TV here only: ${error.message}`);
+      message = "Forgotten in this browser, but the TV did not confirm it. " +
+        "On the TV, open woscap and choose Forget next to this browser.";
+    }
   }
   link = null;
   tv = null;
   await forgetTV().catch(() => {});
-  log("Forgot the TV");
-  post({ type: "need-tv", first: true });
+  post({ type: "need-tv", first: true, message });
 }
 
 // ---- TV mode: media ------------------------------------------------------------------

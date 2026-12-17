@@ -15,6 +15,9 @@ if tag != "v" + info["version"]:
     raise SystemExit("release tag must match appinfo.json")
 if not ipk.name.startswith(info["id"] + "_" + info["version"] + "_") or not ipk.is_file() or ipk.stat().st_size == 0:
     raise SystemExit("missing IPK")
+# Fail before publishing: build-catalog.py applies the same limit afterwards.
+if not info["appDescription"] or len(info["appDescription"]) > 80 or "\n" in info["appDescription"]:
+    raise SystemExit("appDescription must be one line of at most 80 characters")
 digest = hashlib.sha256(ipk.read_bytes()).hexdigest()
 manifest = {
     "id": info["id"],

@@ -34,6 +34,13 @@ ipk_prefix = f"org.webosbrew.woscap_{tag[1:]}_"
 if manifest not in assets or not any(name.startswith(ipk_prefix) and name.endswith(".ipk") for name in assets):
     raise SystemExit(f"{tag} lacks the Homebrew manifest or matching IPK")
 
+# The short description is the app's tagline. The webOS Brew repo allows one
+# line of at most 80 characters.
+appinfo = Path(__file__).resolve().parents[2] / "apps/tv/webos-app/appinfo.json"
+description = json.loads(appinfo.read_text())["appDescription"]
+if not description or len(description) > 80 or "\n" in description:
+    raise SystemExit("appDescription must be one line of at most 80 characters")
+
 catalog = {
     "paging": {"page": 1, "count": 1, "maxPage": 1, "itemsTotal": 1},
     "packages": [{
@@ -41,9 +48,12 @@ catalog = {
         "title": "woscap",
         "iconUri": "https://woscap.github.io/icon.png",
         "manifestUrl": f"https://github.com/woscap/woscap/releases/download/{tag}/{manifest}",
-        # The app page shows this, not the manifest's appDescription.
-        "shortDescription": "woscap lets you stream your TV's video and audio to your computer and control "
-                            "your TV. It's like a better capture card built into your TV!",
+        "shortDescription": description,
+        # Homebrew Channel's install page shows this one. It must start with a
+        # block such as <p>: the page's style cuts off the first line otherwise.
+        "fullDescriptionUrl": "https://woscap.github.io/description.html",
     }],
 }
-Path(output_path).write_text(json.dumps(catalog, indent=2) + "\n")
+output = Path(output_path)
+output.write_text(json.dumps(catalog, indent=2) + "\n")
+(output.parent / "description.html").write_bytes(Path(__file__).with_name("description.html").read_bytes())

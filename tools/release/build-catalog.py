@@ -41,6 +41,9 @@ catalog = {
         "title": "woscap",
         "iconUri": "https://woscap.github.io/icon.png",
         "manifestUrl": f"https://github.com/woscap/woscap/releases/download/{tag}/{manifest}",
+        # The app page shows this, not the manifest's appDescription.
+        "shortDescription": "woscap lets you stream your TV's video and audio to your computer and control "
+                            "your TV. It's like a better capture card built into your TV!",
     }],
 }
 Path(output_path).write_text(json.dumps(catalog, indent=2) + "\n")

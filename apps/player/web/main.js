@@ -629,6 +629,8 @@ function setPointerMode(mode) {
   pointerMode = mode;
   ui.stage.dataset.pointer = mode;
   updateCursor();
+  // HDMI does not show the TV's pointer. Hide the cursor until the mouse moves.
+  if (changed && mode === "hdmi" && active) ui.stage.classList.add("idle");
   // Resend the position when the TV's screens come back.
   lastPointer = { x: -1, y: -1 };
   // The foreground input changed, perhaps from the TV's own remote.

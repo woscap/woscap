@@ -720,7 +720,7 @@ func (c *controller) browserControls(ctx context.Context, link *browserLink, id,
 
 	pointer := protocol.NewPointerQueue()
 	pointer.SetOpen(true)
-	go c.browserPointer(ctx, pointer, send)
+	go c.browserPointer(ctx, who, pointer, send)
 
 	// Starts and stops run in order, off the message loop.
 	var streamMu sync.Mutex
@@ -897,11 +897,29 @@ func (c *controller) startBrowserStream(ctx context.Context, who, origin string,
 	return reply.Port, ticket, nil
 }
 
+// streamingTo reports whether who owns the running stream.
+func (c *controller) streamingTo(who string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.worker != nil && c.workerOwner == who
+}
+
 // browserPointer moves the TV pointer for one browser. Moves apply only
-// while the TV's own screens are in front, as for the desktop.
-func (c *controller) browserPointer(ctx context.Context, p *protocol.PointerQueue, send func(protocol.BrowserEvent)) {
+// while the TV's own screens are in front, as for the desktop. While this
+// browser streams, it also reports when those screens come and go: the mouse
+// may be still then, and the browser sends no moves while HDMI is in front.
+func (c *controller) browserPointer(ctx context.Context, who string, p *protocol.PointerQueue, send func(protocol.BrowserEvent)) {
 	defer p.SetOpen(false)
 	reported := ""
+	poll := time.NewTicker(pointerForegroundCheck / 2)
+	defer poll.Stop()
+	checked := make(chan struct{}, 1)
+	wake := func() {
+		select {
+		case checked <- struct{}{}:
+		default:
+		}
+	}
 	for {
 		item, ok := p.Next()
 		if !ok {
@@ -910,7 +928,14 @@ func (c *controller) browserPointer(ctx context.Context, p *protocol.PointerQueu
 				return
 			case <-p.Wake:
 				continue
+			case <-checked:
+			case <-poll.C:
+				if !c.streamingTo(who) {
+					continue
+				}
 			}
+		} else if !item.Click && !item.Absolute {
+			reported = "" // A new stream: the page has forgotten the last report.
 		}
 		if err := c.openPointerSocket(ctx); err != nil {
 			if reported != "unavailable" {
@@ -919,7 +944,7 @@ func (c *controller) browserPointer(ctx context.Context, p *protocol.PointerQueu
 			}
 			continue
 		}
-		hdmi := c.pointerForeground(ctx)
+		hdmi := c.pointerForeground(ctx, wake)
 		if (item.Click || item.Absolute) && !hdmi {
 			if err := c.sendPointer(item); err != nil {
 				log.Printf("Browser pointer: %v", err)

@@ -411,7 +411,7 @@ func (c *controller) control(ctx context.Context, conn *tls.Conn) {
 				return
 			}
 			conn.SetDeadline(time.Now().Add(protocol.ControlWait))
-			hdmi := c.pointerForeground(ctx)
+			hdmi := c.pointerForeground(ctx, nil)
 			var err error
 			moves := move.Absolute || move.Click || move.DX != 0 || move.DY != 0
 			if move.Button != "" || (moves && !hdmi) {
@@ -502,14 +502,19 @@ func (c *controller) openPointerSocket(ctx context.Context) error {
 // pointerForeground reports whether an HDMI input was in front at the last
 // check, and starts a new check when that is more than a second old. When the
 // app in front changes, the cursor is pinned again: webOS may have moved or
-// hidden it, for example after a key on the TV's own remote.
-func (c *controller) pointerForeground(ctx context.Context) bool {
+// hidden it, for example after a key on the TV's own remote. checked, when not
+// nil, runs after a check this call started, so its result need not wait for
+// the next call.
+func (c *controller) pointerForeground(ctx context.Context, checked func()) bool {
 	c.pointerMu.Lock()
 	defer c.pointerMu.Unlock()
 	if !c.pointerChecking && time.Since(c.pointerChecked) > pointerForegroundCheck {
 		c.pointerChecking = true
 		go func() {
 			app, port, err := foregroundApp(ctx)
+			if checked != nil {
+				defer checked() // after the unlock below
+			}
 			c.pointerMu.Lock()
 			defer c.pointerMu.Unlock()
 			if err == nil {

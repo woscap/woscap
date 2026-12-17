@@ -29,7 +29,7 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
-          version=$(python3 -c 'import json; print(json.load(open("apps/tv/webos-app/appinfo.json"))["version"])')
+          version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' apps/tv/webos-app/appinfo.json)
           tag="v$version"
           [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
@@ -56,10 +56,11 @@ jobs:
             cd "$(dirname "$ipk")"
             sha256sum --check "$(basename "$ipk").sha256"
           )
-          python3 tools/release/make-manifest.py "$ipk" "$TAG" build/tv/paired/org.webosbrew.woscap.manifest.json
+          tools/tv-build/run.sh --tools python3 tools/release/make-manifest.py "$ipk" "$TAG" build/tv/paired/org.webosbrew.woscap.manifest.json
           # build-ipk staged the player from the same source. Fixed metadata keeps rebuilds comparable.
-          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \
-              -C build/site -cf - . | gzip -n > build/tv/paired/woscap-site.tar.gz
+          tools/tv-build/run.sh --tools bash -o pipefail -c '
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w \
+              -C build/site -cf - . | gzip -n > build/tv/paired/woscap-site.tar.gz'
           (cd build/tv/paired && sha256sum woscap-site.tar.gz > woscap-site.tar.gz.sha256)
           echo "ipk=$ipk" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

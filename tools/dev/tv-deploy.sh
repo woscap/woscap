@@ -99,9 +99,7 @@ while (( $# )); do
 done
 
 build_all() {
-    "$here/tv.sh" build
-    "$root/tools/diagnostics/x264-shared/build-arm64.sh" --1440p
-    "$root/tools/diagnostics/jpeg-shared/build.sh" --1440p
+    "$here/tv.sh" build go capture x264 jpeg
 }
 
 if [[ "$mode" == deploy ]]; then
@@ -164,7 +162,10 @@ elif [[ "$mode" == install ]]; then
             exit 1
         fi
     done
-    package_version=$(ar p "$ipk" control.tar.gz | tar -xzO control | sed -n 's/^Version: //p')
+    package_version=$("$root/tools/tv-build/run.sh" --tools sh -ec '
+        cat >/tmp/package.ipk
+        ar p /tmp/package.ipk control.tar.gz | tar -xzO control
+    ' <"$ipk" | sed -n 's/^Version: //p')
     [[ -n "$package_version" ]] || { echo "Cannot read the version in $ipk." >&2; exit 1; }
     printf 'Package %s, version %s\n' "$ipk" "$package_version"
 elif "$dry_run"; then

@@ -9,7 +9,7 @@ and H.264-style (4x4) blocks, that led to it.
   `cpu-bench-c` (unpatched). Their output was byte-identical on both clips at
   q 2, 5 and 12.
 - `build-gpu.sh` builds `gpu-bench` (stage timings), `gpu-h264` (offline encoder),
-  `gpu-shared` (live sender) and the ring tools for the TV and the PC. It needs Vulkan headers in `build/gpu-mpeg2/include` or `VULKAN_HEADERS`.
+  `gpu-shared` (live sender) and the ring tools for the TV and the PC. It runs in the pinned build image.
 
 `gpu-bench` makes no bitstream. Its bitrate is a rough estimate, and its q is
 not on the same scale as the CPU test's q.

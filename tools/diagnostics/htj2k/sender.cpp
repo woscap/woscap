@@ -73,8 +73,8 @@ private:
 } // namespace
 
 struct htj2k_sender {
-    htj2k_sender(int udp, int budget_mbps, int ceiling)
-        : udp(udp), ceiling(ceiling), quality(std::min(45, ceiling)), workers(worker_count()),
+    htj2k_sender(int socket, int budget_mbps, int max_quality)
+        : udp(socket), ceiling(max_quality), quality(std::min(45, max_quality)), workers(worker_count()),
           wire_budget(static_cast<size_t>(budget_mbps) * 1000000 / (8 * fps)),
           encoder(std::make_unique<Encoder>(quality, workers)), send_thread(&htj2k_sender::send_loop, this)
     {}

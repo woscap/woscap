@@ -9,10 +9,7 @@ import tarfile
 
 ipk = Path(sys.argv[1])
 info = json.loads(Path("apps/tv/webos-app/appinfo.json").read_text())
-status = subprocess.check_output(
-    ["git", "status", "--porcelain", "--untracked-files=normal"], text=True
-)
-revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+revision, status = sys.argv[2:4]
 data = subprocess.check_output(["ar", "p", ipk, "data.tar.gz"])
 components = {}
 with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:

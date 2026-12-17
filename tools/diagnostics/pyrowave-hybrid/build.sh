@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+# Runs in the pinned build image, from the repository root.
+[[ -n ${WOSCAP_BUILDER:-} ]] || exec tools/tv-build/run.sh --tools bash "$0" "$@"
 here=tools/diagnostics/pyrowave-hybrid
 src=third_party/pyrowave
 out=build/pw-hybrid
@@ -31,9 +33,6 @@ fi
 if ! "$package"; then
     command -v "$malioc" >/dev/null || { echo "Set MALIOC to the Mali Offline Compiler." >&2; exit 1; }
 fi
-if ! "$live" && ! "$shaders_only"; then
-    : "${WEBOS_SDK:?Set WEBOS_SDK to the webOS ARM32 SDK directory}"
-fi
 mkdir -p "$out"
 compile_shader() {
     local source=$1 name=$2
@@ -62,7 +61,7 @@ if "$live"; then
     exec bash "$here/build-live.sh"
 fi
 cp "$src/LICENSE" "$out/LICENSE.pyrowave"
-flags=(-std=gnu11 -O3 -Wall -Wextra -Ibuild/gpu-mpeg2/include "$here/bench.c" -lm -pthread -ldl)
+flags=(-std=gnu11 -O3 @tools/tv-build/warnings.flags -isystem "$VULKAN_HEADERS" "$here/bench.c" -lm -pthread -ldl)
 gcc "${flags[@]}" -o "$out/host"
 "$WEBOS_SDK/bin/arm-linux-gcc" -mfpu=neon-vfpv4 "${flags[@]}" -o "$out/tv"
 "$WEBOS_SDK/bin/arm-linux-gcc" -mfpu=neon-vfpv4 -DSCALAR "${flags[@]}" -o "$out/scalar"

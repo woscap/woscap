@@ -1,6 +1,6 @@
 Notices for the Go runtime and modules linked into woscap.
 
-Go standard library (go1.26.12) — LICENSE
+Go standard library (go1.27.5) — LICENSE
 ========================================================================
 Copyright 2009 The Go Authors.
 

@@ -30,7 +30,7 @@ if [[ "$status" != '{"streaming":false}' ]]; then
 fi
 out="$repo/build/1440p-stream"
 if [[ ! -x "$out/x264-shared" ]]; then
-    "$shared/build-arm64.sh" --1440p
+    "$repo/tools/dev/tv.sh" build x264
 fi
 result=$(mktemp -d "$out/run.XXXXXX")
 flags=(-O3 -mcpu=cortex-a73 -mfloat-abi=softfp -mfpu=neon -Wall -Wextra -Werror -fPIC

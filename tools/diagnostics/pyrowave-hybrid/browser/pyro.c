@@ -207,19 +207,19 @@ static void to_bytes(uint8_t *restrict out, const int16_t *restrict in, int n)
 }
 
 // The Haar pass reconstructs a row pair using only its own four subbands.
-static void rebuild_haar(uint8_t *plane, int width, int height, struct params p,
-                         const int8_t *band, const int16_t *low)
+static void rebuild_haar(uint8_t *plane, int pw, int ph, struct params p,
+                         const int8_t *band, const int16_t *from)
 {
     const int n = p.w / 2, size = band_size(p);
     const int stride = MAX_W + 128;
     int16_t *lh = rows, *hl = lh + stride, *hh = hl + stride;
     int16_t *top = hh + stride, *bottom = top + stride;
-    for (int y = 0; y < height; y += 2, low += n) {
+    for (int y = 0; y < ph; y += 2, from += n) {
         dequant(lh, band, y / 2, n, 1 / p.inv);
         dequant(hl, band + size, y / 2, n, 1 / p.inv);
         dequant(hh, band + 2 * size, y / 2, n, 1 / p.hh);
         for (int x = 0; x < n; x++) {
-            const int top_low = low[x] - ((hl[x] + 1) >> 1);
+            const int top_low = from[x] - ((hl[x] + 1) >> 1);
             const int top_high = lh[x] - ((hh[x] + 1) >> 1);
             const int bottom_low = top_low + hl[x];
             const int bottom_high = top_high + hh[x];
@@ -228,9 +228,9 @@ static void rebuild_haar(uint8_t *plane, int width, int height, struct params p,
             bottom[2 * x] = (int16_t)(bottom_low - ((bottom_high + 1) >> 1));
             bottom[2 * x + 1] = (int16_t)(bottom[2 * x] + bottom_high);
         }
-        to_bytes(plane + y * width, top, width);
-        if (y + 1 < height)
-            to_bytes(plane + (y + 1) * width, bottom, width);
+        to_bytes(plane + y * pw, top, pw);
+        if (y + 1 < ph)
+            to_bytes(plane + (y + 1) * pw, bottom, pw);
     }
 }
 

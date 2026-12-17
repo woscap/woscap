@@ -29,15 +29,16 @@ or an address typed after the command overrides it.
 | `help` | Bash | Command overview | None |
 | **`build-install [--no-player]`** | Build dependencies and SSH as root | Everything built and installed, then the player at localhost:45830 | Stops playback and restarts controller |
 | `player` | An earlier build | Serves the built player and replaces an older one | None |
-| `build-ipk [--ares]` | x86-64 Linux, Podman, Python, Git, ar, `flock` | IPK, checksum and build evidence under `build/tv/paired/`, plus PC helper and site | None |
-| `bootstrap` | Podman and registry access | Local Go image for `client`, `build` and `test container` | None |
-| `client` | Go image, Podman and Python | `build/paired/woscap`, `build/site/` | None |
-| `build` / `capture` | Go image for `build`, webOS SDK and Vulkan headers for native capture | Incremental outputs under `build/paired/` | None |
-| `test [SUITE]` | Host toolchain or Go image as listed in [testing](testing.md) | Suite logs and failure status | None |
+| `build-ipk [--ares]` | x86-64 Linux, Podman, Git, `flock` | IPK, checksum and build evidence under `build/tv/paired/`, plus PC helper and site | None |
+| `bootstrap` | Podman and registry access | The pinned image, built ahead of time. Other commands build it when needed | None |
+| `client` | Podman | `build/paired/woscap`, `build/site/` | None |
+| `build [TARGET...]` / `capture` | Podman | Incremental outputs under `build/`. Targets: `go capture` (default), `gpu`, `jpeg`, `x264`, `htj2k`, `wavelet` | None |
+| `wasm` | Podman | Rebuilt `tiles.wasm` and `pyro.wasm` in `apps/player/web/` | None |
+| `test [SUITE]` | Podman | Suite logs and failure status, as listed in [testing](testing.md) | None |
 | `check` | SSH as root | Installed version, binary comparisons and local builds | Read-only |
 | `status` / `logs` | Paired helper | Running state or latest sender log | Read-only |
 | `install [IPK]` | SSH as root and existing IPK | Installer log under `build/paired/tv-logs/` | Stops playback and restarts controller |
-| `deploy --keep-gpu\|--gpu FILE` | SSH as root, SDK and local encoder dependencies unless using `--no-build` | Backup ID and binary update | Stops playback and restarts controller |
+| `deploy --keep-gpu\|--gpu FILE` | Podman and SSH as root | Backup ID and binary update | Stops playback and restarts controller |
 | `rollback BACKUP_ID` | SSH as root, a deploy backup | Restored binaries and new backup | Stops playback and restarts controller |
 | `restart` | SSH as root | Controller restart | Stops playback |
 
@@ -48,8 +49,8 @@ for authentication and packet formats.
 ## Build a TV package
 
 Follow the [fresh-checkout build](build.md). Podman caches pinned toolchain
-layers. The builder caches Go objects and modules in `build/tv/`; the separate
-Go container commands cache them in `build/paired/`. Package compilation runs
+layers. The builder caches Go objects and modules in `build/tv/`; the incremental
+commands cache them in `build/cache/`. Package compilation runs
 with networking disabled after dependency verification.
 
 Use a separate clean checkout with an empty `build/` for a clean package
@@ -108,8 +109,7 @@ after changing a shader; the package build skips it.
 
 A full package build recompiles everything. When you only changed Go code
 (`apps/tv/stream`), capture (`apps/tv/capture`) or the 1440p encoders, `deploy`
-rebuilds and swaps just those binaries over SSH. It needs the webOS SDK
-(below). It does not update the 1080p senders, app files or the package
+rebuilds and swaps just those binaries over SSH. It does not update the 1080p senders, app files or the package
 version, so finish with `build-install`.
 
 | GPU sender | Command |
@@ -119,8 +119,7 @@ version, so finish with `build-install`.
 
 `deploy` refuses to run without one of these, because silently keeping an old
 sender has shipped regressions before. It builds first by default; `--no-build`
-uploads the existing outputs. The build runs `tv.sh build` (PC helper, controller, worker, capture, probe),
-`x264-shared/build-arm64.sh --1440p` and `jpeg-shared/build.sh --1440p`. It
+uploads the existing outputs. The build runs `tv.sh build go capture x264 jpeg`. It
 rebuilds the PC helper too, because it and the TV's controller and worker must
 speak the same protocol. `--dry-run` shows the plan without building or
 connecting.
@@ -139,15 +138,6 @@ first. Backups live in `/media/developer/apps/.woscap-deploy/`. Deploy does not
 change the registered package version, and the app keeps its Luna capture
 role and pairings.
 
-### webOS SDK for incremental builds
-
-Incremental native capture builds use the host SDK. The Go part of
-`tv.sh build` runs in Podman. Install the
-[webOS Brew native SDK](https://www.webosbrew.org/develop/guides/env-setup/)
-and run its `relocate-sdk.sh` after extraction. Set `WEBOS_SDK` to the ARM32
-SDK directory (default: `build/sdk/` in a sibling `woscap` checkout) and
-`VULKAN_HEADERS` to a directory containing `vulkan/vulkan.h`.
-
 ### Incremental packages
 
 `tv.sh package` packages the local outputs, the senders in
@@ -164,20 +154,15 @@ For a new encoder or a hot-path change, follow the
 [encoder implementation guide](encoder-development.md) for SIMD, shader
 compiler checks and capture-to-client validation.
 
-The individual sender builds expect local Podman images
-`localhost/lg-woscap-encoder:latest` and
-`localhost/lg-woscap-codec-benchmark:latest`, the libjpeg-turbo source and
-ARM64 archives under `build/turbojpeg-quality/`, and the webOS SDK. HTJ2K
-requires `turbo-clang23/libturbojpeg.a`. The 1080p JPEG build defaults to
-`turbo-arm64`; set `JPEG_BUILD=turbo-clang23` to use the same archive.
-Packaging uses ImageMagick (`magick`), Python 3, tar and ar.
+Every build runs in the pinned image, so the SDK, codec libraries and compilers
+match the package. The JPEG and x264 targets build the 1080p and 1440p variants.
 
 | Sender | Build |
 | --- | --- |
-| JPEG and PCM | `tools/diagnostics/jpeg-shared/build.sh` |
-| HTJ2K | `tools/diagnostics/htj2k/build-arm64.sh` |
-| Software H.264 | `tools/diagnostics/x264-shared/build-arm64.sh` |
-| 1440p variants | the JPEG and software H.264 commands with `--1440p` |
+| JPEG and PCM | `tools/dev/tv.sh build jpeg` (`JPEG_WORKERS=2`, `3` or `4`) |
+| HTJ2K | `tools/dev/tv.sh build htj2k` |
+| Software H.264 | `tools/dev/tv.sh build x264` |
+| Wavelet | `tools/dev/tv.sh build wavelet` |
 | GPU H.264 | `GPU_BUILD_DIR="$PWD/build/gpu-candidate" tools/diagnostics/gpu-mpeg2/build-gpu.sh` |
 
 Use the installed service path for capture tests. On the B5 a copy run from
@@ -200,9 +185,9 @@ out of date. It reports:
 ## Browser player assets
 
 The player in `apps/player/web/` is static files embedded in the helper, with
-no build step. The one compiled file, `web/tiles.wasm`, is committed;
-rebuild it with `apps/player/wasm/build.sh` after changing its decoder sources
-(the script lists the clang and WASI requirements). `tv.sh client` runs
+no build step. The two compiled decoders, `web/tiles.wasm` and
+`web/pyro.wasm`, are committed. Run `tools/dev/tv.sh wasm` after changing their
+sources; `tv.sh test wasm` fails if you forget. `tv.sh client` runs
 `tools/release/build-site.py`, which stages the GitHub Pages copy in
 `build/site/`.
 
@@ -242,7 +227,7 @@ compatible TV. [Historical measurements](research/gpu.md#direct-gpu-input)
 ## Host diagnostic container
 
 The native desktop client has been removed. Use the [browser player](guide.md)
-for playback. Host-side codec benchmarks use the development container:
+for playback. Host-side codec comparisons use the `dev` stage of the pinned image:
 
 ```sh
 tools/dev/container.sh image

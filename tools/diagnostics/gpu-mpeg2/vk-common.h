@@ -259,15 +259,15 @@ static struct image import_plane(int width, int height, VkFormat format, int *fd
     check(vkCreateImage(device, &info, NULL, &out.image), "vkCreateImage dma-buf");
     VkMemoryRequirements r;
     vkGetImageMemoryRequirements(device, out.image, &r);
-    VkMemoryFdPropertiesKHR properties = {.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
-    check(vkGetMemoryFdPropertiesKHR(device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, *fd, &properties),
+    VkMemoryFdPropertiesKHR fd_properties = {.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
+    check(vkGetMemoryFdPropertiesKHR(device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, *fd, &fd_properties),
           "vkGetMemoryFdPropertiesKHR");
     const VkMemoryDedicatedAllocateInfo dedicated = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
         .image = out.image};
     const VkImportMemoryFdInfoKHR import = {.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR, .pNext = &dedicated,
         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, .fd = dup(*fd)};
     const VkMemoryAllocateInfo allocation = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &import,
-        .allocationSize = size, .memoryTypeIndex = memory_type(r.memoryTypeBits & properties.memoryTypeBits, 0, 0)};
+        .allocationSize = size, .memoryTypeIndex = memory_type(r.memoryTypeBits & fd_properties.memoryTypeBits, 0, 0)};
     VkDeviceMemory m;
     check(vkAllocateMemory(device, &allocation, NULL, &m), "dma-buf import");
     check(vkBindImageMemory(device, out.image, m, 0), "vkBindImageMemory dma-buf");
@@ -282,7 +282,7 @@ struct pipeline { VkPipeline pipeline; VkPipelineLayout layout; VkDescriptorSetL
 enum { SAMPLED = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, IMAGE = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
        BUFFER = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER };
 
-static const VkShaderStageFlags stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+static const VkShaderStageFlags shader_stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
 #ifdef EMBED_SHADERS
 #include "shaders.h"
@@ -323,11 +323,11 @@ static struct pipeline make_layout(const int *types, uint32_t count)
     struct pipeline p = {0};
     VkDescriptorSetLayoutBinding bindings[8] = {0};
     for (uint32_t i = 0; i < count; ++i)
-        bindings[i] = (VkDescriptorSetLayoutBinding){i, (VkDescriptorType)types[i], 1, stages, NULL};
+        bindings[i] = (VkDescriptorSetLayoutBinding){i, (VkDescriptorType)types[i], 1, shader_stages, NULL};
     const VkDescriptorSetLayoutCreateInfo set = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .bindingCount = count, .pBindings = bindings};
     check(vkCreateDescriptorSetLayout(device, &set, NULL, &p.set), "set layout");
-    const VkPushConstantRange range = {stages, 0, 80};
+    const VkPushConstantRange range = {shader_stages, 0, 80};
     const VkPipelineLayoutCreateInfo layout = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = 1, .pSetLayouts = &p.set, .pushConstantRangeCount = 1, .pPushConstantRanges = &range};
     check(vkCreatePipelineLayout(device, &layout, NULL, &p.layout), "pipeline layout");

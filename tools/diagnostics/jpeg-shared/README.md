@@ -11,13 +11,10 @@ a planar copy and feed libjpeg-turbo 2.1.4. The resulting baseline JPEG
 uses the existing UDP packet format. The profile benchmarks are video-only.
 The desktop launcher can also enable the independent PCM sender.
 
-The build expects the source and AArch64 static library produced for the
-[libjpeg-turbo benchmark](../turbojpeg-quality/README.md) under
-`build/turbojpeg-quality`. The staged x264 runner and shared-memory app
-must already be working.
+The staged x264 runner and shared-memory app must already be working.
 
 ```sh
-./tools/diagnostics/jpeg-shared/build.sh
+tools/dev/tv.sh build jpeg
 ./tools/diagnostics/jpeg-shared/benchmark.sh "root@$TV_IP"
 ```
 
@@ -74,13 +71,33 @@ encode-only timing. It does not establish live throughput. See
 `build/turbojpeg-quality/clang-ab.log` and `clang-build.log` in
 that directory.
 
+## GCC 16 and Clang 23 on the B5
+
+Measured 2026-12-16 with `jpeg-bench` on an idle B5. Only the compiler of
+libjpeg-turbo 2.1.4 changed, except that the GCC 14 column is the whole
+previous release image. Each value is the mean of three interleaved rounds.
+Full frames use 12 frames of recorded motion at Q65, and tiles use 20 frames
+of a pan at Q50. Encoded sizes matched in every mode.
+
+| Mode | GCC 14.2 | GCC 16.2 | Clang 23.1.7 |
+| --- | ---: | ---: | ---: |
+| Standard Huffman | 15.54 ms | 14.51 ms | 14.00 ms |
+| Cached Huffman | 15.81 ms | 14.84 ms | 14.36 ms |
+| Optimized Huffman | 27.17 ms | 24.46 ms | 25.05 ms |
+| Tiles, total CPU | 10.29 ms | 9.79 ms | 9.38 ms |
+
+The live modes use standard and cached tables, so the release image builds the
+library with Clang. These are offline encode times on one thread, not live
+throughput. The sections below are earlier comparisons. Their `build.sh` and
+`JPEG_BUILD` options are gone; use `tools/dev/tv.sh build jpeg`.
+
 ## Live profiling with Clang 23
 
 The JPEG library was cross-compiled with Homebrew Clang 23.1.6,
 using the existing Debian ARM64 headers, `-O3 -mtune=cortex-a73`,
 and NEON. The shared-memory wrapper and static link still use the
 existing GNU cross toolchain. Select this library with
-`JPEG_BUILD=turbo-clang23 ./tools/diagnostics/jpeg-shared/build.sh`.
+`JPEG_BUILD=turbo-clang23 ./tools/diagnostics/jpeg-shared/build.sh` (since removed).
 The earlier Clang 14 build came from the Bookworm image's default
 Clang package and remains available as `JPEG_BUILD=turbo-clang`.
 

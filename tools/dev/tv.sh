@@ -14,7 +14,7 @@
 #   tv.sh player                       serve the player that is already built
 #   tv.sh restart                      restart the TV's controller
 #   tv.sh test [SUITE]                 host checks, no TV or SDK
-#          host (default), go, browser, native, race, roles, fuzz, package IPK, container
+#          host (default), go, browser, native, race, roles, wasm, fuzz, vuln, package IPK
 #   tv.sh pair | discover              pair or find TVs
 #
 # Parts of build-install, for CI and releases:
@@ -25,34 +25,19 @@
 #   tv.sh wavelet-profile [30|60]      measure the installed wavelet sender on live HDMI
 #   tv.sh deploy --keep-gpu | --gpu FILE | --wavelet DIR    replace some binaries
 #   tv.sh rollback BACKUP_ID           undo a deploy
-#   tv.sh build | capture | client | bootstrap | package    incremental builds
+#   tv.sh build [TARGET...]            go capture (default), gpu, jpeg, x264, htj2k, wavelet
+#   tv.sh wasm                         rebuild the committed browser decoders
+#   tv.sh capture | client | package   other incremental builds
+#   tv.sh bootstrap                    prepare the pinned image every build and test uses
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
 out="$root/build/paired"
-image=docker.io/library/golang:1.26
-# The package version, stamped into every Go binary (apps/internal/buildinfo/version.go).
-version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$root/apps/tv/webos-app/appinfo.json")
-stamp="-X woscap/internal/buildinfo.Version=$version"
-go_in_container() {
-    if ! podman image exists "$image"; then
-        echo "Go image unavailable. Run $0 bootstrap." >&2
-        return 1
-    fi
-    mkdir -p "$out/cache" "$out/modules" "$out/home"
-    podman run --rm --pull=never --userns=keep-id --security-opt label=disable \
-        -v "$root:$root" -w "$root/apps" \
-        -e HOME="$out/home" -e GOTELEMETRY=off \
-        -e GOCACHE="$out/cache" -e GOMODCACHE="$out/modules" "$image" \
-        sh -ec '"$0"; exec "$@"' "$root/tools/dev/quic-go.sh" "$@"
-}
 
-build_go_apps() {
-    go_in_container env STAMP="$stamp" sh -ec '
-        CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$STAMP" -o ../build/paired/woscap ./cli/cmd/woscap
-        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -o ../build/paired/woscap-control-arm64 ./tv/control
-        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $STAMP" -o ../build/paired/woscap-worker-arm64 ./tv/worker
-    '
+# Build Makefile targets in the pinned image. Nothing uses the PC's compilers.
+build_targets() {
+    "$here/go-modules.sh" >&2
+    "$root/tools/tv-build/run.sh" make -j4 -f tools/tv-build/Makefile "$@"
 }
 
 is_address() { [[ "${1:-}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
@@ -78,7 +63,7 @@ case "${1:-help}" in
             set -- "$1" "$tv" "${@:2}"
         fi
         ;;
-    help|--help|-h|bootstrap|build|build-ipk|capture|client|package|test|player|known|discover|interfaces|serve|worker|local) ;;
+    help|--help|-h|bootstrap|build|build-ipk|capture|client|package|test|wasm|player|known|discover|interfaces|serve|worker|local) ;;
     *)
         if ! is_address "$1"; then
             tv=$(tv_address)
@@ -123,15 +108,14 @@ case "${1:-help}" in
         exec bash "$root/tools/diagnostics/pyrowave-hybrid/profile-tv.sh" "${@:2}"
         ;;
     build)
-        build_go_apps
-        "$here/tv-capture.sh"
+        (( $# > 1 )) || set -- build go capture
+        build_targets "${@:2}"
         ;;
     capture)
         exec "$here/tv-capture.sh"
         ;;
     client)
-        go_in_container env CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="$stamp" -o ../build/paired/woscap ./cli/cmd/woscap
-        python3 "$root/tools/release/build-site.py"
+        build_targets helper site
         printf '%s\n%s\n' "$out/woscap" "$root/build/site"
         ;;
     build-install)
@@ -153,15 +137,14 @@ case "${1:-help}" in
     help|--help|-h)
         sed -n '2,/^set -/ { /^#/p; }' "$0" | sed 's/^# \{0,1\}//'
         ;;
+    wasm)
+        build_targets wasm
+        ;;
     bootstrap)
-        exec podman pull "$image"
+        exec "$root/tools/tv-build/run.sh" --image
         ;;
     test)
-        if [[ ${2:-} == container && $# == 2 ]]; then
-            go_in_container go test -mod=readonly ./...
-        else
-            exec "$here/tv-test.sh" "${@:2}"
-        fi
+        exec "$here/tv-test.sh" "${@:2}"
         ;;
     build-ipk|package)
         if (( $# > 2 )) || [[ $# == 2 && $2 != --ares ]]; then
@@ -170,10 +153,6 @@ case "${1:-help}" in
         fi
         if [[ $1 == build-ipk ]]; then
             exec "$root/tools/tv-build/build.sh" "${@:2}"
-        fi
-        if [[ ${2:-} == --ares ]] && ! command -v ares-package >/dev/null; then
-            echo "Install ares-cli-rs and put ares-package on PATH." >&2
-            exit 1
         fi
         exec "$here/tv-package.sh" "${@:2}"
         ;;

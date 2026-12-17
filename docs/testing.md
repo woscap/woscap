@@ -1,24 +1,26 @@
 # Testing
 
-Run the suites from the repository root. `tools/dev/tv.sh help` works without
-the SDK, containers or a TV. Use a writable Go cache and allow local TCP,
-UDP and Unix sockets for Go integration tests.
+Run the suites from the repository root. They need only Podman: every suite
+runs in the [pinned build image](production-dependencies.md#where-versions-are-pinned)
+with no network, after a first step that downloads the Go modules.
 
 | Command | Coverage and prerequisites |
 | --- | --- |
-| `tools/dev/tv.sh test` | Default host suite. Go tests for the CLI and TV services, browser JS and native ASan/UBSan fixtures. Go 1.26+, Git, Node 24+, Clang with libFuzzer and libjpeg headers/library. |
+| `tools/dev/tv.sh test` | Default host suite. Go tests for the CLI and TV services, browser JS and native ASan/UBSan fixtures. Starts with `go vet`. |
 | `tools/dev/tv.sh test go` | Go unit tests, fuzz seeds, loopback protocol, security regressions and stream lifecycle. |
 | `tools/dev/tv.sh test browser` | Node CPace vectors and fragment reassembly. |
 | `tools/dev/tv.sh test native` | Replays native decoder seeds and minimized failures with ASan and UBSan. Compares acceptance, dimensions and picture bytes via checksums against the checked-in WASM decoder in Node. |
-| `tools/dev/tv.sh test race` | Go race detector across the module. Requires cgo and a supported host compiler/architecture. |
+| `tools/dev/tv.sh test race` | Go race detector across the module. |
 | `tools/dev/tv.sh test roles` | Cross-builds Linux ARM64 controller and worker without SDK or TV. |
 | `tools/dev/tv.sh test fuzz` | Bounded native and Go fuzzing. See budgets below. |
 | `tools/dev/tv.sh test package IPK` | Checks metadata, layout, permissions and mixed ARM ABIs with Python 3 and ar. Verify the adjacent checksum separately. |
-| `tools/dev/tv.sh test container` | Go suite in Podman. Run `tools/dev/tv.sh bootstrap` once. |
+| `tools/dev/tv.sh test wasm` | Rebuilds both browser decoders and fails if the committed files differ. |
+| `tools/dev/tv.sh test vuln` | Checks the Go code against the current vulnerability database. Needs the network. |
 
-Pull requests, pushes to main and release builds run the host, race and role
-checks. Scheduled and manual runs of Host checks add fuzz campaigns. The
-release workflow also handles clean IPK builds and package verification.
+Pull requests, pushes to main and release builds run the host, race, role and
+WASM checks. Scheduled and manual runs of Host checks add the vulnerability
+check and fuzz campaigns. The release workflow also handles clean IPK builds
+and package verification.
 
 ## Fuzzing
 

@@ -34,19 +34,19 @@ static inline int write_tile_map(uint8_t **out, const uint8_t *map)
     return fill ? MAP_SPARSE_FULL : MAP_SPARSE_ZERO;
 }
 
-static inline uint8_t *write_tile_maps(uint8_t *out, const uint8_t *skip, const uint8_t *predict)
+static inline uint8_t *write_tile_maps(uint8_t *out, const uint8_t *skipped, const uint8_t *predict)
 {
     uint8_t *tag = out++;
-    const int s = write_tile_map(&out, skip), p = write_tile_map(&out, predict);
+    const int s = write_tile_map(&out, skipped), p = write_tile_map(&out, predict);
     *tag = s | p << 4;
     return out;
 }
 
-static inline const uint8_t *read_tile_map(const uint8_t *p, const uint8_t *end, uint8_t *map, int mode)
+static inline const uint8_t *read_tile_map(const uint8_t *p, const uint8_t *limit, uint8_t *map, int mode)
 {
     switch (mode) {
     case MAP_LITERAL:
-        if (end - p < TILE_MAP_BYTES) return NULL;
+        if (limit - p < TILE_MAP_BYTES) return NULL;
         memcpy(map, p, TILE_MAP_BYTES);
         return p + TILE_MAP_BYTES;
     case MAP_ZERO:
@@ -55,10 +55,10 @@ static inline const uint8_t *read_tile_map(const uint8_t *p, const uint8_t *end,
         return p;
     case MAP_SPARSE_ZERO:
     case MAP_SPARSE_FULL: {
-        if (end - p < 2) return NULL;
+        if (limit - p < 2) return NULL;
         unsigned bits = p[0] | (unsigned)p[1] << 8;
         p += 2;
-        if (end - p < __builtin_popcount(bits)) return NULL;
+        if (limit - p < __builtin_popcount(bits)) return NULL;
         const int fill = mode == MAP_SPARSE_ZERO ? 0 : 255;
         for (int i = 0; i < TILE_MAP_BYTES; i++)
             map[i] = (bits >> i) & 1 ? *p++ : fill;
@@ -69,10 +69,10 @@ static inline const uint8_t *read_tile_map(const uint8_t *p, const uint8_t *end,
     }
 }
 
-static inline const uint8_t *read_tile_maps(const uint8_t *p, const uint8_t *end, uint8_t *skip, uint8_t *predict)
+static inline const uint8_t *read_tile_maps(const uint8_t *p, const uint8_t *limit, uint8_t *skipped, uint8_t *predict)
 {
-    if (p == end) return NULL;
+    if (p == limit) return NULL;
     const int tag = *p++;
-    p = read_tile_map(p, end, skip, tag & 15);
-    return p ? read_tile_map(p, end, predict, tag >> 4) : NULL;
+    p = read_tile_map(p, limit, skipped, tag & 15);
+    return p ? read_tile_map(p, limit, predict, tag >> 4) : NULL;
 }

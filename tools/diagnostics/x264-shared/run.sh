@@ -22,7 +22,7 @@ root=$(cd -- "$here/../../.." && pwd)
 stage="$root/build/4k30-test"
 target=${1:?TV SSH target required}
 export X264_SHARED_BINARY=${X264_SHARED_BINARY:-"$stage/build/x264-shared"}
-[[ -x "$X264_SHARED_BINARY" ]] || { echo "Build the shared x264 sender first (build-arm64.sh)." >&2; exit 1; }
+[[ -x "$X264_SHARED_BINARY" ]] || { echo "Build the shared x264 sender first (tools/dev/tv.sh build x264)." >&2; exit 1; }
 if [[ ! -r "$stage/test-x264-shared.sh" ]]; then
   printf 'Staged TV runner is missing at %s. See docs/development.md for prototype prerequisites.\n' "$stage/test-x264-shared.sh" >&2
   exit 1

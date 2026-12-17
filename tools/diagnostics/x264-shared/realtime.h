@@ -29,8 +29,8 @@ struct rt_capture {
 // Linux applies sched_setscheduler to one thread; 0 is the calling thread.
 static inline bool rt_set_fifo(pid_t tid, int priority, int flags, const char *what)
 {
-    const struct sched_param param = {.sched_priority = priority};
-    if (sched_setscheduler(tid, SCHED_FIFO | flags, &param) == 0)
+    const struct sched_param settings = {.sched_priority = priority};
+    if (sched_setscheduler(tid, SCHED_FIFO | flags, &settings) == 0)
         return true;
     fprintf(stderr, "Real-time priority for %s failed: %s\n", what, strerror(errno));
     return false;
@@ -89,9 +89,9 @@ static inline void rt_raise_capture(struct rt_capture *capture)
 
 static inline void rt_restore_capture(struct rt_capture *capture)
 {
-    const struct sched_param param = {.sched_priority = 0};
+    const struct sched_param settings = {.sched_priority = 0};
     for (int i = 0; i < capture->count; ++i)
         if (sched_getscheduler(capture->threads[i]) == (SCHED_FIFO | SCHED_RESET_ON_FORK))
-            sched_setscheduler(capture->threads[i], SCHED_OTHER, &param);
+            sched_setscheduler(capture->threads[i], SCHED_OTHER, &settings);
     capture->count = 0;
 }

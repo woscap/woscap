@@ -44,7 +44,7 @@ with `-mfloat-abi=softfp -mfpu=neon`. Use the SDK disassembler on the
 compiled module.
 
 ```sh
-"$WEBOS_SDK/bin/arm-webos-linux-gnueabi-objdump" -dC build/paired/capture-1440p-arm32.so
+tools/tv-build/run.sh --tools sh -c '$WEBOS_SDK/bin/arm-webos-linux-gnueabi-objdump -dC build/paired/capture-1440p-arm32.so'
 ```
 
 The 4K-to-1440p scaler uses `vld3.8` and `vld3.16` to load the three

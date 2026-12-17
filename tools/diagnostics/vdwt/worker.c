@@ -111,7 +111,7 @@ int main(int argc, char **argv)
                                         0, 1, &sets[k], 0, NULL);
                 bound = k;
             }
-            vkCmdPushConstants(c, pipes[k].layout, stages, 0, sizeof(p), p);
+            vkCmdPushConstants(c, pipes[k].layout, shader_stages, 0, sizeof(p), p);
             vkCmdDispatch(c, x, y, 1);
         }
         const VkMemoryBarrier end = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,

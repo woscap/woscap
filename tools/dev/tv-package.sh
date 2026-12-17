@@ -2,6 +2,7 @@
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
+[[ -n ${WOSCAP_BUILDER:-} ]] || exec "$root/tools/tv-build/run.sh" "$here/tv-package.sh" "$@"
 sources="$root/apps/tv"
 out="$root/build/paired"
 stage="$root/build/4k30-test/build"
@@ -62,7 +63,8 @@ install -m 755 "$sources/probe/woscap-probe.sh" "$app/bin/woscap-probe"
 for item in icon:80 largeIcon:130 store-icon:400; do
     name=${item%%:*}
     size=${item##*:}
-    magick -background none -density 384 "$sources/assets/mark.svg" -resize "${size}x${size}" \
+    # ImageMagick's own SVG reader draws the mark wrong, so it only scales.
+    rsvg-convert --zoom 4 "$sources/assets/mark.svg" | magick -background none png:- -resize "${size}x${size}" \
         -background black -alpha remove -alpha off -strip "PNG24:$app/$name.png"
 done
 magick -size 1920x1080 xc:black "$app/store-icon.png" -gravity center -composite -strip "PNG24:$app/splash.png"

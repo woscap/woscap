@@ -21,7 +21,7 @@ Copy `frame-ring.h`, `shared-capture.h`, and `shared-capture.c` into the
 staged service's `src` directory. Apply `service.patch`, rebuild the staged
 IPK and install the separate test app. Apply `runner.patch` to a copy of
 the staged direct runner as `test-x264-shared.sh`, then build the ARM64
-helper with `build-arm64.sh`.
+helper with `tools/dev/tv.sh build x264`.
 
 ```bash
 X264_HANDOFF=shared ./tools/diagnostics/x264-live/benchmark.sh \
@@ -148,7 +148,7 @@ Build the sender and start the existing desktop client with the direct backend.
 Select **1080p30 - H.264 (TV software x264)** and start the stream.
 
 ```bash
-tools/diagnostics/x264-shared/build-arm64.sh
+tools/dev/tv.sh build x264
 # After installing the rebuilt IPK
 # Historical native playback command removed; use the browser player.
 ```

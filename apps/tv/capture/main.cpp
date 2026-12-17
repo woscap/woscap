@@ -141,7 +141,7 @@ public:
 
 class CaptureDevice {
 public:
-    explicit CaptureDevice(const CaptureApi& api) : api(api), driver(api.create())
+    explicit CaptureDevice(const CaptureApi& capture_api) : api(capture_api), driver(api.create())
     {
         if (!driver)
             throw std::runtime_error("Could not create LG capture driver.");

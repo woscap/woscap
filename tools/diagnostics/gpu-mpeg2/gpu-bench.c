@@ -291,7 +291,7 @@ int main(int argc, char **argv)
                 const int32_t push[3] = {0, 50, 0};
                 vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
                 vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_COMPUTE, p.layout, 0, 1, &set, 0, NULL);
-                vkCmdPushConstants(c, p.layout, stages, 0, sizeof(push), push);
+                vkCmdPushConstants(c, p.layout, shader_stages, 0, sizeof(push), push);
                 vkCmdDispatch(c, W / 8, PH / 8, 1);
                 barrier(c);
                 vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, 1);
@@ -384,7 +384,7 @@ int main(int argc, char **argv)
                 constants.base = is_chroma ? W * PH / 16 : 0;
                 vkCmdBindPipeline(c, point, p->pipeline);
                 vkCmdBindDescriptorSets(c, point, p->layout, 0, 1, &sets[parity][stage], 0, NULL);
-                vkCmdPushConstants(c, p->layout, stages, 0, sizeof(constants), &constants);
+                vkCmdPushConstants(c, p->layout, shader_stages, 0, sizeof(constants), &constants);
                 if (!graphics)
                     vkCmdDispatch(c, groups[stage][0], groups[stage][1], 1);
                 else if (stage == STAGE_LUMA)

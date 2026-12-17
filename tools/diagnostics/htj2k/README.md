@@ -2,9 +2,7 @@
 
 ## Experimental desktop mode
 
-Build the B5 sender with `tools/diagnostics/htj2k/build-arm64.sh` from
-the repo root. It uses the prebuilt libjpeg-turbo archive from the
-shared JPEG setup and writes `build/4k30-test/build/htj2k-shared`.
+Build the B5 sender with `tools/dev/tv.sh build htj2k`. It writes `build/4k30-test/build/htj2k-shared`.
 [Package the rebuilt sender](../../../docs/development.md#install-a-full-ipk)
 and choose **1080p60 target - HTJ2K (experimental)** in the paired client.
 The B5 synthetic trial below reached 16.16 fps.

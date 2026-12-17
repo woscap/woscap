@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Build the GPU stage benchmark into build/gpu-mpeg2: gpu-bench for the TV
 # (32-bit, for the stock Mali driver), gpu-bench-host for the PC, and spv/.
-# VULKAN_HEADERS is a directory containing vulkan/vulkan.h. TV_WIDTH and TV_HEIGHT
+# Runs in the pinned build image. TV_WIDTH and TV_HEIGHT
 # set the picture size (default 1920x1080); build other sizes into their own
 # GPU_BUILD_DIR. The shaders need the size defines below to compile.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(cd -- "$here/../../.." && pwd -P)
+[[ -n ${WOSCAP_BUILDER:-} ]] || exec "$root/tools/tv-build/run.sh" --tools "$here/build-gpu.sh"
 out=${GPU_BUILD_DIR:-"$root/build/gpu-mpeg2"}
-headers=${VULKAN_HEADERS:-"$root/build/gpu-mpeg2/include"}
-sdk=${WEBOS_SDK:-"$root/../woscap/build/sdk/arm-webos-linux-gnueabi_sdk-buildroot"}
+headers=$VULKAN_HEADERS
+sdk=$WEBOS_SDK
+warnings="@$root/tools/tv-build/warnings.flags"
 mkdir -p "$out/spv"
 # The build container mounts only resolved paths, not the /home symlink.
 out=$(cd -- "$out" && pwd -P)
@@ -18,14 +20,11 @@ padded=$(( (height + 15) / 16 * 16 )) mb_w=$(( width / 16 ))
 mb_h=$(( padded / 16 ))
 size="-DWIDTH=$width -DHEIGHT=$height -DPADDED=$padded -DMB_W=$mb_w -DMB_H=$mb_h -DWIDE_W=$(( mb_w / 4 )) -DWIDE_H=$(( (mb_h + 3) / 4 )) -DCOARSE_W=$(( mb_w / 2 )) -DCOARSE_H=$(( (mb_h + 1) / 2 ))"
 csize="-DTV_WIDTH=$width -DTV_HEIGHT=$height -DWOSCAP_RING_WIDTH=$width -DWOSCAP_RING_HEIGHT=$height"
-runner=("$root/tools/dev/container.sh" exec)
 programs=(gpu-bench gpu-h264 gpu-shared ring-replay ring-record)
 if [[ ${TV_SENDER_ONLY:-0} == 1 ]]; then
-  # Already inside the TV toolchain image.
-  runner=()
   programs=(gpu-shared)
 fi
-"${runner[@]}" sh -ec '
+sh -ec '
   for s in pyramid motion wide coarse search smooth encode probe; do
     glslangValidator --target-env vulkan1.1 $4 -V "$1/$s.comp" -o "$2/spv/$s.spv" >/dev/null
   done
@@ -55,9 +54,9 @@ fi
   } >"$2/shaders.h"
   [ "$6" = 1 ] && exit 0
   for p in gpu-bench gpu-h264 gpu-shared ring-replay ring-record; do
-    gcc -O2 -Wall -Wextra $5 -I"$2" -I"$3" "$1/$p.c" -ldl -lm -pthread -o "$2/$p-host"
+    gcc -O2 -std=gnu17 "$7" $5 -I"$2" -isystem "$3" "$1/$p.c" -ldl -lm -pthread -o "$2/$p-host"
   done
-' sh "$here" "$out" "$headers" "$size" "$csize" "${TV_SENDER_ONLY:-0}"
+' sh "$here" "$out" "$headers" "$size" "$csize" "${TV_SENDER_ONLY:-0}" "$warnings"
 for p in "${programs[@]}"; do
-  "$sdk/bin/arm-webos-linux-gnueabi-gcc" -O2 -mcpu=cortex-a73 -Wall -Wextra $csize -I"$out" -I"$headers" "$here/$p.c" -ldl -lm -pthread -o "$out/$p"
+  "$sdk/bin/arm-webos-linux-gnueabi-gcc" -O2 -std=gnu17 -mcpu=cortex-a73 "$warnings" $csize -I"$out" -isystem "$headers" "$here/$p.c" -ldl -lm -pthread -o "$out/$p"
 done

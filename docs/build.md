@@ -4,9 +4,10 @@ The full TV package builds in Podman and includes the launch app, controller, ca
 
 ## Requirements
 
-**PC:** x86-64 Linux with Bash, Podman, Python 3, Git, GNU binutils and `flock` (util-linux,
-usually preinstalled). The first build downloads its toolchain, so it needs
-internet access.
+**PC:** x86-64 Linux with Bash, Podman, Git and `flock` (util-linux, usually
+preinstalled). Every compiler, SDK and library comes from a pinned container
+image, never from the PC. The first build downloads it, so it needs internet
+access.
 
 **TV:** a rooted LG webOS TV with Homebrew Channel. Tested on the 2025 LG B5.
 To install from the PC, you also need SSH access as root.
@@ -29,7 +30,7 @@ revision, working tree status, component digests and package validation result.
 An IPK layout pass leaves hardware validation pending.
 
 Run [local checks](testing.md) before installing. For PC-only iteration, run
-`tools/dev/tv.sh bootstrap` once, then `tools/dev/tv.sh client`.
+`tools/dev/tv.sh client`.
 
 Without SSH access, install the printed IPK through Homebrew Channel.
 

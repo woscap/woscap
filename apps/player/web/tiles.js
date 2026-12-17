@@ -15,6 +15,7 @@ function wasiStubs(memory) {
   return {
     environ_sizes_get: (count, bytes) => { u32(count, 0); u32(bytes, 0); return 0; },
     environ_get: () => 0,
+    poll_oneoff: () => 52, // Not supported. The C library only polls when a write would block.
     clock_time_get: (id, precision, out) => {
       new DataView(memory().buffer).setBigUint64(out, BigInt(Math.round(performance.now() * 1e6)), true);
       return 0;

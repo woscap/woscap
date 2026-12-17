@@ -2,39 +2,28 @@
 # Builds apps/player/web/tiles.wasm, the browser player's JPEG and tile
 # decoder (tiles.c), from libjpeg-turbo 2.1.4, the version the TV ships.
 #
-# Needs clang with the wasm32 target, wasm-ld and a WASI sysroot. On Fedora
-# with Homebrew: brew install llvm lld wasi-libc wasi-runtimes
-# Override WASI_SYSROOT, WASI_BUILTINS or CC if they live elsewhere.
+# Runs in the pinned build image. Use tv.sh wasm to rebuild it, and
+# tv.sh test wasm to check that the committed file matches its sources.
 #
 # The result is committed, because the PC CLI embeds web/ and
 # ordinary builds should not need this toolchain. Rebuild it after changing
 # tiles.c, tile-decoder.h or deblock.h.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/../../.." && pwd)
+root=$(cd "$(dirname "$0")/../../.." && pwd -P)
+[[ -n ${WOSCAP_BUILDER:-} ]] || exec "$root/tools/tv-build/run.sh" "$root/apps/player/wasm/build.sh" "$@"
 work=$root/build/wasm-tiles
-out=$root/apps/player/web/tiles.wasm
-version=2.1.4
-sha256=a78b05c0d8427a90eb5b4eb08af25309770c8379592bb0b8a863373128e6143f
+out=${1:-$root/apps/player/web/tiles.wasm}
 
-brew_prefix=$(brew --prefix 2>/dev/null || echo /usr)
-CC=${CC:-clang}
-WASI_SYSROOT=${WASI_SYSROOT:-$brew_prefix/share/wasi-sysroot}
-WASI_BUILTINS=${WASI_BUILTINS:-$(find -L "$brew_prefix/opt/wasi-runtimes" -path '*wasm32-unknown-wasip1/libclang_rt.builtins.a' 2>/dev/null | head -1)}
-[[ -d $WASI_SYSROOT/lib/wasm32-wasip1 ]] || { echo "No WASI sysroot at $WASI_SYSROOT" >&2; exit 1; }
-[[ -f $WASI_BUILTINS ]] || { echo "No wasm32 compiler-rt builtins; set WASI_BUILTINS" >&2; exit 1; }
+CC=clang
+WASI_BUILTINS=$WASI_RUNTIME/wasm32-unknown-wasip1/libclang_rt.builtins.a
 
 target=(--target=wasm32-wasip1 "--sysroot=$WASI_SYSROOT")
 cflags=(-O2 -msimd128 -DNDEBUG)
 
+rm -rf "$work"
 mkdir -p "$work"
-src=$work/libjpeg-turbo-$version
-if [[ ! -d $src ]]; then
-  archive=$work/libjpeg-turbo-$version.tar.gz
-  curl -sSLf -o "$archive" "https://github.com/libjpeg-turbo/libjpeg-turbo/archive/refs/tags/$version.tar.gz"
-  echo "$sha256  $archive" | sha256sum -c --quiet
-  tar -xzf "$archive" -C "$work"
-fi
+src=/opt/jpeg
 
 # The static library only; the SIMD code is native assembly, so it is off.
 cat > "$work/toolchain.cmake" <<EOF
@@ -53,9 +42,10 @@ ninja -C "$work/jpeg" jpeg-static > "$work/ninja.log"
 
 # setjmp/longjmp, which tile-decoder.h uses for libjpeg errors, become wasm
 # exceptions. A reactor module has no main; the page calls _initialize.
-"$CC" "${target[@]}" "${cflags[@]}" -mllvm -wasm-enable-sjlj -mexec-model=reactor \
-  -I"$root/tools/diagnostics/jpeg-tiles" -I"$src" -I"$work/jpeg" \
-  "$root/apps/player/wasm/tiles.c" "$work/jpeg/libjpeg.a" -lsetjmp "$WASI_BUILTINS" \
+"$CC" "${target[@]}" "${cflags[@]}" -std=gnu17 "@$root/tools/tv-build/warnings.flags" -mllvm -wasm-enable-sjlj -mexec-model=reactor -nodefaultlibs \
+  -I"$root/tools/diagnostics/jpeg-tiles" -isystem "$src" -isystem "$work/jpeg" \
+  "$root/apps/player/wasm/tiles.c" "$work/jpeg/libjpeg.a" -lsetjmp -lc -lm "$WASI_BUILTINS" \
   -Wl,--strip-all -Wl,--initial-memory=33554432 -Wl,--max-memory=268435456 \
-  -o "$out"
+  -o "$work/tiles.wasm"
+mv "$work/tiles.wasm" "$out"
 echo "Built $out ($(stat -c %s "$out") bytes)"

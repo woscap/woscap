@@ -5,9 +5,10 @@
 # OUT defaults to build/gpu-portability; CORE defaults to every Bifrost, Valhall
 # and 5th-generation GPU listed below. Reports go to OUT/reports, then
 # malioc-estimate.py prints the per-core estimate (docs/research/gpu.md).
-# Needs glslangValidator and spirv-opt on the host.
+# Runs in the pinned build image.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../../.." && pwd -P)
+[[ -n ${WOSCAP_BUILDER:-} ]] || exec "$root/tools/tv-build/run.sh" --tools bash "$root/tools/diagnostics/gpu-mpeg2/malioc-targets.sh" "$@"
 src=$root/tools/diagnostics/gpu-mpeg2
 malioc=$root/build/tools/arm-ps/Arm_Performance_Studio_2026.5/mali_offline_compiler/malioc
 out=${1:-$root/build/gpu-portability}; shift || true

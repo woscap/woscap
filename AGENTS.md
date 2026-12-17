@@ -34,6 +34,11 @@ and [TV procedures](CLAUDE.md#updating-the-tv) as applicable.
   loss handling, and known TV support. For untested TVs, state what is known,
   identify the expected fallback, and point users to diagnostics. Name components
   by their roles and explain the build or runtime dependencies that shape the layout.
+- **Build only with the pinned toolchain.** Never use the PC's compilers,
+  interpreters or libraries. Run builds and tests through `tools/dev/tv.sh` or
+  `tools/tv-build/run.sh`, pin every tool and dependency, aim for the latest
+  stable compilers, and keep builds byte-for-byte reproducible. Follow the
+  [toolchain rules](CLAUDE.md#toolchain-and-dependencies).
 - **Make results reproducible.** A release tag should produce a matching TV package,
   browser client, and Homebrew catalog. Document the inputs and steps for generated
   assets. If asked to extract artwork with filters, derive the boundary from the

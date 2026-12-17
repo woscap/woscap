@@ -10,19 +10,8 @@ if [[ $# -gt 1 || ($# -eq 1 && $1 != --tv-only) ]]; then
     echo "Usage: $0 [--tv-only]" >&2
     exit 2
 fi
-if [[ -z ${WEBOS_SDK:-} ]]; then
-    image=localhost/woscap-builder
-    if ! podman image exists "$image"; then
-        podman build -t "$image" tools/tv-build
-    fi
-    exec podman run --rm --pull=never --network=none --userns=keep-id --security-opt label=disable \
-        -v "$root:/src" -w /src "$image" bash "$here/build-live.sh" "$@"
-fi
+[[ -n ${WOSCAP_BUILDER:-} ]] || exec tools/tv-build/run.sh --tools bash "$here/build-live.sh" "$@"
 tv_cc="$WEBOS_SDK/bin/arm-webos-linux-gnueabi-gcc"
-if [[ ! -x "$tv_cc" ]]; then
-    tv_cc="$WEBOS_SDK/bin/arm-linux-gcc"
-fi
-[[ -x "$tv_cc" ]] || { echo "No ARM32 compiler in $WEBOS_SDK/bin." >&2; exit 1; }
 
 mkdir -p "$out/live"
 {
@@ -39,7 +28,7 @@ mkdir -p "$out/live"
     done
     echo '};'
 } > "$out/live/shaders.h"
-flags=(-std=gnu11 -O3 -Wall -Wextra -I"$out/live" -I"${VULKAN_HEADERS:-build/gpu-mpeg2/include}")
+flags=(-std=gnu11 -O3 @tools/tv-build/warnings.flags -I"$out/live" -isystem "$VULKAN_HEADERS")
 tv=("$tv_cc" -mcpu=cortex-a73 -mfpu=neon-vfpv4 "${flags[@]}" "$here/live.c" -lm -pthread -ldl)
 "${tv[@]}" -o "$out/pyro-shared"
 "${tv[@]}" -DWOSCAP_RING_WIDTH=2560 -DWOSCAP_RING_HEIGHT=1440 -o "$out/pyro-1440p"

@@ -1,0 +1,1 @@
+-Wall -Wextra -Werror -Wshadow -Wformat=2 -Wundef -Wvla -Wnull-dereference

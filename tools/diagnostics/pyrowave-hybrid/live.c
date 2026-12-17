@@ -256,7 +256,7 @@ static const char *ranks(struct series *s, char *text)
 static void *send_all(void *unused)
 {
     (void)unused;
-    static struct series prepare, gpu, packing, encode, wire, latency;
+    static struct series prepare, gpu_times, pack_times, encode, wire, latency;
     static struct series dispatch[DWT_DISPATCHES];
     if (realtime)
         rt_set_fifo(0, RT_IO_PRIORITY, 0, "sending");
@@ -292,11 +292,11 @@ static void *send_all(void *unused)
         wait_for(&coded); // The packing thread is done with this picture.
         const uint64_t now = ring_now_us();
         add(&prepare, p->prepare);
-        add(&gpu, p->gpu);
+        add(&gpu_times, p->gpu);
         if (profile_dwt)
             for (int i = 0; i < DWT_DISPATCHES; i++)
                 add(&dispatch[i], p->dispatch_ms[i]);
-        add(&packing, p->pack);
+        add(&pack_times, p->pack);
         add(&encode, (p->coded_us - p->capture_us) / 1e3);
         add(&wire, (now - start) / 1e3);
         add(&latency, (now - p->capture_us) / 1e3);
@@ -312,7 +312,7 @@ static void *send_all(void *unused)
         fprintf(stderr, "Wavelet: fps=%.1f skipped=%u mbps=%.1f largest=%zuKB step=%.1f | p50/p95/max ms: prepare=%s gpu=%s pack=%s "
                 "capture_to_coded=%s send=%s capture_to_sent=%s | failures=%u\n",
                 count / seconds, __atomic_exchange_n(&skipped, 0, __ATOMIC_RELAXED), bytes * 8 / seconds / 1e6,
-                largest / 1000, step, ranks(&prepare, t[5]), ranks(&gpu, t[0]), ranks(&packing, t[1]), ranks(&encode, t[2]), ranks(&wire, t[3]),
+                largest / 1000, step, ranks(&prepare, t[5]), ranks(&gpu_times, t[0]), ranks(&pack_times, t[1]), ranks(&encode, t[2]), ranks(&wire, t[3]),
                 ranks(&latency, t[4]), failures);
         if (profile_dwt) {
             fprintf(stderr, "Wavelet GPU intervals (p50/p95/max ms):");

@@ -1,6 +1,10 @@
 {
   "name": "woscap development",
-  "build": { "dockerfile": "Dockerfile" },
+  "build": {
+    "dockerfile": "../tools/tv-build/Containerfile",
+    "context": "../tools/tv-build",
+    "target": "dev"
+  },
   "remoteUser": "vscode",
   "customizations": {
     "vscode": {

@@ -51,6 +51,28 @@ The facts that decide most designs:
 - **Budget:** at 1080p60 the GPU H.264 encoder uses about 13.5 ms of the 16.7 ms budget,
   and at 1440p30 about 22 ms of 33 ms. There is no emulator, so time on the B5.
 
+## Toolchain and dependencies
+
+- **Never build or test with the PC's own tools.** Compilers, interpreters, SDKs and
+  libraries come only from the pinned image in `tools/tv-build/Containerfile`. Use
+  `tools/dev/tv.sh`, or `tools/tv-build/run.sh CMD` for anything it does not cover. The PC
+  supplies only Bash, coreutils, Git, Podman, `flock` and SSH. Do not install a missing tool
+  with Homebrew, pip, npm or cargo: add it to the Containerfile.
+- **Pin everything.** Use an image digest, a dated Debian snapshot, an archive checksum, a
+  `go.sum` entry or an Action commit SHA. No `latest` tags, live package repos or
+  unverified downloads.
+- **Use the latest stable compilers.** When you update the toolchain, move the snapshot and
+  every archive together, following
+  [Updating the toolchain](docs/production-dependencies.md#updating-the-toolchain).
+  Document any deliberate hold-back beside its pin.
+- **Builds are reproducible.** Two clean builds of a revision must give the same IPK
+  SHA-256. Check that after changing the image, Makefile or packaging. Keep timestamps,
+  host paths and unsorted file lists out of outputs.
+- **Warnings are errors.** C and C++ builds use `tools/tv-build/warnings.flags`. Fix the
+  code; do not drop a flag to get a build through.
+- Start a new build script with the `WOSCAP_BUILDER` line described in `run.sh`, so running
+  it directly also uses the image.
+
 ## Updating the TV
 
 Use `tools/dev/tv.sh` for every update. Do not hand-run `scp`, `luna-send`, `kill` or

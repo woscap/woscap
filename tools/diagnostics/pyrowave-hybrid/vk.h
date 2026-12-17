@@ -72,7 +72,7 @@ static void setup(int wave)
 static void dispatch_raw_region(VkCommandBuffer c, struct params plane, int x, int y, int cols, int rows)
 {
     const struct dwt_dispatch args = {.plane = plane, .tile_offset = {x, y}};
-    vkCmdPushConstants(c, pipe_dwt.layout, stages, 0, sizeof(args), &args);
+    vkCmdPushConstants(c, pipe_dwt.layout, shader_stages, 0, sizeof(args), &args);
     vkCmdDispatch(c, cols, rows, 1);
 }
 
@@ -125,7 +125,7 @@ static void submit(struct slot *s, const uint8_t *input)
             if (first_pass) {
                 dispatch_raw_plane(c, plane, cols, rows);
             } else {
-                vkCmdPushConstants(c, pipe_dwt.layout, stages, 0, sizeof(plane), &plane);
+                vkCmdPushConstants(c, pipe_dwt.layout, shader_stages, 0, sizeof(plane), &plane);
                 vkCmdDispatch(c, cols, rows, 1);
             }
             if (profile_dwt)

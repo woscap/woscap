@@ -9,19 +9,18 @@ mkdir -p "$out/paired"
 exec 9>"$out/.lock"
 flock -n 9 || { echo "Another TV build is running in $out" >&2; exit 1; }
 
-image=localhost/woscap-builder
-podman build --iidfile "$out/image.id" -t "$image" tools/tv-build >&2
-image=$(<"$out/image.id")
+image=$(tools/tv-build/run.sh --image)
 run=(podman run --rm --pull=never --userns=keep-id --security-opt label=disable
      -v "$root/apps:/src/apps:ro"
      -v "$root/third_party:/src/third_party:ro" -v "$root/tools:/src/tools:ro"
      -v "$root/LICENSE:/src/LICENSE:ro" -v "$root/licenses:/src/licenses:ro"
+     -v "$root/site:/src/site:ro"
      -v "$out:/src/build" -w /src -e HOME=/tmp -e GOCACHE=/src/build/cache
      -e GOMODCACHE=/src/build/modules)
-"${run[@]}" "$image" sh -ec 'tools/dev/quic-go.sh && cd apps && go mod download && go mod verify' >&2
+"${run[@]}" "$image" tools/dev/go-modules.sh >&2
 ipk=$("${run[@]}" --network=none "$image" bash -ec '
     umask 022
-    make -j4 -f tools/tv-build/Makefile >&2
+    make -j4 -f tools/tv-build/Makefile all site >&2
     ipk=$(H264_GPU_BINARY=/src/build/gpu-mpeg2/gpu-shared tools/dev/tv-package.sh "$@")
     python3 tools/tv-build/verify.py "$ipk"
     cd "$(dirname "$ipk")"
@@ -33,7 +32,11 @@ ipk=$("${run[@]}" --network=none "$image" bash -ec '
 mkdir -p "$root/build/paired"
 cp -f "$out/paired/woscap" "$root/build/paired/woscap.new"
 mv -f "$root/build/paired/woscap.new" "$root/build/paired/woscap"
-python3 "$root/tools/release/build-site.py" >&2
+rm -rf "$root/build/site"
+cp -r "$out/site" "$root/build/site"
 package="$out/paired/${ipk##*/}"
-python3 tools/tv-build/evidence.py "$package"
+# Git reads the checkout here; the image only sees the sources it builds.
+dirty=$(git status --porcelain --untracked-files=normal)
+"${run[@]}" --network=none "$image" python3 tools/tv-build/evidence.py "build/paired/${ipk##*/}" \
+    "$(git rev-parse HEAD)" "${dirty:+dirty}"
 printf '%s\n' "$package"

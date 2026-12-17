@@ -397,8 +397,8 @@ For a live diagnostic with an installed sender built from this version:
 tools/dev/tv.sh wavelet-profile 60
 ```
 
-After changing pyro.c or pyro.js, rebuild with browser/build.sh and copy
-both files into apps/player/web.
+After changing pyro.c or pyro.js, copy pyro.js into apps/player/web and run
+`tools/dev/tv.sh wasm`.
 
 ### Compact mode maps and discardable detail trials
 
@@ -436,9 +436,9 @@ a possible future experiment, not a measured result.
 
 ## Reproduction
 
-Use the vendored shaders in third_party/pyrowave, Vulkan headers in
-build/gpu-mpeg2/include, glslangValidator, GCC, the 32-bit webOS SDK in
-WEBOS_SDK and the Mali Offline Compiler in MALIOC. Run from repo root.
+The build uses the vendored shaders in third_party/pyrowave and runs in the
+pinned build image. Install the Mali Offline Compiler under build/tools/arm-ps,
+or set MALIOC to its path in the checkout. Run from repo root.
 
 ```sh
 bash tools/diagnostics/pyrowave-hybrid/build.sh

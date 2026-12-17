@@ -111,8 +111,7 @@ This streams scaled 1440p from the active HDMI input to the PC using
 software x264 and framed UDP on the local network. The script uses the
 existing capture service's Luna role with a temporary ARM32 module and
 uses a separate 1440p ring and encoder build. It requires the ARM32 SDK,
-root SSH access, the local cross-build image used by
-`x264-shared/build-arm64.sh`, and FFmpeg. Set `STREAM_PREVIEW=1` to open
+root SSH access and FFmpeg. Set `STREAM_PREVIEW=1` to open
 an FFplay window while receiving. The default duration is 15 seconds and
 the default bitrate target is 40 Mbps.
 

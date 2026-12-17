@@ -4,7 +4,7 @@
 `tools/dev/quic-go.sh` downloads that release, checks it against its go.sum
 hash, applies the patch and writes the result to `build/quic-go`, which
 `apps/go.mod` uses through a `replace` directive. `tv.sh build`,
-`client`, `test` and `build-ipk` run the script; run it yourself before using
+`client`, `test` and `build-ipk` run the script. Run `tools/dev/go-modules.sh` yourself before using
 `go` directly in `apps`.
 
 `Config.DisableCongestionControl` makes a connection send whenever data is

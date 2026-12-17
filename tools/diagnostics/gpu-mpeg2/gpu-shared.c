@@ -120,7 +120,7 @@ static bool send_part(const uint8_t *data, size_t size, uint32_t tag, const stru
 static void *send_all(void *unused)
 {
     (void)unused;
-    struct series gpu = {0}, motion = {0}, luma = {0}, chroma = {0}, entropy = {0}, encode = {0}, latency = {0}, gap = {0}, wire = {0};
+    struct series total = {0}, motion = {0}, luma = {0}, chroma = {0}, entropy = {0}, encode = {0}, latency = {0}, gap = {0}, wire = {0};
     uint64_t window = ring_now_us(), last = 0, bytes = 0, qp_sum = 0, saving_sum = 0;
     unsigned count = 0;
     for (int n = 0;; ++n) {
@@ -161,7 +161,7 @@ static void *send_all(void *unused)
         bytes_total += u->size;
         qp_sum += (uint64_t)u->qp;
         saving_sum += (uint64_t)u->saving;
-        add(&gpu, u->gpu[END]);
+        add(&total, u->gpu[END]);
         add(&motion, u->gpu[PYRAMID] + u->gpu[WIDE] + u->gpu[COARSE] + u->gpu[MOTION] + u->gpu[SMOOTH] + u->gpu[SMOOTH2]);
         add(&luma, u->gpu[LUMA]);
         add(&chroma, u->gpu[CHROMA]);
@@ -181,7 +181,7 @@ static void *send_all(void *unused)
                 "capture_to_coded=%s send=%s capture_to_sent=%s gap=%s | idle=%.0f%% retries=%u failures=%u "
                 "cap=%.0fKB capped=%u\n",
                 count / seconds, __atomic_exchange_n(&skipped, 0, __ATOMIC_RELAXED), (double)bytes * 8 / seconds / 1e6,
-                (double)qp_sum / count, (double)saving_sum / count, ranks(&gpu, t[0], 40), ranks(&motion, t[6], 40),
+                (double)qp_sum / count, (double)saving_sum / count, ranks(&total, t[0], 40), ranks(&motion, t[6], 40),
                 ranks(&luma, t[7], 40), ranks(&chroma, t[8], 40), ranks(&entropy, t[1], 40), ranks(&encode, t[2], 40),
                 ranks(&wire, t[3], 40), ranks(&latency, t[4], 40), ranks(&gap, t[5], 40),
                 (double)__atomic_exchange_n(&wait_us, 0, __ATOMIC_RELAXED) / seconds / 1e4, retries, failures,

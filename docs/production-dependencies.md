@@ -25,20 +25,42 @@ workflow stages the site from the published release tag.
 
 | Group | Pin and source of truth |
 | --- | --- |
-| Go runtime and modules | [`go.mod`](../apps/go.mod) declares the minimum Go version and module versions. [`go.sum`](../apps/go.sum) records checksums. The release builder selects Go through its base image digest. [The local quic-go patch](../third_party/quic-go.md) must be reapplied and reviewed when upgrading quic-go. |
-| Release container and native toolchain | [`Containerfile`](../tools/tv-build/Containerfile) pins the Go image by digest, the Debian trixie and security snapshots to 2026-12-08, and the ARM32 webOS SDK to 2026.11-webos. Debian supplies the ARM64 GCC toolchain, glibc, Vulkan headers, glslang, and x264 0.164.3108. |
-| Native codecs and IPK packager | The [release container](../tools/tv-build/Containerfile) also pins FFmpeg 7.1.5, libjpeg-turbo 2.1.4, OpenHTJ2K at `e60aa56d564d`, and ares-cli-rs 0.7.3 by archive checksum. The [JPEG WASM build](../apps/player/wasm/build.sh) pins the same libjpeg-turbo archive. |
+| Go runtime and modules | The [`Containerfile`](../tools/tv-build/Containerfile) pins Go 1.27.5 by archive checksum. [`go.mod`](../apps/go.mod) declares the minimum Go version and module versions, and [`go.sum`](../apps/go.sum) records checksums. [The local quic-go patch](../third_party/quic-go.md) must be reapplied and reviewed when upgrading quic-go. |
+| Compilers and test tools | The `tools` stage of the [`Containerfile`](../tools/tv-build/Containerfile) pins the Debian forky base by digest and every Debian package to the 2026-12-15 snapshot: GCC 16.2 for ARM64 and x86-64, Clang and lld 23.1.7, glibc 2.43, glslang 16.6, Vulkan headers, CMake, Node 24, Python and ImageMagick. Archive checksums pin the ARM32 webOS SDK 2026.11-webos (GCC 16.2) and the wasi-sdk 35 C library and compiler builtins. |
+| Native codecs and IPK packager | The `builder` stage adds FFmpeg 7.1.5, x264 0.164.3108, libjpeg-turbo 2.1.4, OpenHTJ2K at `e60aa56d564d`, and ares-cli-rs 0.7.3 by archive checksum. Clang builds libjpeg-turbo because it [encodes the live JPEG modes faster](../tools/diagnostics/jpeg-shared/README.md#gcc-16-and-clang-23-on-the-b5). GCC builds the rest. The JPEG WASM build uses the same libjpeg-turbo source. |
 | Browser and shader sources | [`noble.js`](../apps/player/web/vendor/noble.js) records the bundled noble/curves and noble/hashes versions, both 2.5.0. The [credits](credits.md) record the FSR revision. The [PyroWave vendor directory](../third_party/pyrowave/README.md) records its upstream commit. Keep each bundled upstream notice with its source. |
-| Browser WASM toolchain | The [JPEG](../apps/player/wasm/build.sh) and [Wavelet](../tools/diagnostics/pyrowave-hybrid/browser/build.sh) scripts take Clang, lld, the WASI sysroot and compiler builtins from the developer environment. These tool versions are currently unpinned. Record their exact versions when replacing the checked-in WASM files. |
-| CI and browser smoke test | [Source workflows](../.github/workflows/) and [Pages workflows](https://github.com/woscap/woscap.github.io/tree/main/.github/workflows) pin Actions to commit SHAs with their release versions in comments. The Actions run on Node 24, and the host and browser smoke jobs select Node 24 for their own JavaScript tools. The [Pages lockfile](https://github.com/woscap/woscap.github.io/blob/main/package-lock.json) pins Playwright, which selects the Chromium revision. |
-| Development tools | [`.devcontainer/Dockerfile`](../.devcontainer/Dockerfile) defines the Fedora development environment. Its packages come from the configured live repos. [`tv.sh`](../tools/dev/tv.sh) defines the separate Go image used for local development. |
+| Browser WASM | `tv.sh wasm` rebuilds the committed `tiles.wasm` and `pyro.wasm` in the pinned image. `tv.sh test wasm` and CI fail when either differs from a fresh build. |
+| CI and browser smoke test | [Source workflows](../.github/workflows/) and [Pages workflows](https://github.com/woscap/woscap.github.io/tree/main/.github/workflows) pin Actions to commit SHAs with their release versions in comments. The source checks run in the pinned image, with only Podman from the runner. The Pages browser smoke job selects Node 24. The [Pages lockfile](https://github.com/woscap/woscap.github.io/blob/main/package-lock.json) pins Playwright, which selects the Chromium revision. |
+| PC comparison tools | The on-demand `dev` stage, used by [`container.sh`](../tools/dev/container.sh) and VS Code, adds FFmpeg 7.1.5 with libvmaf 3.2.1, Mesa drivers and an ARM emulator. Nothing that ships is built there. |
+
+Not on the pinned toolchain yet: the proprietary Mali Offline Compiler, which you install
+under `build/tools/arm-ps`, and retired experiments under `tools/diagnostics/` (Jpegli,
+Kvazaar, VC-2, yah264, the Rust part of `vdwt`, `gpu-mpeg2/build-cpu.sh`, the 1440p
+recording scripts in `native-capture` and `gpu-mpeg2`, and `turbojpeg-quality/run.sh`).
+None of them ship. Move one to `run.sh` before using its results. The vulnerability check
+pins `govulncheck` but always reads the current advisory database.
+
+## Updating the toolchain
+
+1. Pick a recent [Debian snapshot](https://snapshot.debian.org/) and set it in the
+   Containerfile, with the current `debian:forky-slim` digest. Raise the versioned GCC,
+   Clang, lld and compiler-rt packages to the newest stable ones it has.
+2. Update Go, the webOS SDK and the wasi-sdk archives with their checksums. Compute each
+   checksum from a complete download and compare it with the publisher's where one exists.
+3. Run `tv.sh wasm`, then `tv.sh test`, `test race`, `test roles`, `test wasm` and
+   `test vuln`.
+4. Compare `build/gpu-mpeg2/spv/` and `gpu-shared` with the previous image's output. If a
+   live shader or the sender changed, follow the B5 checks in [CLAUDE.md](../CLAUDE.md).
+   Time the CPU senders on the B5 as well; compilers have moved JPEG by up to 10%.
+5. Build the IPK in two clean checkouts, one after `podman build --no-cache`, and compare
+   the SHA-256 hashes. Update the versions above and in `licenses/tv/`.
 
 ## Reviewing updates
 
 1. Before cutting a release, check the Actions release notes and runner
-   support in both repositories. Check the Node and Go support windows and
-   run `go list -mod=readonly -m -u all` from `apps` after
-   `tools/dev/quic-go.sh` has staged the patched module. Review upstream
+   support in both repositories. Check the Node and Go support windows. Run
+   `tools/dev/go-modules.sh`, then
+   `tools/tv-build/run.sh --tools --net sh -c 'cd apps && go list -mod=readonly -m -u all'`. Review upstream
    quic-go releases separately because the local replacement hides them from
    that check.
 2. Check upstream and distribution release notes for the container image,

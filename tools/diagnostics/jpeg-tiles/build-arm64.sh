@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # Build the AArch64 tile bench and ring recorder with the libjpeg-turbo
-# library used by the live sender (JPEG_BUILD, default turbo-clang23).
+# library used by the live sender. Runs in the pinned build image.
 set -euo pipefail
-here=$(cd -- "$(dirname -- "$0")" && pwd)
-root=$(cd -- "$here/../../.." && pwd)
-jpeg="$root/build/turbojpeg-quality"
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(cd -- "$here/../../.." && pwd -P)
+[[ -n ${WOSCAP_BUILDER:-} ]] || exec "$root/tools/tv-build/run.sh" "$here/build-arm64.sh"
 out="$root/build/jpeg-tiles"
-jpeg_build=${JPEG_BUILD:-turbo-clang23}
 mkdir -p "$out"
-podman run --rm --pull=never --network=none -v "$here/..:/diag:ro,Z" -e JPEG_BUILD="$jpeg_build" \
-  -v "$jpeg:/jpeg:ro,Z" -v "$out:/out:Z" localhost/lg-woscap-codec-benchmark:latest sh -ec '
-    flags="-O3 -Wall -Wextra -Werror -mtune=cortex-a73 -static -pthread"
-    aarch64-linux-gnu-gcc $flags -I/diag/jpeg-tiles -I/jpeg/libjpeg-turbo-2.1.4 -I"/jpeg/$JPEG_BUILD" \
-      /diag/jpeg-tiles/jpeg-bench.c "/jpeg/$JPEG_BUILD/libturbojpeg.a" -o /out/jpeg-bench
-    aarch64-linux-gnu-gcc $flags -I/diag/x264-shared /diag/jpeg-tiles/ring-record.c -o /out/ring-record
-  '
+flags=(-O3 -std=gnu17 "@$root/tools/tv-build/warnings.flags" -mtune=cortex-a73 -static -pthread)
+aarch64-linux-gnu-gcc "${flags[@]}" -isystem /opt/jpeg -isystem /opt/jpeg-build \
+  "$here/jpeg-bench.c" /opt/jpeg-build/libturbojpeg.a -o "$out/jpeg-bench"
+aarch64-linux-gnu-gcc "${flags[@]}" -I"$here/../x264-shared" "$here/ring-record.c" -o "$out/ring-record"

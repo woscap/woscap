@@ -374,7 +374,7 @@ static void encoder_submit(int n, int qp, int refresh_row)
                 constants.first = k;
                 constants.q = enc.ref_chroma[0].pitch;
             }
-            vkCmdPushConstants(c, enc.pipelines[stage].layout, stages, 0, sizeof(constants), &constants);
+            vkCmdPushConstants(c, enc.pipelines[stage].layout, shader_stages, 0, sizeof(constants), &constants);
             vkCmdDispatch(c, stage == INTRA16 ? (uint32_t)((MB_W + passes - 1) / passes) : groups[stage][0], groups[stage][1], 1);
             // Chroma does not depend on luma, and the last pass is followed by to_host.
             const bool last = stage == INTRA16 && k + 1 == passes;

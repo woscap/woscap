@@ -55,7 +55,7 @@ of the experimental legacy-capture branch.
   and adaptive JPEG tiles. Treat its frame rate as a VM result. **Browser
   playback** requires the selected codec, normal browser pairing and
   WebTransport, and two browser samples with positive presented frame counts.
-  Browser audio starts disabled.
+  The first run had browser audio off; the second has it on.
 - Physical HDMI input, the TV's audio tap, the physical GPU encoder and TV
   performance need hardware tests. Beanjar's virtual display and Chromium's
   software WebGL are sufficient for the browser smoke test.
@@ -132,7 +132,7 @@ container layout and viewer setup.
 
 ## First run · 2026-12-17
 
-This run used 0.2.18. [Second run](#second-run--0219) has the results after the fixes.
+This run used 0.2.18. The [second run](#second-run-2026-12-18) has the results after the fixes.
 
 All five firmware archives passed checksum verification after their initial
 downloads and imported into Beanjar. The release names below refer to the
@@ -196,3 +196,25 @@ Both guests returned 6,220,800 bytes of RGB from
 frame. That establishes a source for a UI-only test once the setup and
 capture-loader changes are in place. Browser playback on these two guests
 remains unverified.
+
+## Second run, 2026-12-18
+
+0.2.19 with the fixes, `_all` package, installed through LG's appInstallService. The B5
+guest was not repeated: the [real B5](../handoff.md) was tested instead.
+
+| Guest | Install, setup | App page in LG's browser | Interface capture | Pair and play in Chromium | Encoders offered |
+| --- | --- | --- | --- | --- | --- |
+| B6 (2016), webOS 3 | Pass | Pairing screen correct, opened with the remote | Screenshots | JPEG tiles, MJPEG | JPEG only |
+| B7, webOS 3.5 | Pass | Same | Screenshots | JPEG tiles | JPEG only |
+| B9, webOS 4.5 | Pass | Same | Screenshots | JPEG tiles, MJPEG | JPEG only |
+| CX, webOS 5 | Pass | Not looked at | Beanjar's `libhalgal`, 1 of 30 fps | JPEG tiles | JPEG only |
+
+- The first run's CX "install failure" was the test script's. `luna-send -w` prints nothing
+  on webOS 5, so a working installation looked like none. `run.sh` now polls a file.
+- `libgm` loads on the B6, B7 and B9 guests, then fails in `GM_CreateSurface` because the
+  guest has no TV graphics hardware. The fallback to screenshots works. Whether `libgm`
+  works on a real TV is open.
+- The 32-bit worker and JPEG sender were started by hand on the B6 and B9 guests, and their
+  pictures decoded. The launcher does not choose them there, because the guest kernel is 64-bit.
+- The guests have no audio capture device. Playback with sound on stays silent and is
+  otherwise unaffected.

@@ -51,9 +51,20 @@ tried again and the GPU encoders stay off.
 | TVs | Install, app, pairing | HDMI capture | Encoders offered |
 | --- | --- | --- | --- |
 | B5 (2025) | Works | Works | All |
-| CX (2020) | Not tested | Untested: has `libvtcapture` | JPEG tiles, MJPEG |
+| CX (2020) | Emulator only | Untested: has `libvtcapture` | JPEG tiles, MJPEG |
+| QNED81 (`QNED816RE`), probably A3 and B3 (2023) | Not tested | Untested: has `libvtcapture` | JPEG tiles, MJPEG. PowerVR GPU |
 | B9, C9 (2019) | Emulator only | Untested: `libdile_vt` | JPEG tiles, MJPEG |
 | B7 (2017), B6 (2016) | Emulator only | Untested: `libdile_vt` | JPEG tiles, MJPEG, with the 32-bit programs |
+
+The GPU check only looks for a Mali driver. The QNED81 has a PowerVR driver with Vulkan;
+the shaders have never run on one, and a wrong picture gives no error, so they stay off.
+
+**Sound** comes from `arecord` on ALSA device `hw:0,10`, the one place that is still
+specific to the B5. LG's firmware does not say which device is the TV's sound output on
+other models: its configuration names playback devices only. Without that device, the
+picture plays and there is no sound. woscap does not try other capture devices, because
+one of them can be a microphone (card 1 `FARFIELD` on the B5). The TV report lists
+the devices, so a report from a model is enough to add it.
 
 Speed is unknown on everything but the B5. **Only a report from a real TV can move a row
 to "works"**: the [emulator](research/beanjar-capability-matrix.md) has no HDMI input, no

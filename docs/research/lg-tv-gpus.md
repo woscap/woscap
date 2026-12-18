@@ -141,10 +141,13 @@ Read from LG's firmware files, not from running TVs. "B6" is the **2016** OLED B
 | B6 (2016), 05.70.55.01 | 3.0 | 3.10.19, **32-bit ARM** | PowerVR Rogue G6110, no Vulkan | `libdile_vt`, `libgm` | Chromium 38 |
 | B7, 06.10.65.01 | 3.5 | 4.4.3, **32-bit ARM** | Mali, OpenGL ES only | `libdile_vt`, `libgm` | Chromium 38 |
 | B9, 05.50.00.01 | 4.5 | 4.4.84, AArch64 | Mali, OpenGL ES only | `libdile_vt`, `libgm` | Chromium 53 |
-| CX, 04.64.00.01 | 5 | 4.4.84, AArch64 | Mali, OpenGL ES only | `libvtcapture`, `libdile_vt`, `libhalgal` with framebuffer capture | 68 (not read) |
+| CX, 04.64.00.01 | 5 | 4.4.84, AArch64 | Mali, OpenGL ES only | `libvtcapture`, `libdile_vt`, `libhalgal` with framebuffer capture | 68 (LG's list, not read) |
+| QNED81 `QNED816RE` (2023), 03.31.82.01 | 23 | 5.4.96, AArch64 | **PowerVR BXE-4-32** with Vulkan (`libVK_IMG.so`) | `libvtcapture`, `libdile_vt`, `libgm`, `libhalgal` with framebuffer capture | Chromium 87 |
 | B5, 33.31.75.01 | 25 | 5.4.268, AArch64 | Mali with Vulkan | `libvtcapture`, `libdile_vt`, `libhalgal` with framebuffer capture | not read |
 
-All five have a 32-bit ARM userland. `libdile_vt` on the first three uses the system log
+All have a 32-bit ARM userland. The QNED's platform is `k8hpp`, which caniroot also
+gives for the A3 and B3, so those probably have the same PowerVR GPU; their own firmware
+was not read. `libdile_vt` on the first three uses the system log
 without declaring it, so `libPmLogLib.so.3` has to be loaded first. The CX answers the
 open question above: its `libmali` exports no Vulkan entry points.
 

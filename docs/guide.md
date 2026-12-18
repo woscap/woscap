@@ -2,7 +2,9 @@
 
 This preview has been tested on a rooted 2025 LG B5 OLED48B5PUA with
 Homebrew Channel, watched in Chrome on a Linux PC on the same LAN. Other
-models and firmware are unverified. The package includes both ARM32 and ARM64
+models are unverified: 0.2.19 adds support meant for 2016 and later TVs, tested only
+with emulated firmware. [What to expect per TV](compatibility.md#what-0219-does). If you
+have one, please send a report with **More → Diagnostic tool…** in the player. The package includes both ARM32 and ARM64
 binaries. The browser player is still under test: see
 [browser status](browser-client.md) and [pairing design](browser-pairing.md).
 

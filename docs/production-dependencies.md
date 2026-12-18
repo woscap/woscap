@@ -15,6 +15,7 @@ workflow stages the site from the published release tag.
 | ARM32 GPU H.264 | `tools/diagnostics/gpu-mpeg2/build-gpu.sh` with `TV_SENDER_ONLY=1`, Vulkan shaders, SDK and shared capture headers |
 | ARM64 JPEG and 1440p JPEG | `tools/diagnostics/jpeg-shared/main.c`, `direct-mjpeg/direct-mjpeg.c`, `jpeg-tiles/tile-sender.c`, libjpeg-turbo and shared ring/audio headers |
 | ARM64 software H.264 and 1440p variant | `tools/diagnostics/x264-shared/encoder.c`, FFmpeg and libx264 |
+| 32-bit controller, worker, JPEG and audio senders (`bin/arm32`) | `apps/tv/`, the JPEG sender sources and `apps/tv/audio/pcm-sender.c`, libjpeg-turbo built for ARMv7 NEON with the webOS SDK |
 | ARM64 HTJ2K | JPEG sender sources and `tools/diagnostics/htj2k/sender.cpp`, OpenHTJ2K and libjpeg-turbo |
 | ARM64 PCM sender | `apps/tv/audio/`, shared with the JPEG sender for PCM sampler and packet format |
 | TV report tools | `apps/tv/probe/`; report assets are staged into the launcher package |
@@ -30,6 +31,7 @@ workflow stages the site from the published release tag.
 | Native codecs and IPK packager | The `builder` stage adds FFmpeg 7.1.5, x264 0.164.3108, libjpeg-turbo 2.1.4, OpenHTJ2K at `e60aa56d564d`, and ares-cli-rs 0.7.3 by archive checksum. Clang builds libjpeg-turbo because it [encodes the live JPEG modes faster](../tools/diagnostics/jpeg-shared/README.md#gcc-16-and-clang-23-on-the-b5). GCC builds the rest. The JPEG WASM build uses the same libjpeg-turbo source. |
 | Browser and shader sources | [`noble.js`](../apps/player/web/vendor/noble.js) records the bundled noble/curves and noble/hashes versions, both 2.5.0. The [credits](credits.md) record the FSR revision. The [PyroWave vendor directory](../third_party/pyrowave/README.md) records its upstream commit. Keep each bundled upstream notice with its source. |
 | Browser WASM | `tv.sh wasm` rebuilds the committed `tiles.wasm` and `pyro.wasm` in the pinned image. `tv.sh test wasm` and CI fail when either differs from a fresh build. |
+| TV app tests | The `browsers` stage pins Google's builds of Chromium 38, 53, 68, 79 and 87 by checksum. Its Debian buster base is held back on purpose: Chromium 53 crashes with the pango of later releases. Nothing that ships comes from it. |
 | CI and browser smoke test | [Source workflows](../.github/workflows/) and [Pages workflows](https://github.com/woscap/woscap.github.io/tree/main/.github/workflows) pin Actions to commit SHAs with their release versions in comments. The source checks run in the pinned image, with only Podman from the runner. The Pages browser smoke job selects Node 24. The [Pages lockfile](https://github.com/woscap/woscap.github.io/blob/main/package-lock.json) pins Playwright, which selects the Chromium revision. |
 | PC comparison tools | The on-demand `dev` stage, used by [`container.sh`](../tools/dev/container.sh) and VS Code, adds FFmpeg 7.1.5 with libvmaf 3.2.1, Mesa drivers and an ARM emulator. Nothing that ships is built there. |
 

@@ -162,7 +162,7 @@ static inline void tile_measure_offset(const struct tile_encoder *e, const uint8
     const uint8_t *ref_v = ref_u + (size_t)e->width * e->height / 4;
     uint64_t sad = 0;
     unsigned int max = 0;
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__ARM_NEON)
     if (w % 16 == 0) {
         uint8x16_t vmax = vdupq_n_u8(0);
         uint32x4_t vsad = vdupq_n_u32(0);
@@ -187,8 +187,17 @@ static inline void tile_measure_offset(const struct tile_encoder *e, const uint8
                                        vget_high_u8(vmax));
             }
         }
+#if defined(__aarch64__)
         sad = vaddvq_u32(vsad);
         max = vmaxvq_u8(vmax);
+#else // 32-bit NEON has no across-vector instructions.
+        const uint64x2_t sums = vpaddlq_u32(vsad);
+        sad = vgetq_lane_u64(sums, 0) + vgetq_lane_u64(sums, 1);
+        uint8x8_t peaks = vpmax_u8(vget_low_u8(vmax), vget_high_u8(vmax));
+        for (int i = 0; i < 3; ++i)
+            peaks = vpmax_u8(peaks, peaks);
+        max = vget_lane_u8(peaks, 0);
+#endif
     } else
 #endif
     {

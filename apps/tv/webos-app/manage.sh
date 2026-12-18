@@ -9,7 +9,11 @@ capture_dir=$palm/services/$capture_id
 capture=$capture_dir/woscapd
 hook_dir=/var/lib/webosbrew/init.d
 hook=$hook_dir/55-woscap
-ctl=$app/bin/woscap-control
+# TVs from 2016 and 2017 have a 32-bit kernel, which cannot run the ARM64 programs.
+case "$(uname -m)" in
+    armv*) ctl=$app/bin/arm32/woscap-control ;;
+    *) ctl=$app/bin/woscap-control ;;
+esac
 state=$app/.woscap-state
 log=/var/lib/webosbrew/woscap-paired.log
 # The client URL the TV's pairing address sends a browser to: the published
@@ -21,6 +25,9 @@ local_players='["http://localhost:45830","http://127.0.0.1:45830","https://wosca
 
 capture_configured() {
     [ -x "$capture" ] || return 1
+    # Only libvtcapture checks the Luna role. webOS 4 and older do not have it,
+    # and webOS 3 registers no role for a native service.
+    [ -e /usr/lib/libvtcapture.so.1 ] || return 0
     for luna in /var/luna-service2-dev /var/luna-service2; do
         role=$luna/roles.d/$capture_id.service.json
         if [ -f "$luna/services.d/$capture_id.service" ] &&

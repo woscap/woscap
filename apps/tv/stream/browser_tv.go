@@ -565,8 +565,11 @@ func (c *controller) serveBrowser(parent context.Context, session *webtransport.
 	if err := c.transport.ensure(time.Now()); err != nil {
 		log.Printf("Browser certificates: %v", err)
 	}
+	available, unavailable := c.browserModes()
 	if link.send(protocol.BrowserEvent{State: "ready", TV: protocol.Base64URL(c.id.Public()), TVName: c.tvName(), TVVersion: buildinfo.Version,
 		Features:     []string{"report"},
+		Modes:        available,
+		Unavailable:  unavailable,
 		Certificates: c.transport.records(time.Now())}) != nil {
 		return
 	}

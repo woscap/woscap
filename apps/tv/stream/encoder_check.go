@@ -274,9 +274,12 @@ func checkEncoder(ctx context.Context, assets, name string, out io.Writer) strin
 	if !ok {
 		return "not checked: unknown encoder"
 	}
-	binary := filepath.Join(assets, senderFilename(req.Codec))
-	if info, err := os.Stat(binary); err != nil || !info.Mode().IsRegular() {
+	binary := installed(assets, modes[req.Codec].sender)
+	if !fileExists(binary) {
 		return "not checked: this encoder is not installed"
+	}
+	if problem := cannotRun(binary); problem != "" {
+		return "unsupported: " + problem
 	}
 	dir, err := os.MkdirTemp("", "woscap-check-")
 	if err != nil {

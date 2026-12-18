@@ -4,6 +4,7 @@
 #
 #   run.sh [--tools] [--net] CMD...    --tools: the image without the codec libraries
 #   run.sh [--tools] --image           build the image and print its ID
+#   --browsers instead of --tools: the Chromium versions of old TVs (tv.sh test app)
 #   --dev instead of --tools: the comparison image, with the PC's GPU (container.sh)
 #
 # The checkout is mounted at its own path and is the only host directory the
@@ -19,6 +20,7 @@ while :; do
     case "${1:-}" in
         --tools) stage=tools ;;
         --net) network= ;;
+        --browsers) stage=browsers ;;
         --dev)
             stage=dev
             [[ ! -e /dev/dri ]] || gpu=(--device /dev/dri --group-add keep-groups)
@@ -27,7 +29,7 @@ while :; do
     esac
     shift
 done
-(( $# )) || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+(( $# )) || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [[ -z ${WOSCAP_BUILDER:-} ]] || exec "$@"
 
 mkdir -p "$root/build/cache"

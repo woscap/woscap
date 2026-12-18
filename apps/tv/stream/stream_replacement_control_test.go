@@ -12,7 +12,7 @@ import (
 
 func TestConcurrentReplacementAndStartupFailure(t *testing.T) {
 	dir := t.TempDir()
-	c := &controller{dir: dir, assets: dir, peers: map[string]protocol.Peer{"one": {}, "two": {}, "three": {}}}
+	c := &controller{dir: dir, assets: dir, gpuResult: map[string]string{}, peers: map[string]protocol.Peer{"one": {}, "two": {}, "three": {}}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	defer c.stopWorker(context.Background(), "", nil)
@@ -22,6 +22,9 @@ func TestConcurrentReplacementAndStartupFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := protocol.Request{Op: "start-capture", Codec: "h264-gpu-60", Quality: 80, Bitrate: 20, Session: make([]byte, 16)}
+	if err := os.WriteFile(filepath.Join(dir, "gpu-shared"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
 	results := make(chan error, 2)
 	for _, who := range []string{"one", "two"} {
 		go func() {

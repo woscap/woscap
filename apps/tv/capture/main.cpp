@@ -2,6 +2,7 @@
 // adapted from webOS Brew's MIT-licensed hyperion-webos libvtcapture backend.
 #include "shared-capture.h"
 #include "gpu-input.h"
+#include "legacy-capture.hpp"
 #include "vtCaptureApi_c.h"
 
 #if WOSCAP_RING_WIDTH == 2560 && WOSCAP_RING_HEIGHT == 1440
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <memory>
 #include <string>
 
 #include <dlfcn.h>
@@ -432,6 +434,86 @@ void capture_ui(struct frame_ring* ring)
                        ring_now_us());
 }
 
+template<class Capture>
+void capture_legacy_frames(struct frame_ring* ring, int fps, const char* backend, Capture capture)
+{
+    const uint64_t period = 1000000 / fps;
+    uint64_t next = ring_now_us(), last_frame = next;
+    bool first_frame = true;
+    while (!stopping && !ring_load(&ring->stopped)) {
+        if (capture()) {
+            last_frame = ring_now_us();
+            if (first_frame) {
+                std::fprintf(stderr, "Capture backend: %s.\n", backend);
+                first_frame = false;
+            }
+        } else if (ring_now_us() - last_frame >= 3000000) {
+            throw std::runtime_error(std::string(backend) + " has not returned a usable frame for three seconds.");
+        }
+        next = std::max(next + period, ring_now_us());
+        sleep_until(next);
+    }
+}
+
+void capture_gm(struct frame_ring* ring, int fps)
+{
+    constexpr uint32_t width = 1920, height = 1080;
+    tv_capture::GmCapture device(width, height);
+    capture_legacy_frames(ring, fps, "libgm", [&] {
+        auto frame_width = width;
+        auto frame_height = height;
+        const auto* pixels = device.frame(frame_width, frame_height);
+        if (!pixels || !frame_width || frame_width > width || !frame_height || frame_height > height)
+            return false;
+        if (frame_width == RING_WIDTH && frame_height == RING_HEIGHT)
+            publish_bgra(ring, pixels, frame_width * 4, ring_now_us());
+        else
+            publish_rgb<4>(ring, pixels, frame_width, frame_height, frame_width * 4, ring_now_us());
+        return true;
+    });
+}
+
+void capture_dile(struct frame_ring* ring, int fps)
+{
+    using Device = tv_capture::DileCapture;
+    Device device;
+    device.start(RING_WIDTH, RING_HEIGHT, fps);
+    // Device memory is not CPU-cached: copy it in order before reading pixels.
+    std::string cached;
+    capture_legacy_frames(ring, fps, "libdile_vt", [&] {
+        return device.frame([&](Device::Format format, const uint8_t* luma, const uint8_t* chroma, int stride) {
+            const auto captured = ring_now_us();
+            if (format == Device::rgb) {
+                cached.assign(reinterpret_cast<const char*>(luma), static_cast<size_t>(stride) * RING_HEIGHT);
+                publish_rgb<3>(ring, reinterpret_cast<const uint8_t*>(cached.data()), RING_WIDTH, RING_HEIGHT, stride,
+                               captured);
+                return;
+            }
+            uint32_t sequence;
+            auto* slot = shared_capture_claim(ring, &sequence);
+            if (!slot)
+                return;
+            shared_capture_copy_plane(slot->data, RING_WIDTH, RING_HEIGHT, luma, stride);
+            auto* uv = slot->data + RING_WIDTH * RING_HEIGHT;
+            if (format == Device::nv12) {
+                shared_capture_copy_plane(uv, RING_WIDTH, RING_HEIGHT / 2, chroma, stride);
+            } else {
+                // NV16 has one chroma row per luma row. Average adjacent rows for NV12.
+                static std::array<uint8_t, RING_WIDTH> top, bottom;
+                for (int y = 0; y < RING_HEIGHT / 2; ++y) {
+                    const auto* rows = chroma + static_cast<size_t>(2 * y) * stride;
+                    std::memcpy(top.data(), rows, top.size());
+                    std::memcpy(bottom.data(), rows + stride, bottom.size());
+                    uint8_t* __restrict out = uv + static_cast<size_t>(y) * RING_WIDTH;
+                    for (int x = 0; x < RING_WIDTH; ++x)
+                        out[x] = (top[x] + bottom[x] + 1) / 2;
+                }
+            }
+            shared_capture_publish(ring, slot, sequence, captured);
+        });
+    });
+}
+
 // LG's HAL_GAL copies the composited webOS UI into a surface in /dev/gfx
 // memory. The call sequence follows hyperion-webos's libhalgal backend.
 struct HalGalSurface {
@@ -450,7 +532,12 @@ int capture_ui_framebuffer(struct frame_ring* ring, int fps)
     // 960x540 would capture in 3 ms, but halves the UI's text resolution.
     constexpr int width = 1920;
     constexpr int height = 1080;
-    void* library = dlopen("libhalgal.so.1", RTLD_NOW | RTLD_LOCAL);
+    void* library = nullptr;
+    for (const auto* name : {"libhalgal.so.1", "libhalgal.so.0", "libhalgal.so.2", "libhalgal.so"}) {
+        library = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+        if (library)
+            break;
+    }
     if (!library) {
         std::fprintf(stderr, "UI capture: no libhalgal: %s\n", dlerror());
         return 4;
@@ -538,6 +625,25 @@ int capture_ui_framebuffer(struct frame_ring* ring, int fps)
     dlclose(library);
     return result;
 }
+
+void capture_hdmi(struct frame_ring* ring, int fps, bool timer, GpuInput* gpu)
+{
+    std::unique_ptr<tv_capture::FirmwareLibrary> library;
+    try {
+        library = std::make_unique<tv_capture::FirmwareLibrary>(
+            std::initializer_list<const char*>{"libvtcapture.so.1", "libvtcapture.so"});
+    } catch (const std::exception& error) {
+        // Only firmware without libvtcapture (webOS 4 and older) uses
+        // libdile_vt, which reads the picture through /dev/mem. A TV that has
+        // libvtcapture never gets there, whatever goes wrong with it.
+        if (scale_1440p || gpu)
+            throw;
+        std::fprintf(stderr, "%s; using libdile_vt.\n", error.what());
+        capture_dile(ring, fps);
+        return;
+    }
+    capture_frames(CaptureApi(library->get()), ring, fps, timer, gpu);
+}
 } // namespace
 
 #ifdef WOSCAP_CAPTURE_MODULE
@@ -582,11 +688,6 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, stop);
     std::signal(SIGINT, stop);
 
-    void* library = ui || ui_framebuffer ? nullptr : dlopen("libvtcapture.so.1", RTLD_NOW | RTLD_LOCAL);
-    if (!ui && !ui_framebuffer && !library) {
-        std::fprintf(stderr, "Could not load the TV firmware's capture library: %s\n", dlerror());
-        return 1;
-    }
     int result = 0;
     auto* ring = open_ring(argv[1]);
     if (ring) {
@@ -596,12 +697,19 @@ int main(int argc, char** argv)
                 gpu.open();
                 std::fputs("Capture: writing directly to GPU input buffers.\n", stderr);
             }
-            if (ui)
+            const int fps = argv[2][0] == '3' ? 30 : 60;
+            if (ui) {
                 capture_ui(ring);
-            else if (ui_framebuffer)
-                result = capture_ui_framebuffer(ring, argv[2][0] == '3' ? 30 : 60);
-            else
-                capture_frames(CaptureApi(library), ring, argv[2][0] == '3' ? 30 : 60, timer, direct ? &gpu : nullptr);
+            } else if (ui_framebuffer) {
+                result = capture_ui_framebuffer(ring, fps);
+                if (result && !stopping && !ring_load(&ring->stopped)) {
+                    std::fputs("HAL_GAL unavailable; trying libgm.\n", stderr);
+                    capture_gm(ring, fps);
+                    result = 0;
+                }
+            } else {
+                capture_hdmi(ring, fps, timer, direct ? &gpu : nullptr);
+            }
         } catch (const CaptureConfigurationError& error) {
             std::fprintf(stderr, "%s\n", error.what());
             result = 3;
@@ -617,7 +725,5 @@ int main(int argc, char** argv)
         std::fputs("Could not open the capture ring initialized by the encoder.\n", stderr);
         result = 1;
     }
-    if (library)
-        dlclose(library);
     return result;
 }

@@ -31,7 +31,7 @@ func FuzzSenderArgs(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if senderFilename(codec) == "" {
+		if modes[codec].sender == "" {
 			t.Fatalf("unknown codec %q accepted", codec)
 		}
 		for _, a := range args {

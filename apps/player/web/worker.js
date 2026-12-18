@@ -242,7 +242,8 @@ function attach(opened) {
     .then((info) => linkClosed(opened, info.reason))
     .catch((error) => linkClosed(opened, error.message));
   log(`Signed in to ${tv.tvName ?? "the TV"}`);
-  post({ type: "connected", tvName: tv.tvName, tvVersion: tv.tvVersion, features: tv.features });
+  post({ type: "connected", tvName: tv.tvName, tvVersion: tv.tvVersion, features: tv.features,
+    modes: tv.modes, unavailable: tv.unavailable });
 }
 
 function linkClosed(closed, reason) {

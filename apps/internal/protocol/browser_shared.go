@@ -60,6 +60,10 @@ type BrowserEvent struct {
 	// What this TV can do beyond the first browser release, sent with
 	// "ready". The page offers only what is listed (docs/compatibility.md).
 	Features []string `json:"features,omitempty"`
+	// The codecs this TV can stream, and why it cannot stream the others,
+	// sent with "ready". TVs from before 0.2.19 send neither.
+	Modes       []string          `json:"modes,omitempty"`
+	Unavailable map[string]string `json:"unavailable,omitempty"`
 	// Progress and result of the diagnostic, with State "report".
 	Report *ReportState `json:"report,omitempty"`
 	// A line for the page's event log; logLine also prints it here.

@@ -31,52 +31,6 @@ type workerConfig struct {
 	Browser *browserMedia `json:",omitempty"`
 }
 
-const x2641440p = "h264-software-1440p"
-const mjpeg1440p = "mjpeg-1440p"
-
-var jpegMode = map[string]string{
-	"mjpeg": "0", "mjpeg-adaptive": "2", "mjpeg-optimized": "1", "mjpeg-tiles": "3",
-	"mjpeg-tiles-adaptive": "4", "htj2k": "5",
-	mjpeg1440p: "2",
-}
-
-func scaledCapture(codec string) bool {
-	return codec == x2641440p || codec == mjpeg1440p || codec == protocol.Wavelet1440p || codec == protocol.Wavelet1440p60
-}
-
-func streamFPS(codec string) int {
-	switch codec {
-	case "h264-software", x2641440p, mjpeg1440p, protocol.Wavelet1440p:
-		return 30
-	default:
-		return 60
-	}
-}
-
-func senderFilename(codec string) string {
-	switch codec {
-	case "h264-gpu-60":
-		return "gpu-shared"
-	case "h264-software", "h264-software-60":
-		return "x264-shared"
-	case x2641440p:
-		return "x264-1440p"
-	case mjpeg1440p:
-		return "jpeg-1440p"
-	case protocol.Wavelet:
-		return "pyro-shared"
-	case protocol.Wavelet1440p, protocol.Wavelet1440p60:
-		return "pyro-1440p"
-	case "htj2k":
-		return "htj2k-shared"
-	default:
-		if _, ok := jpegMode[codec]; ok {
-			return "jpeg-shared"
-		}
-		return ""
-	}
-}
-
 func senderEnv(req protocol.Request) []string {
 	env := []string{"WOSCAP_PACE_MBPS=82"}
 	if req.X264Direct || req.Codec == x2641440p {
@@ -96,8 +50,9 @@ func senderArgs(req protocol.Request, ring string, port int) ([]string, error) {
 	if err := protocol.ValidateCaptureSource(req); err != nil {
 		return nil, err
 	}
-	if req.Input < 0 || req.Input > 4 || req.Quality < 1 || req.Quality > 100 ||
-		req.Bitrate < 1 || req.Bitrate > 100 || senderFilename(req.Codec) == "" {
+	m, known := modes[req.Codec]
+	if !known || req.Input < 0 || req.Input > 4 || req.Quality < 1 || req.Quality > 100 ||
+		req.Bitrate < 1 || req.Bitrate > 100 {
 		return nil, errors.New("unsupported format or stream settings")
 	}
 	if req.Transport != "" && req.Transport != "frames" && req.Transport != "mpegts" {
@@ -107,8 +62,8 @@ func senderArgs(req protocol.Request, ring string, port int) ([]string, error) {
 		return nil, errors.New("MPEG-TS requires the FFmpeg x264 sender")
 	}
 	bitrate := strconv.Itoa(req.Bitrate)
-	fps := strconv.Itoa(streamFPS(req.Codec))
-	if mode, ok := jpegMode[req.Codec]; ok {
+	fps := strconv.Itoa(m.fps)
+	if m.jpeg != "" {
 		budget := "60"
 		if req.Codec == "htj2k" {
 			if req.Bitrate > 60 {
@@ -120,7 +75,7 @@ func senderArgs(req protocol.Request, ring string, port int) ([]string, error) {
 		if req.Audio {
 			audio = "1"
 		}
-		return []string{ring, "127.0.0.1", strconv.Itoa(port), strconv.Itoa(req.Quality), mode, "0", fps, budget, "86400", audio}, nil
+		return []string{ring, "127.0.0.1", strconv.Itoa(port), strconv.Itoa(req.Quality), m.jpeg, "0", fps, budget, "86400", audio}, nil
 	}
 	threads, params := "4", "cabac=0:nf=1:merange=4:intra-refresh=1:keyint=60:vbv-bufsize="+strconv.Itoa(req.Bitrate*1000/30)
 	if req.Codec == x2641440p || req.Codec == "h264-software" {
@@ -419,7 +374,8 @@ func capture(ctx context.Context, conn mediaConn, config workerConfig, assets st
 	if err != nil {
 		return err
 	}
-	senderBinary := filepath.Join(assets, senderFilename(config.Request.Codec))
+	m := modes[config.Request.Codec]
+	senderBinary := installed(assets, m.sender)
 	var senderFiles, captureFiles []*os.File
 	if config.Request.Codec == "h264-gpu-60" && strings.Contains(":"+config.Request.GPUOptions+":", ":direct=1:") {
 		pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET|syscall.SOCK_CLOEXEC, 0)
@@ -452,8 +408,8 @@ func capture(ctx context.Context, conn mediaConn, config workerConfig, assets st
 		return err
 	}
 	processes = append(processes, sender)
-	if config.Request.Audio && jpegMode[config.Request.Codec] == "" {
-		pcm, err := startChild(children, filepath.Join(assets, "pcm-sender"), "127.0.0.1", strconv.Itoa(port+1))
+	if config.Request.Audio && m.jpeg == "" {
+		pcm, err := startChild(children, installed(assets, "pcm-sender"), "127.0.0.1", strconv.Itoa(port+1))
 		if err != nil {
 			return err
 		}
@@ -483,8 +439,8 @@ waiting:
 	if captureBinary == "" {
 		captureBinary = filepath.Join(assets, "woscapd")
 	}
-	captureArgs := []string{ring, strconv.Itoa(streamFPS(config.Request.Codec))}
-	if scaledCapture(config.Request.Codec) {
+	captureArgs := []string{ring, strconv.Itoa(m.fps)}
+	if m.scaled {
 		captureArgs = append(captureArgs, "1440p", filepath.Join(filepath.Dir(captureBinary), "capture-1440p.so"))
 	}
 	if len(captureFiles) != 0 {

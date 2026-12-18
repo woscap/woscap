@@ -16,7 +16,10 @@ bin=$(cd "$(dirname "$0")" && pwd)
 app=$(dirname "$bin")
 service=$(dirname "$(dirname "$app")")/services/org.webosbrew.woscap.service
 helper=$bin/tv-probe
-worker=$bin/woscap-worker
+case "$(uname -m)" in
+    armv*) worker=$bin/arm32/woscap-worker ;;
+    *) worker=$bin/woscap-worker ;;
+esac
 hw_encoder=0
 checks=0
 for option; do
@@ -91,7 +94,7 @@ environment() {
         /usr/bin/luna-send "$bin/woscap-control" "$bin/gpu-shared" "$service/woscapd" 2>&1 |
         grep -v ': missing$'
     echo "installed_files:"
-    for file in "$bin"/* "$service"/*; do
+    for file in "$bin"/* "$bin"/arm32/* "$service"/*; do
         [ -f "$file" ] && printf '  %s %s\n' "$(md5sum < "$file" | cut -c1-32)" "${file##*/}"
     done
 }

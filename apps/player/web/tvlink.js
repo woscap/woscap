@@ -277,7 +277,8 @@ export async function pair(link, words, origin, address) {
   const ready = await expect(link, "ready");
   if (!equal(fromB64u(ready.tv), tvIdentity)) throw new LinkError("The TV's identity changed during pairing.");
   const tv = {
-    tvIdentity, tvName: ready.tvName, tvVersion: ready.tvVersion, features: ready.features ?? [], address, keyPair, spki,
+    tvIdentity, tvName: ready.tvName, tvVersion: ready.tvVersion, features: ready.features ?? [],
+    modes: ready.modes, unavailable: ready.unavailable, address, keyPair, spki,
     browserId: hex(sha256(spki)), origin, pairedAt: Date.now(),
     certificates: readyCertificates(tvIdentity, ready.certificates),
   };
@@ -319,6 +320,7 @@ export async function signIn(link, tv, origin, address) {
   const certificates = readyCertificates(identity, ready.certificates);
   const updated = { ...tv, address, tvName: ready.tvName ?? tv.tvName,
     tvVersion: ready.tvVersion, features: ready.features ?? [],
+    modes: ready.modes, unavailable: ready.unavailable,
     certificates: certificates ?? tv.certificates };
   await saveTV(updated);
   return updated;

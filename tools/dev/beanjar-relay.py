@@ -19,12 +19,24 @@ import subprocess
 import sys
 import threading
 
-CONTAINER = "woscap-beanjar-lab"
+CONTAINER = os.environ.get("WOSCAP_BEANJAR_CONTAINER", "woscap-beanjar-lab")
 GUEST = "10.0.2.15"
+BIND = os.environ.get("WOSCAP_BEANJAR_BIND", GUEST)
+VM = os.environ.get("WOSCAP_BEANJAR_VM", "")
 HEAD = struct.Struct(">HIH")
-# Runs a command in the VM's user and network namespaces: those of the
-# beanjar-relay process that Beanjar starts inside them for its TCP forwards.
-IN_VM = 'exec nsenter -t "$(pgrep -f "beanjar-relay unix:" | head -n 1)" -U -n --preserve-credentials "$@"'
+# QEMU and the relay share the guest's network namespace. Use the named QEMU
+# process for matrix runs where several guests are active.
+IN_VM = """
+vm=$1
+shift
+if [ -n "$vm" ]; then
+    pid=$(beanjar show "$vm" | sed -n 's/^pid: //p')
+else
+    pid=$(pgrep -f '(^|/)beanjar-relay unix:' | head -n 1)
+fi
+case $pid in ''|*[!0-9]*) exit 1;; esac
+exec nsenter -t "$pid" -U -n --preserve-credentials "$@"
+"""
 
 
 def read_exact(stream, n):
@@ -65,13 +77,13 @@ def guest_side():
 def host_side(ports):
     source = open(__file__, encoding="utf-8").read()
     inner = subprocess.Popen(
-        ["podman", "exec", "-i", CONTAINER, "sh", "-c", IN_VM, "sh",
+        ["podman", "exec", "-i", CONTAINER, "sh", "-c", IN_VM, "sh", VM,
          "python3", "-u", "-c", "import sys; exec(compile(sys.argv[1], 'relay', 'exec'))", source, "--guest"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     listeners, clients, addresses, lock = {}, {}, {}, threading.Lock()
     for port in ports:
         listeners[port] = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        listeners[port].bind((GUEST, port))
+        listeners[port].bind((BIND, port))
 
     def forward(port, listener):
         while True:
@@ -93,7 +105,7 @@ def host_side(ports):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--tcp":
         port = str(int(sys.argv[2]))
-        os.execvp("podman", ["podman", "exec", "-i", CONTAINER, "sh", "-c", IN_VM, "sh",
+        os.execvp("podman", ["podman", "exec", "-i", CONTAINER, "sh", "-c", IN_VM, "sh", VM,
                              "busybox", "nc", GUEST, port])
     elif sys.argv[-1] == "--guest":
         guest_side()

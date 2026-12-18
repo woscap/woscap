@@ -22,15 +22,19 @@ jpeg_flags := -DWOSCAP_JPEG_SHARED -DWOSCAP_JPEG_WORKERS=$(jpeg_workers) -I$(jpe
     -I$(diag)/jpeg-tiles -I$(diag)/direct-mjpeg -I$(diag)/x264-shared -isystem /opt/jpeg -isystem /opt/jpeg-build
 turbo := /opt/jpeg-build/libturbojpeg.a
 ht := build/htj2k
+# Programs for TVs whose kernel cannot run ARM64 ones (apps/tv/stream/modes.go).
+small := $(paired)/arm32
+small_cc := $(WEBOS_SDK)/bin/arm-webos-linux-gnueabi-gcc -O3 -std=gnu17 $(warnings) -pthread \
+    -march=armv7-a -mfpu=neon -mfloat-abi=softfp -mtune=cortex-a53
 # The package version, stamped into every Go binary (apps/internal/buildinfo/version.go).
 version := $(shell sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' apps/tv/webos-app/appinfo.json)
 stamp := -X woscap/internal/buildinfo.Version=$(version)
 
-.PHONY: all go helper site capture gpu jpeg x264 htj2k wavelet wasm
+.PHONY: all go helper site capture arm32 gpu jpeg x264 htj2k wavelet wasm
 ifeq ($(WOSCAP_BUILDER),)
 $(error Run this through tools/dev/tv.sh, which uses the pinned build image)
 endif
-all: go capture gpu jpeg x264 htj2k wavelet
+all: go capture arm32 gpu jpeg x264 htj2k wavelet
 
 go: helper
 	cd apps && CGO_ENABLED=0 GOARCH=arm64 go build -mod=readonly -trimpath -ldflags="-s -w $(stamp)" -o ../$(paired)/woscap-control-arm64 ./tv/control
@@ -49,6 +53,14 @@ wasm:
 
 capture:
 	tools/dev/tv-capture.sh
+
+arm32: | $(small)
+	cd apps && for name in control worker; do \
+	    CGO_ENABLED=0 GOARCH=arm GOARM=7 go build -mod=readonly -trimpath -ldflags="-s -w $(stamp)" \
+	        -o ../$(small)/woscap-$$name ./tv/$$name || exit 1; done
+	$(small_cc) $(subst /opt/jpeg-build,/opt/jpeg-arm32,$(jpeg_flags)) $(jpeg_sources) /opt/jpeg-arm32/libturbojpeg.a \
+	    -lm -lrt -o $(small)/jpeg-shared
+	$(small_cc) $(audio)/pcm-sender.c -o $(small)/pcm-sender
 
 gpu:
 	TV_SENDER_ONLY=1 $(diag)/gpu-mpeg2/build-gpu.sh
@@ -74,5 +86,5 @@ htj2k: | $(out) $(ht)
 wavelet:
 	bash $(diag)/pyrowave-hybrid/build.sh --package
 
-$(out) $(large) $(ht):
+$(out) $(large) $(ht) $(small):
 	mkdir -p $@

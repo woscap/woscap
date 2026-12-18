@@ -131,6 +131,23 @@ cores would have time to spare even with a slower shared-memory reduction, if it
 driver exposes Vulkan. The first thing to check on a C-series TV is whether `libmali`
 exports `vk_icdGetInstanceProcAddr` and what `gpu-caps` reports.
 
+## Kernels and firmware libraries (2026-12-17)
+
+Read from LG's firmware files, not from running TVs. "B6" is the **2016** OLED B6; the
+2026 model of the same name is a different platform.
+
+| TV, firmware | webOS | Kernel | GPU driver | Capture libraries | App browser |
+|---|---|---|---|---|---|
+| B6 (2016), 05.70.55.01 | 3.0 | 3.10.19, **32-bit ARM** | PowerVR Rogue G6110, no Vulkan | `libdile_vt`, `libgm` | Chromium 38 |
+| B7, 06.10.65.01 | 3.5 | 4.4.3, **32-bit ARM** | Mali, OpenGL ES only | `libdile_vt`, `libgm` | Chromium 38 |
+| B9, 05.50.00.01 | 4.5 | 4.4.84, AArch64 | Mali, OpenGL ES only | `libdile_vt`, `libgm` | Chromium 53 |
+| CX, 04.64.00.01 | 5 | 4.4.84, AArch64 | Mali, OpenGL ES only | `libvtcapture`, `libdile_vt`, `libhalgal` with framebuffer capture | 68 (not read) |
+| B5, 33.31.75.01 | 25 | 5.4.268, AArch64 | Mali with Vulkan | `libvtcapture`, `libdile_vt`, `libhalgal` with framebuffer capture | not read |
+
+All five have a 32-bit ARM userland. `libdile_vt` on the first three uses the system log
+without declaring it, so `libPmLogLib.so.3` has to be loaded first. The CX answers the
+open question above: its `libmali` exports no Vulkan entry points.
+
 ## Homebrew root note (brief)
 
 caniroot (cani.rootmy.tv) is the authoritative lookup by OTA ID. The chronomaly kernel

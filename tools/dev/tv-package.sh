@@ -25,7 +25,7 @@ if [[ -z "$gpu" ]]; then
 fi
 app_id=org.webosbrew.woscap
 service_id=$app_id.service
-for file in "$control" "$worker" "$capture" "$capture_1440p" "$x264_1440p" "$jpeg_1440p" "$probe_helper" \
+for file in "$control" "$worker" "$out"/arm32/{woscap-control,woscap-worker,jpeg-shared,pcm-sender} "$capture" "$capture_1440p" "$x264_1440p" "$jpeg_1440p" "$probe_helper" \
     "$stage"/{jpeg-shared,htj2k-shared,x264-shared,pcm-sender} "$wavelet"/pyro-{shared,1440p} "$gpu"; do
     [[ -f "$file" ]] || { printf 'Missing package input %s\n' "$file" >&2; exit 1; }
 done
@@ -44,6 +44,8 @@ install -m 755 "$sources/webos-app/"{manage.sh,startup.sh} "$app/"
 install -m 644 "$sources/webos-app/services.json" "$service/"
 install -D -m 755 "$control" "$app/bin/woscap-control"
 install -m 755 "$worker" "$app/bin/woscap-worker"
+mkdir "$app/bin/arm32"
+install -m 755 "$out"/arm32/{woscap-control,woscap-worker,jpeg-shared,pcm-sender} "$app/bin/arm32/"
 install -m 755 "$capture" "$service/woscapd"
 install -m 644 "$capture_1440p" "$service/capture-1440p.so"
 install -m 644 "$sources/capture/"LICENSE.* "$app/licenses/"
@@ -79,7 +81,7 @@ else
     tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1704067200}" --owner=0 --group=0 --numeric-owner -czf "$work/control.tar.gz" -C "$work/control" control
     tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1704067200}" --owner=0 --group=0 --numeric-owner -czf "$work/data.tar.gz" -C "$work/data" usr
     ipk="${app_id}_${version}_all.ipk"
-    (cd "$work" && ar rcD "$ipk" debian-binary control.tar.gz data.tar.gz)
+    (cd "$work" && python3 "$root/tools/tv-build/ipk.py" "$ipk" debian-binary control.tar.gz data.tar.gz)
 fi
 mv -- "$work/$ipk" "$out/$ipk"
 printf 'GPU sender: %s (md5 %s)\n' "$gpu" "$(md5sum < "$gpu" | cut -d' ' -f1)" >&2

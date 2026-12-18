@@ -29,7 +29,7 @@ remote=$(ssh -o BatchMode=yes -o ConnectTimeout=5 "root@$tv" '
             printf "controller %s %s %s\n" "${proc##*/}" "$state" "$1" ;;
         esac
     done
-    cd "$app" && for f in bin/*; do set -- $(md5sum "$f"); printf "file %s %s\n" "$f" "$1"; done
+    cd "$app" && for f in bin/* bin/arm32/*; do [ -f "$f" ] || continue; set -- $(md5sum "$f"); printf "file %s %s\n" "$f" "$1"; done
     cd "$service" && for f in woscapd capture-1440p.so; do
         [ -f "$f" ] || continue; set -- $(md5sum "$f"); printf "file service/%s %s\n" "$f" "$1"
     done
@@ -93,10 +93,15 @@ declare -A local_file=(
     [bin/pyro-1440p]=build/pw-hybrid/pyro-1440p
     [bin/tv-probe]=build/paired/tv-probe-arm32
     [bin/woscap-probe]=apps/tv/probe/woscap-probe.sh
+    [bin/arm32/woscap-control]=build/paired/arm32/woscap-control
+    [bin/arm32/woscap-worker]=build/paired/arm32/woscap-worker
+    [bin/arm32/jpeg-shared]=build/paired/arm32/jpeg-shared
+    [bin/arm32/pcm-sender]=build/paired/arm32/pcm-sender
 )
 for target in bin/woscap-control bin/woscap-worker service/woscapd \
     service/capture-1440p.so bin/x264-1440p bin/jpeg-1440p bin/x264-shared bin/jpeg-shared \
-    bin/htj2k-shared bin/pcm-sender bin/pyro-shared bin/pyro-1440p bin/tv-probe bin/woscap-probe; do
+    bin/htj2k-shared bin/pcm-sender bin/pyro-shared bin/pyro-1440p bin/tv-probe bin/woscap-probe \
+    bin/arm32/{woscap-control,woscap-worker,jpeg-shared,pcm-sender}; do
     source=${local_file[$target]}
     candidates=("$source")
     [[ "$source" == build/* ]] && candidates=("build/tv/${source#build/}" "$source")

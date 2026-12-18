@@ -203,6 +203,11 @@ the bridge's events. They share `browser_shared.go`. The owner string is
 `browser:ID`, so the one-stream rule and `stopRunningStream` treat browsers
 like computers. Leaving the page stops a stream it owns.
 
+`ready` also says what the TV can stream: `modes` lists codec names, and
+`unavailable` maps the other codecs to the reason, as display text. The page turns
+off what is not in `modes`. TVs from before 0.2.19 send neither field. A `start` with
+an unavailable codec fails with the same reason and leaves a running stream alone.
+
 `ready` lists optional operations in `features`, and the page offers only those.
 `report` is the first: it stops the browser's own stream and runs the
 [diagnostic](tv-capabilities.md#built-so-far). The TV answers with

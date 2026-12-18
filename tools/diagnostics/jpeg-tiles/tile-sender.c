@@ -31,7 +31,7 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
 
@@ -378,7 +378,7 @@ static void split_chroma(tile_sender *s, const uint8_t *uv, int uv_stride)
     for (int y = 0; y < ch; ++y) {
         const uint8_t *row = uv + (size_t)y * uv_stride;
         int x = 0;
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__ARM_NEON)
         for (; x + 16 <= cw; x += 16) {
             const uint8x16x2_t pair = vld2q_u8(row + 2 * x);
             vst1q_u8(u + (size_t)y * cw + x, pair.val[0]);

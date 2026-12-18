@@ -11,6 +11,7 @@ if [[ -z ${WOSCAP_BUILDER:-} ]]; then
     case "${1:-host}" in
         vuln) options=(--tools --net) ;;
         wasm) ;;
+        app) options=(--browsers) ;;
         *) options=(--tools) ;;
     esac
     exec tools/tv-build/run.sh "${options[@]}" tools/dev/tv-test.sh "$@"
@@ -91,11 +92,13 @@ case "${1:-host}" in
     roles)
         cd apps
         run env CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly ./tv/control ./tv/worker
+        run env CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -mod=readonly ./tv/control ./tv/worker
         ;;
+    app) run python3 tools/diagnostics/tv-app/run.py "${@:2}" ;;
     fuzz) native_suite yes; go_fuzz ;;
     package)
         [[ $# == 2 ]] || { echo "Usage: tools/dev/tv.sh test package IPK" >&2; exit 2; }
         run python3 tools/tv-build/verify.py "$2"
         ;;
-    *) echo "Usage: tools/dev/tv.sh test [host|go|browser|native|race|roles|wasm|fuzz|vuln|package IPK]" >&2; exit 2 ;;
+    *) echo "Usage: tools/dev/tv.sh test [host|go|browser|native|race|roles|wasm|app|fuzz|vuln|package IPK]" >&2; exit 2 ;;
 esac

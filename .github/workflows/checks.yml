@@ -24,6 +24,7 @@ jobs:
       - run: tools/dev/tv.sh test race
       - run: tools/dev/tv.sh test roles
       - run: tools/dev/tv.sh test wasm
+      - run: tools/dev/tv.sh test app
   fuzz:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

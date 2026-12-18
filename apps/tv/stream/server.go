@@ -58,6 +58,8 @@ type controller struct {
 	host          bool
 	id            protocol.Identity
 	dir, assets   string
+	gpuMu         sync.Mutex
+	gpuResult     map[string]string // gpuProblems
 	mu            sync.Mutex
 	peers         map[string]protocol.Peer
 	pairing       pairingState
@@ -820,6 +822,10 @@ func (c *controller) replaceStream(ctx context.Context, who string, req protocol
 	if reportRunning() {
 		return protocol.Response{}, errors.New("The TV is running the diagnostic. Try again when it has finished.")
 	}
+	// Before the current stream stops, so a refusal leaves it playing.
+	if problem := c.modeProblem(req.Codec); problem != "" {
+		return protocol.Response{}, errors.New(problem)
+	}
 	if err := c.stopWorkerLocked(ctx, "", nil); err != nil {
 		return protocol.Response{}, err
 	}
@@ -833,7 +839,7 @@ func (c *controller) replaceStream(ctx context.Context, who string, req protocol
 func (c *controller) startWorker(ctx context.Context, who string, req protocol.Request, browser *browserMedia) (protocol.Response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	executable := filepath.Join(c.assets, "woscap-worker")
+	executable := installed(c.assets, "woscap-worker")
 	if c.host {
 		// The host binary can exercise the entire protocol in the local smoke test.
 		var err error

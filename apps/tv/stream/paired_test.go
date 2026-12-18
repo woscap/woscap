@@ -274,10 +274,10 @@ func TestWaveletSenderCadence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if args[2] != test.fps || strconv.Itoa(streamFPS(codec)) != test.fps {
+			if args[2] != test.fps || strconv.Itoa(modes[codec].fps) != test.fps {
 				t.Fatalf("expected %s fps for sender and capture: %q", test.fps, args)
 			}
-			if scaledCapture(codec) != test.scaled || senderFilename(codec) != test.sender {
+			if modes[codec].scaled != test.scaled || modes[codec].sender != test.sender {
 				t.Fatal("wrong capture size or sender")
 			}
 		})

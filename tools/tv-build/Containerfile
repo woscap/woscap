@@ -66,6 +66,14 @@ RUN fetch https://codeload.github.com/osamu620/OpenHTJ2K/tar.gz/e60aa56d564d0c93
 RUN fetch https://github.com/webosbrew/ares-cli-rs/releases/download/v0.7.3/ares-cli-rs-v0.7.3-linux-x86_64.tar.gz \
       4cc59a6d4a3a1835eaea7d7f789b0de3be3eb7e7f8feb01436bc6a434120c9ae /opt/ares && \
     ln -s /opt/ares/ares-package /usr/local/bin/ares-package
+# 32-bit JPEG for TVs whose kernel cannot run ARM64 programs (2016-2017 models).
+# It links the firmware's glibc, so it uses the webOS SDK like the capture service.
+RUN cmake -S /opt/jpeg -B /opt/jpeg-arm32 -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
+      -DCMAKE_C_COMPILER=/opt/sdk/bin/arm-webos-linux-gnueabi-gcc -DCMAKE_ASM_COMPILER=/opt/sdk/bin/arm-webos-linux-gnueabi-gcc \
+      -DCMAKE_C_FLAGS='-march=armv7-a -mfpu=neon -mfloat-abi=softfp -mtune=cortex-a53' \
+      -DCMAKE_ASM_FLAGS='-march=armv7-a -mfpu=neon -mfloat-abi=softfp' \
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DWITH_JPEG8=ON -DENABLE_SHARED=OFF && \
+    cmake --build /opt/jpeg-arm32 --target turbojpeg-static -j4
 
 # On-demand image for codec comparisons on the PC (tools/dev/container.sh): an
 # FFmpeg with quality metrics, PC Vulkan drivers and an ARM emulator. Nothing
@@ -85,3 +93,30 @@ RUN fetch https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz de668509caf9e35e3cd162
       --enable-gpl --enable-libaom --enable-libvmaf --enable-libwebp --enable-libx264 --enable-libx265 && \
     make -j4 install && rm -rf /opt/ffmpeg-source
 RUN useradd --create-home --uid 1000 vscode
+
+# On-demand image for the TV app's tests (tools/dev/tv.sh test app). webOS draws
+# the app with its own Chromium, whose version never changes on a TV. These are
+# Google's builds of the same branches; tools/diagnostics/tv-app/run.py lists the
+# TVs. Nothing that ships is built here. Debian buster is held back on purpose:
+# Chromium 53 crashes with the pango of later releases.
+FROM docker.io/library/debian@sha256:32220ea48be72979c9f0810d69f3de9145c9584c2ee966c6ec26edbcf4640c0b AS browsers
+RUN echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20240601T000000Z/ buster main' >/etc/apt/sources.list && \
+    apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+      ca-certificates curl unzip python3 imagemagick xvfb xdotool x11-utils fonts-dejavu-core \
+      libasound2 libcap2 libatk-bridge2.0-0 libatspi2.0-0 libcups2 libdbus-glib-1-2 libdrm2 libgbm1 libgconf-2-4 \
+      libgtk-3-0 libgtk2.0-0 libnss3 libudev1 libxkbcommon0 libxss1 libxt6 libxtst6 && \
+    rm -rf /var/lib/apt/lists/* && \
+    ln -sf /lib/x86_64-linux-gnu/libudev.so.1 /usr/lib/x86_64-linux-gnu/libudev.so.0
+RUN while read -r version revision sum; do \
+      curl -fsSL --retry 5 -o /tmp/chrome.zip "https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/$revision/chrome-linux.zip" && \
+      echo "$sum  /tmp/chrome.zip" | sha256sum -c - && \
+      unzip -q /tmp/chrome.zip -d "/opt/chromium-$version" && chmod -R a+rX "/opt/chromium-$version" && \
+      chmod a+x "/opt/chromium-$version/chrome-linux/chrome" && rm /tmp/chrome.zip || exit 1; \
+    done <<'LIST'
+38 290041 49ff617df988f350981ce59c5d0a892dc9aafac9fc1e3f4bee54b5f1bfd63d36
+53 403385 540ba7522b994c01e69f61db0b3a63a8ed6182ddcb68741f4868de2109b73e90
+68 561736 d02b17db407910b08cd57602017e03455e09c08c545757606d8ae10623cd17ca
+79 706915 647c9f1a9be953a7bdbcb59ec52fece3ef192945a674443114572e98b56b7e59
+87 812859 e8c00b766c50b57898c0084f41eac7642b527b591bd079dc8191d04352260b34
+LIST
+ENV WOSCAP_BUILDER=1 LC_ALL=C.UTF-8

@@ -1,7 +1,7 @@
 # Supporting more TVs and more versions
 
-Status: design, 2026-12-15. Only the diagnostic tool and `ready.features` are
-implemented, and neither has run on a TV yet.
+Status: design, 2026-12-15, partly built in 0.2.19. [What 0.2.19 does](#what-0219-does)
+describes the built part; the rest is still a plan.
 [architecture.md](architecture.md) and [protocol.md](protocol.md) describe the
 code as it is.
 
@@ -31,11 +31,42 @@ This covers two problems:
 Not covered: TVs that are not LG webOS, several saved TVs in one browser (the
 player saves one), and updating the TV from the player.
 
-## What assumes a B5 today
+## What 0.2.19 does
+
+One package serves every model, and nothing is chosen by model name.
+
+| Part | How it is chosen |
+| --- | --- |
+| Programs | ARM64, or the copies in `bin/arm32` when the TV's kernel is 32-bit (`manage.sh`, `installed` in `modes.go`). Those are the controller, worker, JPEG sender and audio sender |
+| HDMI capture | `libvtcapture`. Firmware without it uses `libdile_vt`, at 1080p |
+| Interface capture | `libhalgal`, then `libgm`, then slow Luna screenshots |
+| Encoders | `modes.go` has one row per codec. An encoder is offered when it is installed, the CPU can run it and, for the GPU ones, `tv-probe vulkan` finds the features its shaders need |
+| Player menu | The TV sends `modes` and `unavailable` with `ready`. The player turns the others off and shows the TV's reason. TVs from before 0.2.19 send neither, and everything is offered |
+| TV app | Runs in Chromium 38 and later; `tv.sh test app` checks the versions TVs have |
+
+The GPU check reads the driver's properties and does no GPU work. It runs when a browser
+first signs in, and once per controller start. If the TV restarts during it, it is not
+tried again and the GPU encoders stay off.
+
+| TVs | Install, app, pairing | HDMI capture | Encoders offered |
+| --- | --- | --- | --- |
+| B5 (2025) | Works | Works | All |
+| CX (2020) | Not tested | Untested: has `libvtcapture` | JPEG tiles, MJPEG |
+| B9, C9 (2019) | Emulator only | Untested: `libdile_vt` | JPEG tiles, MJPEG |
+| B7 (2017), B6 (2016) | Emulator only | Untested: `libdile_vt` | JPEG tiles, MJPEG, with the 32-bit programs |
+
+Speed is unknown on everything but the B5. **Only a report from a real TV can move a row
+to "works"**: the [emulator](research/beanjar-capability-matrix.md) has no HDMI input, no
+TV GPU and no realistic speed. Firmware facts per TV are in the
+[GPU research](research/lg-tv-gpus.md#kernels-and-firmware-libraries-2026-12-17).
+
+## What assumed a B5
+
+As of 0.2.18. 0.2.19 fixes the second to fifth rows; the third by turning the encoder off.
 
 | Assumption | Where | On other TVs |
 | --- | --- | --- |
-| The codec name fixes the encoder, format, size and frame rate (`h264-gpu-60`) | `browserCodecs`, `senderFilename`, `jpegMode`, `scaledCapture`, `senderArgs`; `index.html`, `worker.js` | Another H.264 encoder would need a new name in the player too |
+| The codec name fixes the encoder, format, size and frame rate (`h264-gpu-60`) | `browserCodecs`, `modes.go`; `index.html`, `worker.js` | Another H.264 encoder would need a new name in the player too |
 | Every format in the menu works | `index.html` | The player offers formats the TV cannot run |
 | The GPU runs 16 shader invocations per subgroup | `gpu-mpeg2` shaders; nothing checks it | On the C2–C5 (expected size 8) the picture would be wrong, with no error ([details](research/gpu.md#portability-to-other-mali-gpus-2026-12-12)) |
 | HDMI capture uses `libvtcapture.so.1` | `apps/tv/capture/main.cpp` | Older models may need `libdile_vt` ([capture](research/capture.md#hdmi-capture-and-platform-coverage)) |
@@ -195,7 +226,8 @@ These are predictions from [GPU research](research/lg-tv-gpus.md), not test resu
 | B4, 2024–25 QNED85–87 | Probably | Probably: same GPU family |
 | G4, G5 | Probably | Possibly: subgroup size 16 expected |
 | C2–C5 | Probably | No: needs shaders for small subgroups, and Vulkan support is unconfirmed |
-| CX, C1 | Unknown: slower CPU cores | No |
+| CX, C1 | Unknown: slower CPU cores | No: the CX driver has no Vulkan |
+| 2016–2019 (B6 of 2016, B7, B9) | Unknown: much slower CPU cores | No: no Vulkan |
 | 2025–26 LCD sets with PowerVR | Unknown | No: not a Mali GPU |
 
 All of them first need HDMI capture to work, which only the B5 has shown. JPEG tiles

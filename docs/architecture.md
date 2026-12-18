@@ -164,9 +164,10 @@ sequenceDiagram
   `/var/lib/webosbrew/woscap/.capture-test.lock`. Deploys, installs and
   restarts stop an active stream first.
 - **Sources.** The browser uses Auto. It captures HDMI while the
-  foreground input has signal, and otherwise captures the TV UI. The worker
-  tries the framebuffer first, then Luna screenshots if that process exits. The encoder and QUIC
-  session stay up during the handoff.
+  foreground input has signal, and otherwise captures the TV UI. HDMI uses
+  `libvtcapture`, or `libdile_vt` on firmware without it (1080p shared memory only).
+  UI capture tries `libhalgal`, `libgm`, then Luna screenshots. The encoder and
+  QUIC session stay up during the handoff.
 - **Ring.** Capture writes 1080p (or 1440p) NV12 into a three-slot
   shared-memory ring (`tools/diagnostics/x264-shared/shared-capture.c`,
   `frame-ring.h`). Slot ownership uses 32-bit atomics and a futex shared by the

@@ -199,6 +199,7 @@ static void device_report(VkInstance instance, VkPhysicalDevice gpu, uint32_t in
     if (api < VK_API_VERSION_1_1 || !GetPhysicalDeviceProperties2 || !GetPhysicalDeviceFeatures2) {
         printf("  vulkan_1_1: no; subgroup properties unavailable\n");
         printf("  gpu_h264: unsupported: Vulkan 1.1 is required\n");
+        printf("  gpu_wavelet: unsupported: Vulkan 1.1 is required\n");
         return;
     }
     VkPhysicalDeviceSubgroupProperties subgroup = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
@@ -244,9 +245,14 @@ static void device_report(VkInstance instance, VkPhysicalDevice gpu, uint32_t in
     VkPhysicalDeviceShaderFloat16Int8Features float16 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
     VkPhysicalDevice8BitStorageFeatures storage8 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES};
+    /* Asked of every driver: one that does not know it leaves it at 0. */
+    VkPhysicalDeviceDynamicRenderingFeatures rendering = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES};
     const int has_float16 = api >= VK_API_VERSION_1_2 || has_extension(ext, ext_count, "VK_KHR_shader_float16_int8");
     const int has_storage8 = api >= VK_API_VERSION_1_2 || has_extension(ext, ext_count, "VK_KHR_8bit_storage");
     tail = &storage16.pNext;
+    *tail = &rendering;
+    tail = &rendering.pNext;
     if (has_float16) {
         *tail = &float16;
         tail = &float16.pNext;
@@ -286,17 +292,25 @@ static void device_report(VkInstance instance, VkPhysicalDevice gpu, uint32_t in
      * portability). The shaders treat 16 invocations as one subgroup. */
     const VkSubgroupFeatureFlags needed = VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_SHUFFLE_BIT |
                                           VK_SUBGROUP_FEATURE_CLUSTERED_BIT;
-    const char *missing = !family_count || !(families[0].queueFlags & VK_QUEUE_COMPUTE_BIT) ? "no compute queue in family 0"
-        : !(subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) ? "no subgroup operations in compute"
-        : (subgroup.supportedOperations & needed) != needed ? "missing subgroup arithmetic, shuffle or clustered operations"
+    /* The device that vk-common.h opens for both GPU encoders. */
+    const char *both = !rendering.dynamicRendering ? "no dynamic rendering (Vulkan 1.3)"
         : !float16.shaderFloat16 ? "no shaderFloat16"
         : !f.shaderInt16 ? "no shaderInt16"
+        : !f.shaderStorageImageExtendedFormats ? "no extended storage image formats"
+        : NULL;
+    const char *missing = both ? both
+        : !family_count || !(families[0].queueFlags & VK_QUEUE_COMPUTE_BIT) ? "no compute queue in family 0"
+        : !(subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) ? "no subgroup operations in compute"
+        : (subgroup.supportedOperations & needed) != needed ? "missing subgroup arithmetic, shuffle or clustered operations"
         : subgroup.subgroupSize < 16 ? "subgroup size below 16 (needs the small-subgroup shaders, not built yet)"
         : NULL;
     printf("  shader_set: %s\n", subgroup.subgroupSize >= 16 ? "vk-sg16" : subgroup.subgroupSize >= 8 ? "vk-sg8"
                                  : subgroup.subgroupSize >= 4 ? "vk-sg4" : "none");
     printf("  gpu_h264: %s%s\n", missing ? "unsupported: " : "requirements met (speed and exactness not tested)",
            missing ? missing : "");
+    /* The Wavelet shaders work with any subgroup size. */
+    printf("  gpu_wavelet: %s%s\n", both ? "unsupported: " : "requirements met (speed and exactness not tested)",
+           both ? both : "");
 }
 
 static int vulkan(const char *path)

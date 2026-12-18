@@ -14,7 +14,7 @@
 #   tv.sh player                       serve the player that is already built
 #   tv.sh restart                      restart the TV's controller
 #   tv.sh test [SUITE]                 host checks, no TV or SDK
-#          host (default), go, browser, native, race, roles, wasm, fuzz, vuln, package IPK
+#          host (default), go, browser, native, race, roles, wasm, app, fuzz, vuln, package IPK
 #   tv.sh pair | discover              pair or find TVs
 #
 # Parts of build-install, for CI and releases:

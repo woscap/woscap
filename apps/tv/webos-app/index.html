@@ -4,12 +4,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>woscap</title>
 <style>
+  /* webOS draws this page with its own Chromium: 38 on webOS 3, 53 on webOS 4,
+     68 on webOS 5. They have no CSS grid or flexbox gap, and no flexbox in
+     buttons. Check changes with tools/dev/tv.sh test app. */
   :root { color-scheme: dark; background: #10171e; color: #f0f5f7; font: 28px system-ui, sans-serif; }
   [hidden] { display: none !important; }
   body { margin: 7vh 8vw; }
   main { max-width: 1000px; }
   main.wide { max-width: 1500px; }
-  header { display: flex; align-items: center; gap: 24px; margin-bottom: 8px; }
+  header { display: flex; align-items: center; margin-bottom: 8px; }
+  #brand > * + * { margin-left: 24px; }
   h1 { font-size: 1.8rem; margin: 0; }
   h2 { font-size: 1.2rem; margin: 0 0 .6em; }
   h3 { font-size: .8rem; margin: 0 0 .5em; color: #8fa3ad; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
@@ -25,21 +29,21 @@
   #status { color: #d6e7eb; margin-top: 24px; }
 
   /* Paired devices: one row each, its kind under its name, Forget on the right. */
-  #devices { display: flex; flex-direction: column; gap: 12px; }
-  .device { display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  .device + .device { margin-top: 12px; }
+  .device { display: flex; align-items: center; justify-content: space-between;
     padding: 14px 14px 14px 24px; background: #172029; border-radius: 10px; }
   .device-name { display: block; font-weight: 600; }
   .device-kind { display: block; font-size: .75rem; color: #8fa3ad; margin-top: 2px; }
-  .device button { margin: 0; min-height: 60px; flex: none; }
+  .device button { margin: 0 0 0 24px; min-height: 60px; flex: none; }
 
   /* Pairing: numbered steps for a browser, the TV's addresses, the words. */
   #pairing h1 { margin-bottom: 40px; }
   .steps { list-style: none; margin: 0; padding: 0; }
-  .steps > li { display: grid; grid-template-columns: 64px 1fr; gap: 0 24px; margin-bottom: 44px; }
-  .num { width: 64px; height: 64px; border-radius: 50%; background: #a3e7e2; color: #10171e;
+  .steps > li { position: relative; padding-left: 88px; margin-bottom: 44px; }
+  .num { position: absolute; left: 0; top: 0; width: 64px; height: 64px; border-radius: 50%; background: #a3e7e2; color: #10171e;
     font-weight: 700; display: flex; align-items: center; justify-content: center; }
   .step-text { font-size: 1.1rem; line-height: 64px; margin: 0; }
-  #addresses { grid-column: 2; margin-top: 16px; border-collapse: collapse; font-size: 1.05rem; }
+  #addresses { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 1.05rem; }
   #addresses th { text-align: left; font-size: .8rem; font-weight: 600; color: #a9bcc5; padding: 0 48px 10px 0; }
   #addresses td { padding: 14px 48px 14px 0; border-top: 2px solid #23323e; vertical-align: top;
     font-variant-numeric: tabular-nums; }
@@ -49,32 +53,31 @@
   #version.mismatch { color: #f2c66d; }
   /* Advanced settings: a gear in the header's right corner opens them. */
   #settings-open { position: fixed; top: 7vh; right: 8vw; margin: 0; min-height: 75px; width: 75px; padding: 0;
-    display: flex; align-items: center; justify-content: center; background: transparent; }
-  #settings-open svg { width: 44px; height: 44px; fill: #a9bcc5; }
+    background: transparent; }
+  #settings-open svg { display: block; margin: auto; width: 44px; height: 44px; fill: #a9bcc5; }
   #settings-open:focus svg { fill: #f0f5f7; }
   /* A sub-screen: a back arrow and the path to it in the title row. */
-  .subhead { display: flex; align-items: center; gap: 20px; margin-bottom: 40px; }
-  .subhead h1 { margin: 0; }
+  .subhead { display: flex; align-items: center; margin-bottom: 40px; }
+  .subhead h1 { margin: 0 0 0 20px; }
   .crumb { color: #8fa3ad; font-weight: 400; }
-  .back { min-height: 75px; width: 75px; padding: 0; margin: 0; display: flex;
-    align-items: center; justify-content: center; }
-  .back svg { width: 40px; height: 40px; fill: #f0f5f7; }
+  .back { min-height: 75px; width: 75px; padding: 0; margin: 0; flex: none; }
+  .back svg { display: block; margin: auto; width: 40px; height: 40px; fill: #f0f5f7; }
   .setting { padding: 24px; background: #172029; border-radius: 10px; margin-bottom: 24px; }
   .setting h2 { margin-bottom: 16px; }
   #client-message:empty { display: none; }
   #client-message { color: #f2c66d; font-size: .85rem; margin: 12px 0 0; }
   /* Radio choices: whole rows are buttons, so the remote's arrows reach them. */
-  .choices { display: flex; flex-direction: column; gap: 12px; }
-  .choice { display: grid; grid-template-columns: 44px 1fr; gap: 4px 20px; align-items: center;
-    width: 100%; min-height: 0; padding: 18px 22px; margin: 0; text-align: left; background: #1d2a35; }
-  .choice .dot { grid-row: 1 / span 2; width: 36px; height: 36px; border-radius: 50%;
+    .choice { display: block; position: relative; box-sizing: border-box;
+    width: 100%; min-height: 0; padding: 18px 22px 18px 86px; margin: 0; text-align: left; background: #1d2a35; }
+  .choice + .choice { margin-top: 12px; }
+  .choice .dot { position: absolute; left: 22px; top: 50%; margin-top: -18px; width: 36px; height: 36px; border-radius: 50%;
     border: 4px solid #8fa3ad; box-sizing: border-box; }
-  .choice[aria-checked=true] .dot { border-color: #a3e7e2; background: radial-gradient(#a3e7e2 0 42%, transparent 46%); }
-  .choice-title { font-weight: 600; }
-  .choice-info { color: #a9bcc5; font-size: .8rem; }
-  #address-hint { grid-column: 2; color: #a9bcc5; font-size: .85rem; margin: 14px 0 0; }
-  #words { grid-column: 2; font-size: 2.6rem; color: #a3e7e2; font-weight: 700; letter-spacing: .03em; margin: 12px 0 8px; }
-  #expires { grid-column: 2; color: #a9bcc5; font-size: .85rem; font-variant-numeric: tabular-nums; margin: 0; }
+  .choice[aria-checked=true] .dot { border-color: #a3e7e2; background: radial-gradient(#a3e7e2 42%, transparent 46%); }
+  .choice-title { display: block; font-weight: 600; }
+  .choice-info { display: block; margin-top: 4px; color: #a9bcc5; font-size: .8rem; }
+  #address-hint { color: #a9bcc5; font-size: .85rem; margin: 14px 0 0; }
+  #words { font-size: 2.6rem; color: #a3e7e2; font-weight: 700; letter-spacing: .03em; margin: 12px 0 8px; }
+  #expires { color: #a9bcc5; font-size: .85rem; font-variant-numeric: tabular-nums; margin: 0; }
   #pair-status { font-size: 1.1rem; }
 </style>
 <main>
@@ -149,41 +152,44 @@
   </section>
 </main>
 <script>
-  const $ = function (id) { return document.getElementById(id); };
-  const home = $('home');
-  const pairing = $('pairing');
-  const pair = $('pair');
-  const retry = $('retry');
-  const cancel = $('cancel');
-  const status = $('status');
-  const pairStatus = $('pair-status');
-  const pairDetails = $('pair-details');
-  const words = $('words');
-  const expires = $('expires');
-  const devices = $('devices');
-  const deviceSection = $('device-section');
-  const brand = $('brand');
-  const main = document.querySelector('main');
-  const addresses = document.querySelector('#addresses tbody');
-  const addressTable = $('addresses');
-  const openText = $('open-text');
-  const addressHint = $('address-hint');
-  const version = $('version');
-  const advanced = $('advanced');
-  const settingsOpen = $('settings-open');
-  const settingsClose = $('settings-close');
-  const clientMessage = $('client-message');
-  const choices = Array.from(document.querySelectorAll('.choice'));
-  const SITE_CLIENT = 'https://woscap.github.io';
-  const helper = '/media/developer/apps/usr/palm/applications/org.webosbrew.woscap/manage.sh';
-  const PAIRING_MS = 120000;
-  let session = 0; // the pairing in progress; 0 when none
-  let known = null; // device keys before pairing began
-  let shown = ''; // the device list on screen
-  let checking = false;
-  let refresh;
-  let countdown;
-  let homeRefresh;
+// ES5 only: webOS 3 and 4 do not know newer JavaScript (see the note in the styles).
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var home = $('home');
+  var pairing = $('pairing');
+  var pair = $('pair');
+  var retry = $('retry');
+  var cancel = $('cancel');
+  var status = $('status');
+  var pairStatus = $('pair-status');
+  var pairDetails = $('pair-details');
+  var words = $('words');
+  var expires = $('expires');
+  var devices = $('devices');
+  var deviceSection = $('device-section');
+  var brand = $('brand');
+  var main = document.querySelector('main');
+  var addresses = document.querySelector('#addresses tbody');
+  var addressTable = $('addresses');
+  var openText = $('open-text');
+  var addressHint = $('address-hint');
+  var version = $('version');
+  var advanced = $('advanced');
+  var settingsOpen = $('settings-open');
+  var settingsClose = $('settings-close');
+  var clientMessage = $('client-message');
+  var choices = toArray(document.querySelectorAll('.choice'));
+  var SITE_CLIENT = 'https://woscap.github.io';
+  var helper = '/media/developer/apps/usr/palm/applications/org.webosbrew.woscap/manage.sh';
+  var PAIRING_MS = 120000;
+  var session = 0; // the pairing in progress; 0 when none
+  var known = null; // device keys before pairing began
+  var shown = ''; // the device list on screen
+  var checking = false;
+  var refresh;
+  var countdown;
+  var homeRefresh;
 
   function request(action, key, done) {
     if (typeof PalmServiceBridge !== 'function') {
@@ -194,11 +200,11 @@
       done(new Error('Invalid device identity.'));
       return;
     }
-    const bridge = new PalmServiceBridge();
+    var bridge = new PalmServiceBridge();
     bridge.onservicecallback = function (message) {
-      let result;
+      var result;
       try {
-        const response = JSON.parse(message);
+        var response = JSON.parse(message);
         if (!response.returnValue || response.error) {
           throw new Error(response.errorText || response.error || 'The TV could not start woscap.');
         }
@@ -254,12 +260,12 @@
       if (error) { done(error); return; }
       request('browsers', '', function (error, browsers) {
         if (error) { done(error); return; }
-        const list = [];
+        var list = [];
         Object.keys(computers).forEach(function (key) {
           list.push({key: key, forget: 'forget', name: computers[key].name || 'Computer', kind: 'Computer'});
         });
         Object.keys(browsers).forEach(function (key) {
-          const entry = browsers[key];
+          var entry = browsers[key];
           list.push({key: 'b' + key, id: key, forget: 'browser-forget', name: entry.name || 'Browser',
                      kind: 'Browser' + (entry.origin ? ' · ' + entry.origin : '')});
         });
@@ -269,21 +275,21 @@
   }
 
   function showDevices(list) {
-    const focused = devices.contains(document.activeElement);
+    var focused = devices.contains(document.activeElement);
     shown = JSON.stringify(list);
-    devices.replaceChildren();
+    devices.textContent = '';
     list.forEach(function (device) {
-      const row = document.createElement('div');
+      var row = document.createElement('div');
       row.className = 'device';
-      const label = document.createElement('div');
-      const name = document.createElement('span');
+      var label = document.createElement('div');
+      var name = document.createElement('span');
       name.className = 'device-name';
       name.textContent = device.name;
-      const kind = document.createElement('span');
+      var kind = document.createElement('span');
       kind.className = 'device-kind';
       kind.textContent = device.kind;
-      label.append(name, kind);
-      const forget = document.createElement('button');
+      append(label, name, kind);
+      var forget = document.createElement('button');
       forget.textContent = 'Forget';
       forget.setAttribute('aria-label', 'Forget ' + device.name);
       forget.onclick = function () {
@@ -296,8 +302,8 @@
           });
         });
       };
-      row.append(label, forget);
-      devices.append(row);
+      append(row, label, forget);
+      append(devices, row);
     });
     deviceSection.hidden = list.length === 0;
     if (focused && !devices.contains(document.activeElement)) pair.focus();
@@ -316,7 +322,7 @@
   }
 
   function begin() {
-    const mine = ++session;
+    var mine = ++session;
     status.textContent = '';
     pairDetails.hidden = true;
     pairStatus.textContent = 'Starting woscap…';
@@ -328,7 +334,7 @@
     // Remember who is paired now; a new entry means pairing succeeded.
     loadDevices(function (error, list) {
       if (mine !== session) return;
-      known = error ? null : new Set(list.map(function (device) { return device.key; }));
+      known = error ? null : list.map(function (device) { return device.key; });
       request('pair', '', function (error, result) {
         if (mine !== session) return;
         if (error) {
@@ -339,7 +345,7 @@
         words.textContent = result.words;
         showAddresses(mine, result);
         pairDetails.hidden = false;
-        const end = Date.now() + PAIRING_MS;
+        var end = Date.now() + PAIRING_MS;
         tick(end);
         countdown = setInterval(function () { tick(end); }, 1000);
         refresh = setInterval(function () { watch(mine); }, 2000);
@@ -348,8 +354,8 @@
   }
 
   function tick(end) {
-    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-    expires.textContent = 'These words work for ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' more.';
+    var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    expires.textContent = 'These words work for ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + left % 60 + ' more.';
     if (left === 0) finish('The pairing window closed. Choose Pair a device to try again.');
   }
 
@@ -357,7 +363,7 @@
   function watch(mine) {
     loadDevices(function (error, list) {
       if (error || mine !== session || !known) return;
-      const added = list.filter(function (device) { return !known.has(device.key); });
+      var added = list.filter(function (device) { return known.indexOf(device.key) < 0; });
       if (added.length) finish(added[0].name + ' is paired.', list);
     });
   }
@@ -386,8 +392,8 @@
   // Step 1's table: one row per network the TV is on, with its own host
   // name (tv-eth0.local) and its address.
   function showAddresses(mine, result) {
-    const links = result.links || [];
-    addresses.replaceChildren();
+    var links = result.links || [];
+    addresses.textContent = '';
     if (!links.length) {
       openText.textContent = 'Browser pairing is not available on this TV right now.';
       addressTable.hidden = true;
@@ -397,14 +403,14 @@
     openText.textContent = 'Type one of these addresses into your browser\'s address bar:';
     addressTable.hidden = false;
     addressHint.hidden = false;
-    const named = links.some(function (link) { return link.host; });
+    var named = links.some(function (link) { return link.host; });
     addressTable.querySelector('.url-col').hidden = !named;
     links.forEach(function (link) {
-      const row = document.createElement('tr');
-      if (named) row.append(cell('url', link.host || ''));
-      row.append(cell('ip', link.address.replace(/^http:\/\//, '')),
-                 cell('network', link.label ? link.label + ' (' + link.interface + ')' : link.interface));
-      addresses.append(row);
+      var row = document.createElement('tr');
+      if (named) append(row, cell('url', link.host || ''));
+      append(row, cell('ip', link.address.replace(/^http:\/\//, '')),
+             cell('network', link.label ? link.label + ' (' + link.interface + ')' : link.interface));
+      append(addresses, row);
     });
   }
 
@@ -416,7 +422,7 @@
     request('info', '', function (error, info) {
       if (error || !info.app) return;
       version.textContent = 'Version ' + info.app;
-      const stale = info.controller && info.controller !== info.app;
+      var stale = info.controller && info.controller !== info.app;
       if (stale) {
         version.textContent += ' (running ' + info.controller + ' until the current stream ends)';
       }
@@ -439,7 +445,7 @@
         return;
       }
       showClient(origins[0]);
-      (choices.find(function (c) { return c.getAttribute('aria-checked') === 'true'; }) || settingsClose).focus();
+      (choices.filter(function (c) { return c.getAttribute('aria-checked') === 'true'; })[0] || settingsClose).focus();
     });
   }
 
@@ -449,7 +455,7 @@
   }
 
   function showClient(origin) {
-    const selected = origin === SITE_CLIENT ? 'site' : 'local';
+    var selected = origin === SITE_CLIENT ? 'site' : 'local';
     choices.forEach(function (choice) {
       choice.disabled = false;
       choice.setAttribute('aria-checked', String(choice.dataset.client === selected));
@@ -475,8 +481,15 @@
   settingsOpen.onclick = openSettings;
   settingsClose.onclick = closeSettings;
 
+  // Stand-ins for Array.from and Element.append.
+  function toArray(list) { return [].slice.call(list); }
+
+  function append(parent) {
+    [].slice.call(arguments, 1).forEach(function (child) { parent.appendChild(child); });
+  }
+
   function cell(className, text) {
-    const td = document.createElement('td');
+    var td = document.createElement('td');
     td.className = className;
     td.textContent = text;
     return td;
@@ -493,16 +506,17 @@
     }
   });
   document.addEventListener('keydown', function (event) {
-    const steps = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1};
-    if (!steps[event.key]) return;
-    const buttons = Array.from(document.querySelectorAll('button:not(:disabled)'))
+    var steps = {37: -1, 38: -1, 39: 1, 40: 1}; // left, up, right, down
+    if (!steps[event.keyCode]) return;
+    var buttons = toArray(document.querySelectorAll('button:not(:disabled)'))
       .filter(function (button) { return button.getClientRects().length > 0; });
     if (!buttons.length) return;
     event.preventDefault();
-    const current = buttons.indexOf(document.activeElement);
-    const next = current < 0 ? 0 : (current + steps[event.key] + buttons.length) % buttons.length;
+    var current = buttons.indexOf(document.activeElement);
+    var next = current < 0 ? 0 : (current + steps[event.keyCode] + buttons.length) % buttons.length;
     buttons[next].focus();
   });
   setup();
+})();
 </script>
 </html>

@@ -3,6 +3,7 @@
 // from the worker to the AudioWorklet through shared memory.
 
 import { createRing, RATE } from "./ring.js";
+import { encoderProblem, usableCodec } from "./encoders.js";
 import { reportFileName, reportIssueURL, reportSummary, stepText } from "./diagnostic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,6 +29,13 @@ const REPOSITORY = "https://github.com/woscap/woscap";
 
 const encoderOptions = [...document.querySelectorAll("[data-codec]")];
 let encoder = encoderOptions[0];
+// What the browser and the connected TV can do (encoders.js).
+const encoderSupport = { webgl: true };
+let savedCodec = encoder.dataset.codec; // the viewer's choice, kept while a TV cannot use it
+for (const option of encoderOptions) {
+  const support = option.closest("tr").querySelector(".encoder-support");
+  support.dataset.text = support.textContent;
+}
 
 const TV_WIDTH = 1920, TV_HEIGHT = 1080;
 const CURSOR_HIDE_MS = 5000;
@@ -174,12 +182,26 @@ function restoreSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem("settings") ?? "{}");
     encoder = encoderOptions.find((option) => option.dataset.codec === saved.codec) ?? encoder;
+    savedCodec = encoder.dataset.codec;
     if (saved.bitrate) ui.bitrate.value = saved.bitrate;
     if (saved.quality) ui.quality.value = saved.quality;
     if (typeof saved.audio === "boolean") ui.audio.checked = saved.audio;
   } catch {}
   showCodecFields();
   syncBitrate();
+}
+
+function showEncoderSupport() {
+  for (const option of encoderOptions) {
+    const problem = encoderProblem(option.dataset.codec, encoderSupport);
+    const support = option.closest("tr").querySelector(".encoder-support");
+    option.disabled = Boolean(problem);
+    support.textContent = problem ? `Unavailable · ${problem}` : support.dataset.text;
+  }
+  const codec = usableCodec(savedCodec, encoderOptions.map((option) => option.dataset.codec), encoderSupport);
+  encoder = encoderOptions.find((option) => option.dataset.codec === codec);
+  showCodecFields();
+  updateSubtitle();
 }
 
 function showCodecFields() {
@@ -253,7 +275,8 @@ function syncBitrate() {
 
 function saveSettings(current) {
   try {
-    localStorage.setItem("settings", JSON.stringify(current));
+    // The viewer's encoder, not the one standing in for it on this TV.
+    localStorage.setItem("settings", JSON.stringify({ ...current, codec: savedCodec }));
   } catch {}
 }
 
@@ -287,17 +310,10 @@ function onWorkerMessage({ data }) {
     case "picture-support":
       // Without WebGL2 the worker draws with a 2D canvas and no filters.
       ui.scaling.disabled = ui.antialias.disabled = ui.deblock.disabled = !data.webgl;
+      encoderSupport.webgl = data.webgl;
+      showEncoderSupport();
       if (!data.webgl) {
         ui.scaling.title = ui.antialias.title = ui.deblock.title = "This browser has no WebGL2.";
-        for (const option of encoderOptions) {
-          const codec = option.dataset.codec;
-          if (codec !== "mjpeg-tiles-adaptive" && !codec.startsWith("wavelet-")) continue;
-          option.disabled = true;
-          option.closest("tr").querySelector(".encoder-support").textContent = "Unavailable · WebGL2 missing";
-        }
-        if (encoder.disabled) encoder = encoderOptions.find((option) => option.dataset.codec === "h264-gpu-60");
-        showCodecFields();
-        updateSubtitle();
       }
       break;
     case "connected":
@@ -306,6 +322,9 @@ function onWorkerMessage({ data }) {
       ui.play.disabled = false;
       connected = true;
       tvVersion = data.tvVersion ?? "";
+      encoderSupport.modes = data.modes;
+      encoderSupport.unavailable = data.unavailable;
+      showEncoderSupport();
       setDiagnosticSupport(data.features?.includes("report") ?? false);
       showVersions();
       if (data.tvName) {
@@ -1042,6 +1061,7 @@ function init() {
       encoderDialog.close();
       if (encoder === option) return;
       encoder = option;
+      savedCodec = option.dataset.codec;
       showCodecFields();
       updateSubtitle();
       applyStreamSettings();

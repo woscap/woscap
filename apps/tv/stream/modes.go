@@ -115,7 +115,7 @@ func (c *controller) gpuProblems() map[string]string {
 		// Try again at the next sign-in.
 		return gpuVerdicts("", "The TV's graphics driver did not answer.")
 	}
-	c.gpuResult = gpuVerdicts(string(output), "This TV has no Vulkan graphics driver.")
+	c.gpuResult = gpuVerdicts(string(output), "This encoder needs a Mali graphics chip with a Vulkan driver.")
 	for line, problem := range c.gpuResult {
 		log.Printf("Graphics check: %s unavailable: %s", line, problem)
 	}

@@ -37,9 +37,20 @@ install_luna() {
     guest_shell chmod 755 "$directory" || return
     upload "$ipk" "$path" 644 || result=$?
     if (( ! result )); then
-        replies=$(timeout 65 "${beanjar[@]}" shell -t "$guest" -- luna-send -w 45000 -n 100 \
-            luna://com.webos.appInstallService/dev/install \
-            "{\"id\":\"org.webosbrew.woscap\",\"ipkUrl\":\"$path\",\"subscribe\":true}" 2>&1) || :
+        # A file and a poll: webOS 5 prints nothing with luna-send's own -w timeout.
+        # The guest's shell expands these variables.
+        # shellcheck disable=SC2016
+        replies=$(guest_shell sh -c '
+            luna-send -n 100 luna://com.webos.appInstallService/dev/install \
+                "{\"id\":\"org.webosbrew.woscap\",\"ipkUrl\":\"$1\",\"subscribe\":true}" >"$1.log" 2>&1 &
+            sender=$! tries=0
+            until grep -qE "\"state\":\"installed\"|\"errorCode\"|\"returnValue\": *false" "$1.log" || [ "$tries" -ge 90 ]; do
+                sleep 1
+                tries=$((tries + 1))
+            done
+            kill "$sender" 2>/dev/null
+            cat "$1.log"
+            rm -f "$1.log"' sh "$path") || :
         printf '%s\n' "$replies"
         [[ $replies == *'"state":"installed"'* ]] || result=1
     fi

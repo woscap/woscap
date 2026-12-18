@@ -75,7 +75,7 @@ try {
     document.getElementById("encoder-button").click();
     option.click();
     const audio = document.getElementById("audio");
-    if (audio.checked) audio.click();
+    if (!audio.checked) audio.click(); // the player's default; guests have no capture device, so it stays silent
     return document.getElementById("encoder-button").textContent === option.textContent
       ? option.textContent : "";
   })()`);
@@ -96,6 +96,7 @@ try {
     playback: document.getElementById("sub").textContent,
     stats: document.getElementById("stats-text").innerText,
     versions: document.getElementById("versions").textContent,
+    audio: document.getElementById("audio").checked,
     unavailable: Object.fromEntries([...document.querySelectorAll("[data-codec]")].filter((option) => option.disabled)
       .map((option) => [option.dataset.codec, option.closest("tr").querySelector(".encoder-support").textContent])),
   })`), null, 2));

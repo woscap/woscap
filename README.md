@@ -7,14 +7,13 @@ the TV's own screen in a browser at up to 1080p60, with sound. The stream is low
 enough for recording, or even for gaming. Your browser is the remote, too.
 
 This is an *alphaslop* quality program for people comfortable testing it on their own TVs.
-It is only tested on the LG B5. Better support for other devices requires community input.
+It is only tested on the LG B5. Better support for other devices requires community input - though mjpeg streams should be possible.
 [See what to expect on your TV](docs/compatibility.md#what-0219-does).
 
 But it works!
 
 The web client at [woscap.github.io](https://woscap.github.io/) is required for the stream
-due to the noncompliant tricks we use to get a quality stream. It connects directly to the
-TV on your LAN, so the site does not carry your video or remote commands.
+due to the noncompliant tricks we use to get a quality stream.
 
 **This project is nearly completely vibe-coded.** UI/UX decisions and security tradeoffs are
 mostly made/iterated by me, but this project still needs thorough review.
@@ -22,7 +21,7 @@ mostly made/iterated by me, but this project still needs thorough review.
 ## Install
 
 **The TV must be rooted and have [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel)
-installed.** You also need Chrome on a PC on the same network.
+installed.** Any modern browser on the viewing client should work.
 
 1. In Homebrew Channel's settings on the TV, add this repository:
 
